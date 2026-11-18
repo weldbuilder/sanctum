@@ -50,6 +50,16 @@ describe('the Observatory', () => {
     expect(out).toMatch(/href="\/settings\?tab=mind"[^>]*>Open settings/);
     expect(out).toContain('the observatory');
   });
+  it('is drawn in the room\'s own frame and on a panel (the skins\' plate), with its own tokens and no new hex', async () => {
+    const { ObservatoryOff } = await import('./observatory/ObservatoryView');
+    const out = renderToStaticMarkup(<MemoryRouter><ObservatoryOff /></MemoryRouter>);
+    expect(out).toContain('class="ob-panel ob-off"');
+    expect(out).toContain('.observatory-view {');
+    expect(out).toContain('.ob-scroll {');
+    const own = out.slice(out.indexOf('.ob-off {'));
+    expect(own).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(own).toContain('var(--surface-panel-text');
+  });
   it('the door to it in the Mind room is there, and gone when the Observatory is hidden', () => {
     const open = renderToStaticMarkup(<MemoryRouter><MindRoom enabled={false} data={{ enabled: false }} /></MemoryRouter>);
     const shut = renderToStaticMarkup(<MemoryRouter><MindRoom enabled={false} data={{ enabled: false }} observatoryHidden /></MemoryRouter>);
