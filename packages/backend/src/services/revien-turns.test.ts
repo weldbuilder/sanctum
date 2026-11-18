@@ -73,3 +73,33 @@ describe('a pending archive rides the next successful Revien call', () => {
     expect(rows()[0].archived_at).not.toBeNull();
   });
 });
+
+describe('what an ingest says about itself', () => {
+  it('declares only values Revien accepts: an api caller, a live capture stamped at save time, the thread as the session', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ context_node_id: 'n1' }) });
+    await ingestTurn({ threadId: 'thr-1', user: 'hi Echo', assistant: 'hello Sam', userMessageId: 'u1', companionMessageId: 'c1', platform: 'telegram' });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:7437/v1/ingest');
+    const body = JSON.parse(init.body);
+    const { source_id, timestamp, ...rest } = body;
+    expect(source_id).toMatch(/^sanctum-mobile:thr-1:/);
+    expect(timestamp).toBe(source_id.split('sanctum-mobile:thr-1:')[1]);
+    expect(rest).toEqual({
+      content: 'USER: hi Echo\nASSISTANT: hello Sam',
+      content_type: 'conversation',
+      timestamp_source: 'capture',
+      origin_runtime: 'api',
+      origin_source: 'live',
+      session_key: 'thr-1',
+      metadata: { app: 'sanctum', platform: 'telegram' },
+    });
+  });
+
+  it('says web when the turn names no surface, and sends no project_key', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+    await ingestTurn({ threadId: 't', user: 'a', assistant: 'b' });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.metadata).toEqual({ app: 'sanctum', platform: 'web' });
+    expect('project_key' in body).toBe(false);
+  });
+});

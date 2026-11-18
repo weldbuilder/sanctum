@@ -177,7 +177,7 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
     if (!model) throw new Error('agent.fallback.model is required for the fallback brain');
     if (!apiKey) throw Object.assign(new Error(`the fallback key is not set: put ${keyVar} in .env`), { kind: 'api_key_missing' });
 
-    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; autonomous?: boolean; noIngest?: boolean; /** agent.ts already put memory, history and [Current message] in the prompt (and ingests/compacts itself): use it as is. */ assembled?: boolean; /** agent.ts also ingests the turn and compacts the rolling history (rolling on, Claude path). */ ingested?: boolean; memory?: 'none'; contextBlock?: string; disabledTools?: string[]; disabledServers?: string[] } | undefined;
+    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api'; autonomous?: boolean; noIngest?: boolean; /** agent.ts already put memory, history and [Current message] in the prompt (and ingests/compacts itself): use it as is. */ assembled?: boolean; /** agent.ts also ingests the turn and compacts the rolling history (rolling on, Claude path). */ ingested?: boolean; memory?: 'none'; contextBlock?: string; disabledTools?: string[]; disabledServers?: string[] } | undefined;
     const threadId = sanctum?.threadId ?? '';
     const noMemory = sanctum?.memory === 'none';
     const readOnly = opts.permissionMode === 'plan' || (Array.isArray(opts.tools) && opts.tools.length === 0);
@@ -333,7 +333,7 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
       spend: { input_tokens: usage.in, output_tokens: usage.out, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
     };
     if (ended || sealedText) {
-      if (useMemory && !sanctum?.ingested && !sanctum?.noIngest && sealedText) void ingestTurn({ threadId: threadId, user: sanctum?.userContent ?? prompt, assistant: sealedText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId });
+      if (useMemory && !sanctum?.ingested && !sanctum?.noIngest && sealedText) void ingestTurn({ threadId: threadId, user: sanctum?.userContent ?? prompt, assistant: sealedText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId, platform: sanctum?.platform });
       if (rolling) { try { void Promise.resolve(rolling.maybeCompact(threadId)).catch(() => {}); } catch { /* ignore */ } }
     }
   }

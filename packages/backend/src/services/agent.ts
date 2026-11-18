@@ -1028,7 +1028,7 @@ export class AgentService {
       // is needed, which keeps resume/session handling simple and uniform.
       // Codex / dsh: the adapter owns thread history and needs the raw user message.
       // The fallback brain reads the same option, so it is set whenever a fallback may run, on Claude too.
-      if (activeProvider() !== 'claude' || fallbackReady()) (options as any).sanctum = { threadId, userContent: content, contextBlock, autonomous: isAutonomous, senderIsOwner: isAutonomous ? undefined : senderIsOwnerFor(platformOpts?.platform, platformOpts?.senderIsOwner), ...(hold ? { noIngest: true } : {}), ...(noMemory ? { memory: 'none' } : {}), ...(rollingHistory ? { assembled: true } : {}), ...(claudeRolling ? { ingested: true } : {}), ...(turnUserMessageId ? { userMessageId: turnUserMessageId } : {}), companionMessageId: streamMsgId };
+      if (activeProvider() !== 'claude' || fallbackReady()) (options as any).sanctum = { threadId, userContent: content, contextBlock, autonomous: isAutonomous, senderIsOwner: isAutonomous ? undefined : senderIsOwnerFor(platformOpts?.platform, platformOpts?.senderIsOwner), ...(hold ? { noIngest: true } : {}), ...(noMemory ? { memory: 'none' } : {}), ...(rollingHistory ? { assembled: true } : {}), ...(claudeRolling ? { ingested: true } : {}), ...(turnUserMessageId ? { userMessageId: turnUserMessageId } : {}), companionMessageId: streamMsgId, platform };
       // One call site for every brain: the router picks the primary harness or the fallback and moves a turn that failed before
       // it began (signed out, out of credit, rate limited, offline, binary missing, hung) to the other. See providers/router.ts.
       const result = routedQuery({ prompt: enrichedPrompt, options }, { onEvent: (e) => this.announceBrain(threadId, e) });
@@ -1536,12 +1536,12 @@ export class AgentService {
       // reply. Neither blocks or fails the turn. (Codex does the same in its adapter.)
       const ingestOk = !noMemory && (hold ? hold.ingest : true);
       if (claudeRolling && fullResponse) {
-        if (!isAutonomous && ingestOk) void ingestTurn({ threadId, user: hold ? hold.userText : content, assistant: fullResponse, userMessageId: turnUserMessageId, companionMessageId: companionMessage?.id });
+        if (!isAutonomous && ingestOk) void ingestTurn({ threadId, user: hold ? hold.userText : content, assistant: fullResponse, userMessageId: turnUserMessageId, companionMessageId: companionMessage?.id, platform });
         if (!noMemory) try { void Promise.resolve(getRolling().maybeCompact(threadId)).catch(() => {}); } catch { /* ignore */ }
       } else if (hold && ingestOk && fullResponse && !isAutonomous && activeProvider() !== 'claude') {
         // Codex and dsh ingest inside their adapters; a held turn told them not to, so it is done here.
         // Claude with rolling off ingests nothing on the web path, so a held turn does not either.
-        void ingestTurn({ threadId, user: hold.userText, assistant: fullResponse, userMessageId: turnUserMessageId, companionMessageId: companionMessage?.id });
+        void ingestTurn({ threadId, user: hold.userText, assistant: fullResponse, userMessageId: turnUserMessageId, companionMessageId: companionMessage?.id, platform });
       }
 
       // End stream (a held reply was never streamed: it arrives as one message)

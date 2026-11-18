@@ -111,7 +111,7 @@ describe('the web path is unchanged', () => {
     expect(types()).toContain('stream_end');
     await settle();
     // The turn's two message ids ride with it: the user message the caller handed over and the companion message just saved.
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply', userMessageId: 'user-msg-1', companionMessageId: companionMessages()[0].id }]);
+    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply', userMessageId: 'user-msg-1', companionMessageId: companionMessages()[0].id, platform: 'web' }]);
     expect(h.pushes).toHaveLength(1);
   });
 });

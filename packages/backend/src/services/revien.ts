@@ -58,7 +58,7 @@ export async function recallForPrompt(query: string, threadId?: string): Promise
  * Returns Revien's response (undefined when Revien is off, unreachable or refused). The turn's node id (`context_node_id`) is kept in
  * revien_turns with the ids of the two messages it holds, so removing either message can archive the node later.
  */
-export async function ingestTurn(p: { threadId: string; user: string; assistant: string; userMessageId?: string; companionMessageId?: string }): Promise<any | undefined> {
+export async function ingestTurn(p: { threadId: string; user: string; assistant: string; userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api' }): Promise<any | undefined> {
   const r = settings();
   if (!r) return undefined;
   try {
@@ -68,6 +68,13 @@ export async function ingestTurn(p: { threadId: string; user: string; assistant:
       content: `USER: ${p.user}\nASSISTANT: ${p.assistant}`,
       content_type: 'conversation',
       timestamp: at,
+      // What Revien is told about where this came from. Its vocabulary is fixed and refuses an unknown value (a 400 would lose the
+      // turn), so Sanctum is an "api" caller and a "live" capture; the surface (web, discord, telegram) rides in metadata.
+      timestamp_source: 'capture',
+      origin_runtime: 'api',
+      origin_source: 'live',
+      session_key: p.threadId,
+      metadata: { app: 'sanctum', platform: p.platform ?? 'web' },
     }, Math.max(r.timeout_ms, 10_000));
     const nodeId = typeof res?.context_node_id === 'string' ? res.context_node_id : '';
     if (nodeId && !res?.suppressed) recordTurn({ nodeId, threadId: p.threadId, userMessageId: p.userMessageId, companionMessageId: p.companionMessageId });

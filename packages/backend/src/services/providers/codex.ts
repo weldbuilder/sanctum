@@ -250,7 +250,7 @@ export function codexQuery({ prompt, options }: { prompt: string | AsyncIterable
   async function* run(): AsyncGenerator<any> {
     if (typeof prompt !== 'string') throw new Error('[codex] streaming-input prompts are not supported');
 
-    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; autonomous?: boolean; noIngest?: boolean; memory?: 'none'; contextBlock?: string } | undefined;
+    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api'; autonomous?: boolean; noIngest?: boolean; memory?: 'none'; contextBlock?: string } | undefined;
     // memory: 'none' (the public lane): no recall, no ingest, no thread history, no fold, no harness memory.
     const noMemory = sanctum?.memory === 'none';
     const rollingOn = !readOnly && !noMemory && !!cfg.agent.rolling?.codex && !!sanctum?.threadId;
@@ -291,7 +291,7 @@ export function codexQuery({ prompt, options }: { prompt: string | AsyncIterable
     const finish = () => {
       // `noIngest`: a held Discord turn. The agent hands the exchange to memory itself, after the gated send.
       if (!useMemory || sanctum?.noIngest || !state.completed || !state.lastText) return;
-      void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId });
+      void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId, platform: sanctum?.platform });
     };
 
     if (rollingOn) {
