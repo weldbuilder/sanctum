@@ -52,8 +52,10 @@ export function HiddenNote() {
   const { pathname, state } = useLocation();
   const navigate = useNavigate();
   // A note kept in the browser's history from an earlier visit says nothing once the person has switched everything back on.
-  const anyHidden = useHidden(s => s.ids.length > 0);
-  const text = anyHidden && pathname === '/home' && state && typeof (state as { hiddenNote?: unknown }).hiddenNote === 'string' ? (state as { hiddenNote: string }).hiddenNote : null;
+  // …and nothing about a room that is showing again: the note stands only while the room it names is still hidden.
+  const st = state as { hiddenNote?: unknown; hiddenId?: unknown } | null;
+  const stillHidden = useHidden(s => (typeof st?.hiddenId === 'string' ? s.ids.includes(st.hiddenId) : s.ids.length > 0));
+  const text = stillHidden && pathname === '/home' && st && typeof st.hiddenNote === 'string' ? st.hiddenNote : null;
   if (!text) return null;
   return (
     <div className="setup-notice setup-notice--plain" role="status" data-room="hidden">

@@ -31,7 +31,7 @@ describe('the hidden list', () => {
 
 describe('a hidden room\'s route', () => {
   it('goes to Home with a note only once the server confirmed the list; a shown room, Home and Settings show', () => {
-    expect(routeGate('/files', ['files'], true)).toEqual({ kind: 'redirect', note: 'Files is hidden. Show it again in Settings, Look.' });
+    expect(routeGate('/files', ['files'], true)).toEqual({ kind: 'redirect', note: 'Files is hidden. Show it again in Settings, Look.', id: 'files' });
     expect(routeGate('/mind/observatory', ['observatory'], true)).toMatchObject({ kind: 'redirect' });
     expect(routeGate('/files', ['mind'], true)).toEqual({ kind: 'show' });
     expect(routeGate('/chat', [], true)).toEqual({ kind: 'show' });
@@ -45,8 +45,8 @@ describe('a hidden room\'s route', () => {
   });
   it('un-hiding then navigating shows the room; hiding the Observatory alone names the Observatory, hiding the Mind names the Mind', () => {
     expect(routeGate('/mind/observatory', withShown(['observatory'], 'observatory', true), true)).toEqual({ kind: 'show' });
-    expect(routeGate('/mind/observatory', ['observatory'], true)).toEqual({ kind: 'redirect', note: 'Observatory is hidden. Show it again in Settings, Look.' });
-    expect(routeGate('/mind/observatory', ['mind'], true)).toEqual({ kind: 'redirect', note: 'Mind is hidden. Show it again in Settings, Look.' });
+    expect(routeGate('/mind/observatory', ['observatory'], true)).toEqual({ kind: 'redirect', note: 'Observatory is hidden. Show it again in Settings, Look.', id: 'observatory' });
+    expect(routeGate('/mind/observatory', ['mind'], true)).toEqual({ kind: 'redirect', note: 'Mind is hidden. Show it again in Settings, Look.', id: 'mind' });
     expect(routeGate('/mind', ['observatory'], true)).toEqual({ kind: 'show' });
   });
   it('the menu drops a hidden room and keeps the rest; nothing is hidden by default', () => {
