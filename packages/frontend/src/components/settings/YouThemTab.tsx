@@ -3,13 +3,14 @@ import React from 'react';
 import { Eyebrow, Group, TextField } from './primitives';
 import { IdentitySection } from './IdentitySection';
 import { IdentityBlanksNote } from './IdentityBlanksNote';
-import { PREFS_CSS, PrefsSaveBar, usePreferences } from './prefsShared';
+import { PREFS_CSS, PrefsPending, PrefsSaveBar, usePreferences } from './prefsShared';
 
 export function YouThemTab({ base }: { base: string }) {
-  const { draft, patchDraft, saveAll, saveStatus, saveError, dirty } = usePreferences(base);
+  const { draft, patchDraft, saveAll, saveStatus, saveError, dirty, notSetUp } = usePreferences(base);
   return (
     <div className="prefs-section">
       <style>{PREFS_CSS}</style>
+      {!draft && notSetUp && <PrefsPending notSetUp />}
       {draft && (
         <>
           <Eyebrow label="names and time" />

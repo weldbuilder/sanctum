@@ -1764,7 +1764,8 @@ router.get('/preferences', (req, res) => {
   try {
     const configPath = findConfigPath();
     if (!configPath) {
-      res.json({ error: 'No config file found' });
+      // 404, so a panel can tell "setup has not run" from a page that is still loading (it used to be a 200 that no panel recognised).
+      res.status(404).json({ error: 'no_config', message: 'Run setup first' });
       return;
     }
     const raw = readConfigText(configPath);
