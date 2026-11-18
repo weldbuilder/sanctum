@@ -117,7 +117,7 @@ export function identityBlanksIn(home) {
     if (name.startsWith('.') || /\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|heic)$/i.test(name)) continue;
     let text;
     try { if (!statSync(join(dir, name)).isFile()) continue; text = readFileSync(join(dir, name), 'utf8'); } catch { continue; }
-    for (const m of text.replace(/<!--[\s\S]*?-->/g, '').matchAll(/<<\s*([^<>\n][^\n]*?)\s*>>/g)) out.push({ name, text: m[1].trim() || '...' });
+    for (const m of text.replace(/<!--[\s\S]*?-->/g, '').replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, '').matchAll(/<<\s*([^<>\n][^\n]*?)\s*>>/g)) out.push({ name, text: m[1].trim() || '...' });
   }
   return out;
 }

@@ -33,7 +33,7 @@ describe('setupItems', () => {
   });
 
   it('stickers and references: counts; references wait for pictures', () => {
-    expect(state({ stickers: 0 }, 'stickers')).toBe('needs_setup');
+    expect(state({ stickers: 0 }, 'stickers')).toBe('off');
     expect(by({ stickers: 0 }, 'stickers').settings_tab).toBeNull();
     expect(state({ references: 0 }, 'references')).toBe('needs_setup');
     expect(state({ references: 0, pictures: 'not_configured' }, 'references')).toBe('off');
@@ -58,6 +58,8 @@ describe('setupItems', () => {
     expect(state({ summarizerProblems: 1 }, 'summarizer')).toBe('needs_setup');
     expect(state({ fallback: { chosen: false, ready: false } }, 'fallback_brain')).toBe('off');
     expect(state({ fallback: { chosen: true, ready: false } }, 'fallback_brain')).toBe('needs_setup');
+    for (const fb of [{ chosen: false, ready: false }, { chosen: true, ready: false }, { chosen: true, ready: true }]) expect(by({ fallback: fb }, 'fallback_brain').settings_tab).toBeNull();
+    expect(by({ fallback: { chosen: true, ready: false } }, 'fallback_brain').hint).toContain('agent.fallback in sanctum.yaml');
     expect(state({ password: false }, 'password')).toBe('needs_setup');
   });
 
@@ -86,6 +88,9 @@ describe('setupItems', () => {
     expect(state({ google: { configured: true, accounts: 0, broken: false } }, 'google')).toBe('needs_setup');
     expect(state({ google: { configured: true, accounts: 1, broken: true } }, 'google')).toBe('degraded');
     expect(state({ push: false }, 'push')).toBe('off');
+    expect(by({}, 'google').settings_tab).toBe('status'); // the Google card lives on the Status tab
+    expect(by({ push: false }, 'push').settings_tab).toBeNull();
+    expect(by({ push: false }, 'push').hint).toContain('.env');
   });
 });
 

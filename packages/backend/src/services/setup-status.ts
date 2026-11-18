@@ -31,7 +31,7 @@ export interface SetupItem {
   state: SetupState;
   /** One plain sentence: what is needed, or what is wrong. */
   hint: string;
-  /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files). */
+  /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files; push and the fallback brain are set in .env and sanctum.yaml). */
   settings_tab: SettingsTab | null;
   /** identity only, while blanks remain: the first three, as written in the file. */
   blanks?: string[];
@@ -88,9 +88,10 @@ export function setupItems(f: SetupFacts): SetupItem[] {
       : item('voice', 'Voice', 'off', voiceBegun ? 'Voice has its keys but is switched off.' : 'Voice is not set up.', 'channels'),
   );
 
+  // Stickers are an extra nobody has to begin: none yet is `off`, never a marker.
   out.push(f.stickers > 0
     ? item('stickers', 'Stickers', 'ready', `${f.stickers} sticker${f.stickers === 1 ? '' : 's'} to send.`, null)
-    : item('stickers', 'Stickers', 'needs_setup', 'There are no stickers yet; add one in Files.', null));
+    : item('stickers', 'Stickers', 'off', 'There are no stickers yet; add one in Files.', null));
 
   const picturesReady = f.pictures === 'offered';
   out.push(f.references > 0
@@ -122,16 +123,16 @@ export function setupItems(f: SetupFacts): SetupItem[] {
 
   const g = f.google;
   out.push(
-    !g.configured && g.accounts === 0 ? item('google', 'Google', 'off', 'Google is not connected.', 'channels')
-      : !g.configured ? item('google', 'Google', 'needs_setup', 'Google needs its client id and secret.', 'channels')
-      : g.accounts === 0 ? item('google', 'Google', 'needs_setup', 'Google has its client but no account is signed in.', 'channels')
-      : g.broken ? item('google', 'Google', 'degraded', 'A Google account needs to be signed in again.', 'channels')
-      : item('google', 'Google', 'ready', 'Google is connected.', 'channels'),
+    !g.configured && g.accounts === 0 ? item('google', 'Google', 'off', 'Google is not connected.', 'status')
+      : !g.configured ? item('google', 'Google', 'needs_setup', 'Google needs its client id and secret.', 'status')
+      : g.accounts === 0 ? item('google', 'Google', 'needs_setup', 'Google has its client but no account is signed in.', 'status')
+      : g.broken ? item('google', 'Google', 'degraded', 'A Google account needs to be signed in again.', 'status')
+      : item('google', 'Google', 'ready', 'Google is connected.', 'status'),
   );
 
   out.push(
-    f.push ? item('push', 'Push', 'ready', 'Push notices are on.', 'status')
-      : item('push', 'Push', 'off', 'Push notices are not set up.', 'status'),
+    f.push ? item('push', 'Push', 'ready', 'Push notices are on.', null)
+      : item('push', 'Push', 'off', 'Push notices are not set up; they need VAPID keys in .env.', null),
   );
 
   out.push(f.summarizerProblems > 0
@@ -139,9 +140,9 @@ export function setupItems(f: SetupFacts): SetupItem[] {
     : item('summarizer', 'Summarizer', 'ready', 'The summarizer is set.', 'mind'));
 
   out.push(
-    !f.fallback.chosen ? item('fallback_brain', 'Fallback brain', 'off', 'No fallback brain is set.', 'mind')
-      : f.fallback.ready ? item('fallback_brain', 'Fallback brain', 'ready', 'The fallback brain is ready.', 'mind')
-      : item('fallback_brain', 'Fallback brain', 'needs_setup', 'The fallback brain is missing its address, model or key.', 'mind'),
+    !f.fallback.chosen ? item('fallback_brain', 'Fallback brain', 'off', 'No fallback brain is set; agent.fallback in sanctum.yaml turns one on.', null)
+      : f.fallback.ready ? item('fallback_brain', 'Fallback brain', 'ready', 'The fallback brain is ready.', null)
+      : item('fallback_brain', 'Fallback brain', 'needs_setup', 'The fallback brain is missing its address, model or key; set agent.fallback in sanctum.yaml.', null),
   );
 
   const blanks = f.identityBlanks;

@@ -29,6 +29,12 @@ describe('identityPlaceholders', () => {
   });
 });
 
+describe('code is not a blank', () => {
+  it('does not count << >> inside inline code or a fenced block', () => {
+    expect(identityPlaceholders('Write `<< name >>` like that.\n```\n<< in a fence >>\n```\nI am << real >>.')).toEqual(['real']);
+  });
+});
+
 describe('renderIdentity drops comment blocks, the ratified digest still covers the file bytes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'blanks-'));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));

@@ -96,7 +96,7 @@ describe('doctor: identity blanks', () => {
       const warn = lines(go(root), 'WARN').find((c) => c.check === 'identity');
       expect(warn?.message).toContain('still has 1 blank');
       expect(warn?.message).toContain('"their name" in profile.md');
-      put(path.join(root, 'home', 'identity', 'profile.md'), '- Companion: Echo\n', 0o644);
+      put(path.join(root, 'home', 'identity', 'profile.md'), 'Use `<< name >>` as the mark.\n```\n<< fenced >>\n```\n- Companion: Echo\n', 0o644);
       expect(lines(go(root), 'WARN').find((c) => c.check === 'identity')).toBeUndefined();
       expect(identityBlanksIn(path.join(root, 'nowhere'))).toBeNull();
     } finally { cleanup(root); }

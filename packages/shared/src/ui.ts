@@ -26,3 +26,11 @@ export function cleanHidden(value: unknown): { ok: true; ids: string[] } | { ok:
   const set = new Set(value as string[]);
   return { ok: true, ids: HIDEABLE_IDS.filter((id) => set.has(id)) };
 }
+
+/** `value` read from a hand-edited file: the known ids in it, in the list's own order. An unknown id is dropped (and named in `dropped`), the rest are kept. */
+export function knownHidden(value: unknown): { ids: string[]; dropped: string[] } {
+  const list = Array.isArray(value) ? value : [];
+  const dropped = list.filter((v) => typeof v !== 'string' || !HIDEABLE_IDS.includes(v)).map(String);
+  const set = new Set(list.filter((v): v is string => typeof v === 'string'));
+  return { ids: HIDEABLE_IDS.filter((id) => set.has(id)), dropped };
+}

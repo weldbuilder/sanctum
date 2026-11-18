@@ -5,7 +5,8 @@ import { HTML_COMMENT, readIdentity } from './source.js';
 
 /** The `<< ... >>` blanks in `text`, as written (spaces trimmed inside the marks), in order. Comment blocks are not looked into. */
 export function identityPlaceholders(text: string): string[] {
-  const body = text.replace(HTML_COMMENT, '');
+  // Not looked into: comment blocks (instructions), fenced code and inline code (an example of the `<< >>` mark is not a blank).
+  const body = text.replace(HTML_COMMENT, '').replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, '');
   const out: string[] = [];
   for (const m of body.matchAll(/<<\s*([^<>\n][^\n]*?)\s*>>/g)) out.push(m[1].trim() || '...');
   return out;

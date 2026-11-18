@@ -121,6 +121,19 @@ describe('ui.hidden: what the person has hidden', () => {
     expect(echo.written).toEqual([]);
   });
 
+  it('one unknown id in a hand-edited file is dropped and the rest of the list is kept', async () => {
+    writeFileSync(file(), YAML + 'ui:\n  hidden:\n    - mind\n    - nope\n    - files.generate\n');
+    expect((await get('/preferences')).ui).toEqual({ hidden: ['mind', 'files.generate'] });
+  });
+
+  it('an explicit empty list that differs from the file is written, and persists', async () => {
+    writeFileSync(file(), YAML + 'ui:\n  hidden:\n    - mind\n');
+    const r = await put({ ui: { hidden: [] } });
+    expect(r.written).toEqual(['ui.hidden']);
+    expect((yaml.load(readFileSync(file(), 'utf8')) as any).ui?.hidden ?? []).toEqual([]);
+    expect((await get('/preferences')).ui).toEqual({ hidden: [] });
+  });
+
   it('is reversible: an empty list switches everything back on', async () => {
     await put({ ui: { hidden: ['files'] } });
     const r = await put({ ui: { hidden: [] } });

@@ -437,7 +437,6 @@ by `tenancy/config.ts`); the code, the wizard and this list all read it, and a t
 | `command_center.*`, `handoff.*`, `outlook.*` | Command Center, handoff and outlook settings |
 | `discord.*`, `telegram.*` | channel switches and limits (the bots and their tokens are the tenant's own) |
 | `(any other key)` | a key this table does not name is inherited, unless its name looks like a secret (the last row below) |
-| `ui` | what the person hid from the app: a tenant starts from the operator's list and changes its own |
 
 **Never inherited** (a tenant gets the default, or what its own `tenant.yaml` says):
 
@@ -452,6 +451,7 @@ by `tenancy/config.ts`); the code, the wizard and this list all read it, and a t
 | `hosts` | the hostnames a tenant answers to |
 | `auth`, `google.client_id`, `google.client_secret` | a secret: the login and the Google client belong to one tenant |
 | `discord.owner_user_id`, `discord.owner`, `discord.public.guild_ids`, `discord.public.role_ids`, `telegram.owner_chat_id` | names one person or server: inheriting it would hand the operator (or another tenant) this tenant's companion |
+| `ui` | what a person hid from the app is their own choice: a tenant starts with nothing hidden, whatever the operator hid |
 | `integrations`, `revien` | names a person or server: the operator's life status address, browser seat and Mind, and the one Revien daemon, are not a tenant's; a tenant names its own, and Revien is off for a tenant until its own tenant.yaml turns it on |
 | `server`, `cors`, `tenants`, `updates` | process-only: the listen address, CORS, the tenants block (tenants.inherit: false turns inheritance off) and update checks |
 | `(a key named like a secret, in any section)` | a key whose name (any case) has as its last word (split on _, - or a camelCase boundary) key, keys, secret, secrets, token, tokens, password, passwords, passwd, passphrase, credential, credentials or pem, or contains api_key, apikey, private_key or privatekey, is stripped from the inherited base at every depth, whatever its section. A secret under any other name (auth_header, webhook_url, bearer, session_cookie) IS inherited: keep such values out of the operator file or name them so the rule catches them |
