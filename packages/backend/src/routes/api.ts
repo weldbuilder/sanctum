@@ -112,6 +112,7 @@ import { planAskGrant } from './consent.js';
 import { imagesRouter, imageGenerateHandler } from './imagegen.js';
 import { stickersRouter } from './stickers.js';
 import { referencesRouter } from './references.js';
+import { setupStatusRouter } from './setup-status.js';
 import { imagegenOffered, imagegenStatusReason } from '../services/imagegen/index.js';
 import { handleTool as ccHandleTool, CC_TOOL_NAMES } from './cc-mcp.js';
 import { fullToolHelp, topicHelp } from '../services/tool-help.js';
@@ -1733,6 +1734,7 @@ router.use('/images', imagesRouter);
 router.use('/stickers', stickersRouter);
 // The reference library for pictures (GET/POST /references, PATCH/DELETE /references/:id).
 router.use('/references', referencesRouter);
+router.use('/setup-status', setupStatusRouter);
 
 // --- Command Center (mounted via initCcRoutes after config loads) ---
 
