@@ -10,6 +10,8 @@ import { getSanctumConfig } from '../config.js';
 import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post } from './revien-http.js';
 import { recordTurn, flushPendingArchives } from './revien-turns.js';
+import { inLiveWindow, liveWindowKey } from './memory-text.js';
+import { injectedCount, markInjected, wasInjected } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
@@ -29,21 +31,39 @@ function noteFailure(url: string, err: unknown): void {
   console.warn(`[revien] daemon not reachable at ${url} (${err instanceof Error ? err.message : String(err)}); ${then}, will retry quietly`);
 }
 
+/** What a recall knows about the prompt it is for. */
+export interface RecallOpts {
+  /** The words already in this turn's prompt, verbatim: the tail of the thread (`[Conversation so far]`) and the current message.
+   *  A recalled line that is still there word for word is left out; older parts of the same thread are not. */
+  liveWindow?: string;
+}
+
 /** Compact plain-text memories for a message: one line per recalled memory. '' when there is none or on any failure.
- *  `threadId` is the conversation the message is in: Sanctum's own memory leaves its lines out (they are already in the context). */
-export async function recallForPrompt(query: string, threadId?: string): Promise<string> {
+ *  `threadId` is the conversation the message is in. Sanctum's own memory leaves its lines out (they are already in the context).
+ *  Revien's recall of the open conversation is wanted (a long session must not forget), so it is NOT filtered by thread: it skips
+ *  a node already put into this thread's prompts (once per session) and a line still verbatim in `opts.liveWindow`. */
+export async function recallForPrompt(query: string, threadId?: string, opts: RecallOpts = {}): Promise<string> {
   const r = settings();
   const q = String(query ?? '').trim().slice(0, 2000);
   if (!q) return '';
   if (!r) return localRecallSetting() === true ? localRecall(q, { threadId }) : '';
   try {
-    const data = await post(`${r.url}/v1/recall`, { query: q, top_n: r.recall_limit }, r.timeout_ms);
+    // Room for the nodes this thread already had, so skipping them does not leave the prompt short.
+    const topN = r.recall_limit + Math.min(injectedCount(threadId), 20);
+    const data = await post(`${r.url}/v1/recall`, { query: q, top_n: topN }, r.timeout_ms);
     void flushPendingArchives(); // Revien answered: any archive request that had to wait goes out now
-    const lines = (Array.isArray(data?.results) ? data.results : [])
-      .map((n: any) => String(n?.content || n?.label || '').replace(/\s+/g, ' ').trim())
-      .filter(Boolean)
-      .map((t: string) => `- ${t.length > 400 ? `${t.slice(0, 400)}…` : t}`);
-    return lines.join('\n');
+    const windowKey = liveWindowKey(opts.liveWindow);
+    const fresh: Array<{ nodeId: string; text: string }> = [];
+    for (const n of Array.isArray(data?.results) ? data.results : []) {
+      const nodeId = typeof n?.node_id === 'string' ? n.node_id : '';
+      if (nodeId && wasInjected(threadId, nodeId)) continue;
+      const text = String(n?.content || n?.label || '').replace(/\s+/g, ' ').trim();
+      if (!text || inLiveWindow(text, windowKey)) continue;
+      fresh.push({ nodeId, text });
+      if (fresh.length >= r.recall_limit) break;
+    }
+    markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
+    return fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
   } catch (err) {
     noteFailure(r.url, err);
     return localRecallSetting() === false ? '' : localRecall(q, { threadId, limit: r.recall_limit });

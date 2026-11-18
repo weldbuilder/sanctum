@@ -23,6 +23,7 @@ import { getInternalToken } from '../../middleware/internal-token.js';
 import { identityBlock } from '../identity/block.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
+import { wrapMemory } from '../memory-text.js';
 import { mindRecallBlock } from '../mind-client.js';
 import { chatTurn, rejectsTools, type ChatMessage, type ChatToolCall, type ChatTurnArgs } from './openai-compat.js';
 import { offeredTools, toToolDef, toolUseName, type FallbackTool, type ToolCtx, type ToolGates } from './openai-compat-tools.js';
@@ -214,9 +215,15 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
     const contextText = sanctum?.contextBlock ? scrubFallbackContext(sanctum.contextBlock) : sanctum?.contextBlock;
     let memoryBlock = '';
     let mindBlock = '';
+    let earlyHistory: Awaited<ReturnType<typeof assembleRollingHistory>> | null = null;
     if (useMemory && !assembled) {
-      const [memory, mind] = await Promise.all([recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId), mindRecallBlock(sanctum?.userContent ?? prompt)]);
-      if (memory) memoryBlock = `${MEMORY_HEADER}\n${memory}`;
+      // The thread's tail is read first: recall leaves out what the prompt already says word for word.
+      if (!readOnly && !noMemory && sanctum?.threadId) earlyHistory = await assembleRollingHistory(threadId, sanctum.userContent, !!sanctum.autonomous, { force: true, named: true });
+      const [memory, mind] = await Promise.all([
+        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n') }),
+        mindRecallBlock(sanctum?.userContent ?? prompt),
+      ]);
+      if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
       mindBlock = mind;
     }
     let input = promptText;
@@ -225,7 +232,7 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
       // the prompt is the whole conversation already (context, memory, summary, history, one [Current message]): nothing to add
       if (!sanctum?.ingested && !readOnly && !noMemory && sanctum?.threadId) { try { rolling = (await import('../rolling-context.js')).getRolling(); } catch { /* ignore */ } }
     } else if (!readOnly && !noMemory && sanctum?.threadId) {
-      const history = await assembleRollingHistory(threadId, sanctum.userContent, !!sanctum.autonomous, { force: true, named: true });
+      const history = earlyHistory ?? await assembleRollingHistory(threadId, sanctum.userContent, !!sanctum.autonomous, { force: true, named: true });
       rolling = history.rolling;
       const { context, message } = splitContextBlock(promptText, contextText);
       input = [context, memoryBlock, mindBlock, history.summary, history.notice, conversationBlock(history.lines), `[Current message]\n${message}`].filter(Boolean).join('\n\n');

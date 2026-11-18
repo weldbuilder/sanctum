@@ -36,6 +36,7 @@ import { runDshExec } from './dsh-exec.js';
 import { routeKeyVar } from './dsh-key.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
+import { wrapMemory } from '../memory-text.js';
 import { mindRecallBlock } from '../mind-client.js';
 import { runLimits } from '../consent/gate.js';
 import { childRunBase } from '../../tenancy/child.js';
@@ -292,12 +293,15 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
     // Per-message Mind recall. The SDK's UserPromptSubmit hook does not fire on
     // this path, so the adapter asks itself; same gate as Revien.
     let mindBlock = '';
+    let earlyHistory: Awaited<ReturnType<typeof assembleRollingHistory>> | null = null;
     if (useMemory) {
+      // The thread's tail is read first: recall leaves out what the prompt already says word for word.
+      earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
       const [memory, mind] = await Promise.all([
-        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId),
+        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n') }),
         mindRecallBlock(sanctum?.userContent ?? prompt),
       ]);
-      if (memory) memoryBlock = `${MEMORY_HEADER}\n${memory}`;
+      if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
       mindBlock = mind;
     }
     const state: TranslateState = { lastText: '', completed: false, sessionId: resumeId ?? '' };
@@ -340,7 +344,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
       state.sessionId = `rolling:${threadId}`;
       fixedSession = true; ephemeral = true;
       // Fail-soft history assembly (see rolling-history.ts).
-      const history = await assembleRollingHistory(threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true });
+      const history = earlyHistory ?? await assembleRollingHistory(threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true });
       rolling = history.rolling;
       const { summary, notice, lines } = history;
       // The orientation block comes out of the message and sits first, as it does on Claude (above memory and the summary).

@@ -7,6 +7,7 @@ import { assembleRollingHistory, conversationBlock } from './rolling-history.js'
 import { getInternalToken } from '../middleware/internal-token.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from './revien.js';
 import { latestUserMessageId } from './revien-turns.js';
+import { wrapMemory } from './memory-text.js';
 import type { McpServerInfo, EffortLevel } from '@sanctum/shared';
 import { getFile } from './files.js';
 import { createMessage, updateThreadSession, getThread, updateThreadActivity, createSessionRecord, endSessionRecord, setConfig, getConfig } from './db.js';
@@ -970,8 +971,8 @@ export class AgentService {
       if (claudeRolling) {
         if (!noMemory) rollingHistory = await assembleRollingHistory(threadId, content, isAutonomous, { named: true });
         if (!isAutonomous && !noMemory) {
-          const memory = await recallForPrompt(content, threadId);
-          if (memory) claudeMemoryBlock = `${MEMORY_HEADER}\n${memory}`;
+          const memory = await recallForPrompt(content, threadId, { liveWindow: [...(rollingHistory?.lines ?? []), content].join('\n') });
+          if (memory) claudeMemoryBlock = wrapMemory(MEMORY_HEADER, memory);
         }
       } else if (bridge && !noMemory) {
         rollingHistory = await assembleRollingHistory(threadId, content, isAutonomous, { force: true, named: true });
