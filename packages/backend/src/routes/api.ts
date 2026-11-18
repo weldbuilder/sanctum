@@ -113,6 +113,7 @@ import { imagesRouter, imageGenerateHandler } from './imagegen.js';
 import { stickersRouter } from './stickers.js';
 import { referencesRouter } from './references.js';
 import { setupStatusRouter } from './setup-status.js';
+import { clientErrorsRouter } from './client-errors.js';
 import { imagegenOffered, imagegenStatusReason } from '../services/imagegen/index.js';
 import { handleTool as ccHandleTool, CC_TOOL_NAMES } from './cc-mcp.js';
 import { fullToolHelp, topicHelp } from '../services/tool-help.js';
@@ -1735,6 +1736,8 @@ router.use('/stickers', stickersRouter);
 // The reference library for pictures (GET/POST /references, PATCH/DELETE /references/:id).
 router.use('/references', referencesRouter);
 router.use('/setup-status', setupStatusRouter);
+// A screen that hit a problem tells the log which one (one line, no stack beyond 20 lines).
+router.use('/client-errors', clientErrorsRouter);
 
 // --- Command Center (mounted via initCcRoutes after config loads) ---
 

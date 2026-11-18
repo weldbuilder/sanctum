@@ -17,6 +17,7 @@ import { useThemeStore } from './store/theme';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { COMPANION_PREFIX } from './lib/base';
 import { Hallway } from './components/Hallway';
+import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { UpdateDialog } from './components/UpdateBar';
 import { canSelfUpdate, selfUpdateWhy, showVersionPill, useUpdateStore } from './store/update';
 
@@ -545,6 +546,12 @@ function PillStyles() {
   );
 }
 
+/** A routed screen inside its own error boundary: it resets when the route changes, so leaving a broken screen brings the app back. */
+function Guarded({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  return <RouteErrorBoundary key={pathname} route={pathname}>{children}</RouteErrorBoundary>;
+}
+
 // ─── App shell — only mounts when authenticated ────────────────────────────────
 
 function AppShell() {
@@ -677,15 +684,15 @@ function AppShell() {
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Navigate to="/home" replace />} />
-            <Route path="/home" element={<HomeView />} />
-            <Route path="/command" element={<CommandCenterView />} />
-            <Route path="/mind" element={<MindView />} />
-            <Route path="/mind/observatory" element={<ObservatoryView />} />
-            <Route path="/chat" element={<ChatView embedded />} />
-            <Route path="/canvas" element={<CanvasView />} />
-            <Route path="/files" element={<FilesView />} />
-            <Route path="/browser" element={<BrowserView />} />
-            <Route path="/settings" element={<SettingsView />} />
+            <Route path="/home" element={<Guarded><HomeView /></Guarded>} />
+            <Route path="/command" element={<Guarded><CommandCenterView /></Guarded>} />
+            <Route path="/mind" element={<Guarded><MindView /></Guarded>} />
+            <Route path="/mind/observatory" element={<Guarded><ObservatoryView /></Guarded>} />
+            <Route path="/chat" element={<Guarded><ChatView embedded /></Guarded>} />
+            <Route path="/canvas" element={<Guarded><CanvasView /></Guarded>} />
+            <Route path="/files" element={<Guarded><FilesView /></Guarded>} />
+            <Route path="/browser" element={<Guarded><BrowserView /></Guarded>} />
+            <Route path="/settings" element={<Guarded><SettingsView /></Guarded>} />
             <Route path="*" element={<Navigate to="/home" replace />} />
           </Routes>
         </Suspense>
