@@ -30,17 +30,24 @@ describe('the hidden list', () => {
 });
 
 describe('a hidden room\'s route', () => {
-  it('goes to Home with a note; a shown room, Home and Settings show at once, with no wait for the list', () => {
-    expect(routeGate('/files', ['files'])).toEqual({ kind: 'redirect', note: 'Files is hidden. Show it again in Settings, Look.' });
-    expect(routeGate('/mind/observatory', ['observatory'])).toMatchObject({ kind: 'redirect' });
-    expect(routeGate('/files', ['mind'])).toEqual({ kind: 'show' });
-    expect(routeGate('/chat', [])).toEqual({ kind: 'show' });
-    expect(routeGate('/home', ['files', 'mind'])).toEqual({ kind: 'show' });
-    expect(routeGate('/settings', ['files'])).toEqual({ kind: 'show' });
+  it('goes to Home with a note only once the server confirmed the list; a shown room, Home and Settings show', () => {
+    expect(routeGate('/files', ['files'], true)).toEqual({ kind: 'redirect', note: 'Files is hidden. Show it again in Settings, Look.' });
+    expect(routeGate('/mind/observatory', ['observatory'], true)).toMatchObject({ kind: 'redirect' });
+    expect(routeGate('/files', ['mind'], true)).toEqual({ kind: 'show' });
+    expect(routeGate('/chat', [], true)).toEqual({ kind: 'show' });
+    expect(routeGate('/home', ['files', 'mind'], true)).toEqual({ kind: 'show' });
+    expect(routeGate('/settings', ['files'], true)).toEqual({ kind: 'show' });
   });
-  it('hiding the Mind takes the Observatory with it, with a note about the Mind', () => {
-    expect(routeGate('/mind/observatory', ['mind'])).toEqual({ kind: 'redirect', note: 'Mind is hidden. Show it again in Settings, Look.' });
-    expect(routeGate('/mind/observatory', [])).toEqual({ kind: 'show' });
+  it('a stale hint, or a list that never loaded, sends nobody away', () => {
+    expect(routeGate('/files', ['files'], false)).toEqual({ kind: 'show' });
+    expect(routeGate('/mind/observatory', ['mind', 'observatory'], false)).toEqual({ kind: 'show' });
+    expect(routeGate('/files', [], true)).toEqual({ kind: 'show' });
+  });
+  it('un-hiding then navigating shows the room; hiding the Observatory alone names the Observatory, hiding the Mind names the Mind', () => {
+    expect(routeGate('/mind/observatory', withShown(['observatory'], 'observatory', true), true)).toEqual({ kind: 'show' });
+    expect(routeGate('/mind/observatory', ['observatory'], true)).toEqual({ kind: 'redirect', note: 'Observatory is hidden. Show it again in Settings, Look.' });
+    expect(routeGate('/mind/observatory', ['mind'], true)).toEqual({ kind: 'redirect', note: 'Mind is hidden. Show it again in Settings, Look.' });
+    expect(routeGate('/mind', ['observatory'], true)).toEqual({ kind: 'show' });
   });
   it('the menu drops a hidden room and keeps the rest; nothing is hidden by default', () => {
     expect(navShown('/files', ['files'])).toBe(false);

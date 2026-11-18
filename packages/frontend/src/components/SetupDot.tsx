@@ -51,7 +51,9 @@ export function SetupNotice({ route }: { route: string }) {
 export function HiddenNote() {
   const { pathname, state } = useLocation();
   const navigate = useNavigate();
-  const text = pathname === '/home' && state && typeof (state as { hiddenNote?: unknown }).hiddenNote === 'string' ? (state as { hiddenNote: string }).hiddenNote : null;
+  // A note kept in the browser's history from an earlier visit says nothing once the person has switched everything back on.
+  const anyHidden = useHidden(s => s.ids.length > 0);
+  const text = anyHidden && pathname === '/home' && state && typeof (state as { hiddenNote?: unknown }).hiddenNote === 'string' ? (state as { hiddenNote: string }).hiddenNote : null;
   if (!text) return null;
   return (
     <div className="setup-notice setup-notice--plain" role="status" data-room="hidden">

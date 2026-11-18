@@ -559,8 +559,9 @@ function PillStyles() {
 function Guarded({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const hidden = useHidden(s => s.ids);
-  // A room shows at once. One the person hid goes to Home with one line saying so, as soon as the list says it (the last known list first, then the server's).
-  const gate = routeGate(pathname, hidden);
+  // A room shows at once. One the person hid goes to Home with one line saying so, as soon as the list says it (only once the server has confirmed the list; the saved hint shapes the menu alone).
+  const confirmed = useHidden(s => s.confirmed);
+  const gate = routeGate(pathname, hidden, confirmed);
   if (gate.kind === 'redirect') return <Navigate to="/home" replace state={{ hiddenNote: gate.note }} />;
   return <RouteErrorBoundary key={pathname} route={pathname}><SetupNotice route={pathname} />{children}</RouteErrorBoundary>;
 }

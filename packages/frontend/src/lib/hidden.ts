@@ -15,12 +15,13 @@ export function hideableForPath(pathname: string): HideableItem | null {
 /** The one line Home shows after a hidden room's route sent the person there. */
 export const hiddenNote = (label: string): string => `${label} is hidden. Show it again in Settings, Look.`;
 
-/** What a routed screen does: `wait` (a hideable room before the list is known), `redirect` (the person hid it: Home with this note), or `show`. */
+/** What a routed screen does: `redirect` (the person hid it: Home with this note), or `show`. */
 export type RouteGate = { kind: 'show' } | { kind: 'redirect'; note: string };
-/** A room shows at once; it is sent Home only when the list (the last one known, then the server's) says it is hidden. The Observatory goes with the Mind. */
-export function routeGate(pathname: string, hidden: readonly string[]): RouteGate {
+/** A room shows at once. It is sent Home only once the server has confirmed the list (`confirmed`): the hint saved in this browser may shape the menu, never a redirect
+ *  or a note, and a list that failed to load redirects nobody. The note names what is actually hidden; the Observatory goes with the Mind. */
+export function routeGate(pathname: string, hidden: readonly string[], confirmed: boolean): RouteGate {
   const room = hideableForPath(pathname);
-  if (!room) return { kind: 'show' };
+  if (!room || !confirmed) return { kind: 'show' };
   if (hidden.includes(room.id)) return { kind: 'redirect', note: hiddenNote(room.label) };
   if (room.id === 'observatory' && hidden.includes('mind')) return { kind: 'redirect', note: hiddenNote('Mind') };
   return { kind: 'show' };
