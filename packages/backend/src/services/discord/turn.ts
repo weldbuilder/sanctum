@@ -12,6 +12,8 @@ export interface GatedTurnOptions {
   threadId: string;
   /** The user's words, as they should be remembered. */
   content: string;
+  /** The saved user message this turn answers: kept with the turn's memory node so removing it can archive the node. */
+  userMessageId?: string;
   /** What the model is asked, when it differs from `content`: the same words with mention tokens resolved to names. */
   promptContent?: string;
   /** Owner attachments (saved files) for the turn's filepath note; the rewrite carries the same ones. */
@@ -39,6 +41,7 @@ export async function runGatedTurn(o: GatedTurnOptions): Promise<RetryOutcome> {
         platform: 'discord',
         platformContext: o.platformContext,
         senderIsOwner: o.lane === 'owner',
+        ...(o.userMessageId ? { userMessageId: o.userMessageId } : {}),
         ...(o.images && o.images.length ? { images: o.images } : {}),
         hold: {
           userText: o.content,

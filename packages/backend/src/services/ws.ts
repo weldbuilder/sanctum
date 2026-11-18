@@ -814,7 +814,7 @@ async function handleMessageSend(
       agentPrompt,
       { name: thread.name, type: thread.type },
       // The WebSocket is the owner's own session: say so, the plugin loader no longer assumes it.
-      { platform: 'web', ...(agentImages.length > 0 && { images: agentImages }) },
+      { platform: 'web', userMessageId: userMessage.id, ...(agentImages.length > 0 && { images: agentImages }) },
     );
     updateThreadActivity(thread.id, new Date().toISOString(), true);
 

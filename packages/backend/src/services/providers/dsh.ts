@@ -271,7 +271,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
       }
     }
 
-    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; autonomous?: boolean; senderIsOwner?: boolean; noIngest?: boolean; memory?: 'none'; sealed?: boolean; contextBlock?: string } | undefined;
+    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; autonomous?: boolean; senderIsOwner?: boolean; noIngest?: boolean; memory?: 'none'; sealed?: boolean; contextBlock?: string } | undefined;
     // memory: 'none' (the public lane): no recall, no ingest, no thread history, no fold.
     const noMemory = sanctum?.memory === 'none';
     const rollingOn = !readOnly && !noMemory && cfg.agent.rolling?.dsh !== false && !!sanctum?.threadId;
@@ -304,7 +304,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
     const finish = () => {
       // `noIngest`: a held Discord turn. The agent hands the exchange to memory itself, after the gated send.
       if (!useMemory || sanctum?.noIngest || !state.completed || !state.lastText) return;
-      void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText });
+      void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId });
     };
 
     // Run kind for plugin rows. Read-only runs are the one-shot helpers (digest, handoff,

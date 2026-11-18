@@ -7,20 +7,14 @@
 //   - Neither (memory "none", "own" or the harness's built-in): nothing is recalled here.
 // Both functions never throw. When the daemon is down, one line is logged the first time; later calls retry quietly.
 import { getSanctumConfig } from '../config.js';
-import { tenancyEnabled } from '../tenancy/context.js';
 import { localRecall } from './local-recall.js';
+import { revienSettings as settings, revienPost as post } from './revien-http.js';
+import { recordTurn } from './revien-turns.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
 
 let warned = false;
-
-function settings() {
-  const r = getSanctumConfig().revien;
-  // Tenant mode reads the effective boolean only: anything but `true` is off (a string "false" or `yes` is never a truthy switch).
-  if (tenancyEnabled()) return r && r.enabled === true ? r : null;
-  return r && r.enabled ? r : null;
-}
 
 /** agent.local_recall: true = Sanctum's own memory is the memory; unset = a stand-in while Revien is unreachable; false = never. */
 function localRecallSetting(): boolean | undefined {
@@ -33,17 +27,6 @@ function noteFailure(url: string, err: unknown): void {
   warned = true;
   const then = localRecallSetting() === false ? 'continuing without memory' : "Sanctum's own memory of earlier conversations stands in";
   console.warn(`[revien] daemon not reachable at ${url} (${err instanceof Error ? err.message : String(err)}); ${then}, will retry quietly`);
-}
-
-async function post(url: string, body: unknown, timeoutMs: number): Promise<any> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  return res.json();
 }
 
 /** Compact plain-text memories for a message: one line per recalled memory. '' when there is none or on any failure.
@@ -70,20 +53,27 @@ export async function recallForPrompt(query: string, threadId?: string): Promise
  * Save one finished turn. source_id carries the ISO timestamp so every turn is
  * its own source: Revien's /v1/ingest never sets an ingest_key, so it always
  * appends, and a unique source_id keeps turns from sharing one.
+ *
+ * Returns Revien's response (undefined when Revien is off, unreachable or refused). The turn's node id (`context_node_id`) is kept in
+ * revien_turns with the ids of the two messages it holds, so removing either message can archive the node later.
  */
-export async function ingestTurn(p: { threadId: string; user: string; assistant: string }): Promise<void> {
+export async function ingestTurn(p: { threadId: string; user: string; assistant: string; userMessageId?: string; companionMessageId?: string }): Promise<any | undefined> {
   const r = settings();
-  if (!r) return;
+  if (!r) return undefined;
   try {
     const at = new Date().toISOString();
-    await post(`${r.url}/v1/ingest`, {
+    const res = await post(`${r.url}/v1/ingest`, {
       source_id: `sanctum-mobile:${p.threadId}:${at}`,
       content: `USER: ${p.user}\nASSISTANT: ${p.assistant}`,
       content_type: 'conversation',
       timestamp: at,
     }, Math.max(r.timeout_ms, 10_000));
+    const nodeId = typeof res?.context_node_id === 'string' ? res.context_node_id : '';
+    if (nodeId && !res?.suppressed) recordTurn({ nodeId, threadId: p.threadId, userMessageId: p.userMessageId, companionMessageId: p.companionMessageId });
+    return res ?? undefined;
   } catch (err) {
     noteFailure(r.url, err);
+    return undefined;
   }
 }
 

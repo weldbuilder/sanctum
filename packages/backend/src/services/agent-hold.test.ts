@@ -103,14 +103,15 @@ beforeEach(() => {
 
 describe('the web path is unchanged', () => {
   it('saves the companion message, streams it, ingests the exchange and pushes', async () => {
-    const out = await service().processMessage('t1', 'hello there', { name: 'T', type: 'named' }, { platform: 'web' });
+    const out = await service().processMessage('t1', 'hello there', { name: 'T', type: 'named' }, { platform: 'web', userMessageId: 'user-msg-1' });
     expect(out).toBe('the reply');
     expect(companionMessages()).toHaveLength(1);
     expect(companionMessages()[0].content).toBe('the reply');
     expect(types()).toContain('stream_start');
     expect(types()).toContain('stream_end');
     await settle();
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply' }]);
+    // The turn's two message ids ride with it: the user message the caller handed over and the companion message just saved.
+    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply', userMessageId: 'user-msg-1', companionMessageId: companionMessages()[0].id }]);
     expect(h.pushes).toHaveLength(1);
   });
 });
@@ -158,7 +159,7 @@ describe('a held Discord reply', () => {
     expect(companionMessages()).toHaveLength(1);
     expect(companionMessages()[0]).toMatchObject({ threadId: 't1', content: 'the reply', platform: 'discord' });
     expect(h.broadcasts.filter((b) => b.type === 'message' && b.message.role === 'companion')).toHaveLength(1);
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply' }]);
+    expect(h.ingested).toEqual([expect.objectContaining({ threadId: 't1', user: 'hello there', assistant: 'the reply' })]);
     expect(JSON.stringify(h.ingested)).not.toContain('Answer again');
     expect(h.pushes).toHaveLength(1);
   });
@@ -187,7 +188,7 @@ describe('a held Discord reply', () => {
     expect(h.ingested).toEqual([]);
     held.commit();
     await settle();
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply' }]);
+    expect(h.ingested).toEqual([expect.objectContaining({ threadId: 't1', user: 'hello there', assistant: 'the reply' })]);
   });
 
   it('on the Claude path nothing extra rides in the options', async () => {

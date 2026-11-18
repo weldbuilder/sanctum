@@ -439,7 +439,7 @@ export class TelegramService {
       threadId,
       content,
       { name: threadName, type: 'named' },
-      { platform: 'telegram', platformContext },
+      { platform: 'telegram', platformContext, userMessageId: incomingMsg.id },
     );
 
     if (!response || response.trim() === '' || response === '[No response]') {

@@ -92,6 +92,10 @@ export function openDb(dbPath: string): Database.Database {
   const referencesMigrationPath = join(__dirname, '../../migrations/006_references.sql');
   if (existsSync(referencesMigrationPath)) db.exec(readFileSync(referencesMigrationPath, 'utf-8'));
 
+  // The memory node each finished turn became in Revien (so a removal can archive it); IF NOT EXISTS like the others.
+  const revienTurnsMigrationPath = join(__dirname, '../../migrations/007_revien_turns.sql');
+  if (existsSync(revienTurnsMigrationPath)) db.exec(readFileSync(revienTurnsMigrationPath, 'utf-8'));
+
   // Insert default config if not exists
   const stmt = db.prepare('INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)');
   stmt.run('dnd_start', '23:00');

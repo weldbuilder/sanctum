@@ -629,6 +629,7 @@ export class DiscordService {
         agent: this.agentService,
         threadId,
         content: batch.combinedContent,
+        userMessageId: incomingMsg.id,
         promptContent: this.frameText(batch),
         ...(got.saved.length ? { images: got.saved.map((a) => ({ fileId: a.fileId, filename: a.filename, contentType: a.contentType })) } : {}),
         threadMeta: { name: threadName, type: 'named' },

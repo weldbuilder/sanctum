@@ -2870,7 +2870,7 @@ router.post('/messages/:id/regenerate', async (req, res) => {
     // Fire the fresh turn on the triggering user message. Matches the WS send
     // path: processMessage handles streaming, DB storage and broadcasting.
     agentService
-      .processMessage(message.thread_id, trigger.content, { name: thread.name, type: thread.type }, { platform: 'web' })
+      .processMessage(message.thread_id, trigger.content, { name: thread.name, type: thread.type }, { platform: 'web', userMessageId: trigger.id })
       .then(() => {
         updateThreadActivity(message.thread_id, new Date().toISOString(), true);
       })
