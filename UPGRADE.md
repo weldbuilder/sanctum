@@ -330,3 +330,16 @@ Its `imagegen` line is OK with a provider and its key, a WARN naming the variabl
 INFO line when pictures are off. Its `summarizer` lines warn when `openai-compat` lacks its model, base URL or key, and when the model
 looks small-tier (haiku, mini, small, lite, nano, or 8b and under). It reads `sanctum.yaml` and `.env`; a value saved in Settings is not
 read, so check Settings too.
+
+---
+
+# Setup markers and "What shows"
+
+Every room still shows by default, including the Mind (it used to appear only once it was switched on). What changed:
+
+- A feature that is not set up now carries a small ring (needs setup) or a filled dot (set up, but not working right now): on its menu entry, on the Settings tab that fixes it, and beside the Generate button. Opening the room says in one line what it needs and links to that tab.
+- Settings, Look has a "What shows" list: one switch per room and per Files feature. It is saved as `ui.hidden` in your preferences, so it follows you across devices. Nothing is hidden until you switch it off.
+- The starter identity files still have `<< ... >>` blanks until you fill them in. Settings, You & them and `npm run doctor` now say so. Nothing is blocked and what you ratified does not change.
+- With no `sanctum.yaml`, the Settings tabs say "Sanctum is not set up yet" instead of loading forever (`GET /api/preferences` answers 404 `no_config`).
+
+Nothing to run or edit: the first start after updating needs no change.
