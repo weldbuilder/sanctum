@@ -26,7 +26,8 @@ export type MarkerState = 'needs_setup' | 'degraded';
 /** Which status items a room shows a marker for, and the hide id that removes the room (a hidden room shows no marker). */
 export const ROOM_MARKERS: Record<string, { hide: string[]; items: string[] }> = {
   '/files': { hide: ['files'], items: ['pictures'] },
-  '/mind': { hide: ['mind'], items: ['mind', 'memory'] },
+  // The room is about the Mind only; memory marks Settings, Mind and nothing in the menu.
+  '/mind': { hide: ['mind'], items: ['mind'] },
   '/browser': { hide: ['browser'], items: ['browser'] },
 };
 
@@ -34,7 +35,6 @@ export const ROOM_MARKERS: Record<string, { hide: string[]; items: string[] }> =
 const ITEM_HIDDEN_BY: Record<string, string[]> = {
   pictures: ['files', 'files.generate'],
   mind: ['mind'],
-  memory: ['mind'],
   browser: ['browser'],
 };
 
@@ -63,14 +63,19 @@ export function picturesMarker(items: SetupItem[] | null, hidden: readonly strin
   return worst(items.filter((i) => i.id === 'pictures'));
 }
 
-/** The marker on each Settings tab: the worst of the items that tab fixes, leaving out any whose room the person hid. */
+/** The items a Settings tab explains: every one that fixes something on it and is not ready or off, leaving out any whose room the person hid. Not working right now first. */
+export function tabItems(items: SetupItem[] | null, tab: SettingsTabId, hidden: readonly string[] = []): SetupItem[] {
+  const marked = (items ?? []).filter((i) => i.settings_tab === tab && isMarker(i.state) && !itemHidden(i.id, hidden));
+  return [...marked.filter((i) => i.state === 'degraded'), ...marked.filter((i) => i.state === 'needs_setup')];
+}
+
+/** The marker on each Settings tab: the worst of the items that tab fixes. An item with no tab marks none. */
 export function tabMarkers(items: SetupItem[] | null, hidden: readonly string[] = []): Partial<Record<SettingsTabId, { state: MarkerState; item: SetupItem }>> {
   const out: Partial<Record<SettingsTabId, { state: MarkerState; item: SetupItem }>> = {};
-  if (!items) return out;
-  const tabs = new Set(items.map((i) => i.settings_tab).filter((t): t is SettingsTabId => !!t));
+  const tabs = new Set((items ?? []).map((i) => i.settings_tab).filter((t): t is SettingsTabId => !!t));
   for (const tab of tabs) {
-    const m = worst(items.filter((i) => i.settings_tab === tab && !itemHidden(i.id, hidden)));
-    if (m) out[tab] = m;
+    const first = tabItems(items, tab, hidden)[0];
+    if (first) out[tab] = { state: first.state as MarkerState, item: first };
   }
   return out;
 }

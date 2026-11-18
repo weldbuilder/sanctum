@@ -9,6 +9,7 @@ import { Eyebrow, Group, ToggleRow } from './primitives';
 import { useHidden } from '../../store/hidden';
 import { withShown } from '../../lib/hidden';
 import { BASE } from '../../lib/base';
+import { announcePrefsSaved } from '../../lib/prefsEvents';
 
 export function WhatShowsSection() {
   const hidden = useHidden(s => s.ids);
@@ -22,6 +23,7 @@ export function WhatShowsSection() {
     try {
       const res = await fetch(`${BASE}/api/preferences`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ui: { hidden: next } }) });
       if (!res.ok) throw new Error(String(res.status));
+      announcePrefsSaved();
     } catch {
       useHidden.getState().set(before);
       setError('That did not save. Nothing changed.');

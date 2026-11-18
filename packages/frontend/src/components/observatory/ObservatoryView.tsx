@@ -15,7 +15,8 @@
  * we mount it lazily and hand it the graph fetch).
  */
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { NotConnected } from '../MindView';
 import { useMindStore } from '../../store/mind';
 import {
   fetchObservatory,
@@ -223,6 +224,23 @@ function RegionCards({
 
 type Pane = 'index' | 'constellation' | RegionKey;
 
+/** The Observatory when the Mind is not switched on: the room is still there, and says so. */
+export function ObservatoryOff() {
+  return (
+    <div className="observatory-view">
+      <div className="ob-scroll">
+        <div className="ob-inner">
+          <header className="ob-header">
+            <div className="ob-crumbs"><Link to="/mind" className="ob-crumb-link">the observatory</Link></div>
+          </header>
+          <NotConnected />
+        </div>
+      </div>
+      <ObservatoryStyles />
+    </div>
+  );
+}
+
 export function ObservatoryView() {
   const enabled = useMindStore(s => s.enabled);
   const mindData = useMindStore(s => s.data);
@@ -244,8 +262,8 @@ export function ObservatoryView() {
     [pane],
   );
 
-  // Gate — same manners as /mind: unknown holds quiet, disabled goes home.
-  if (enabled === false) return <Navigate to="/home" replace />;
+  // Gate — unknown holds quiet. A Mind that is off does not hide the room: it says "Not connected yet" with the way to Settings.
+  if (enabled === false) return <ObservatoryOff />;
   if (enabled === null) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>

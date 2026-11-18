@@ -41,3 +41,19 @@ describe('the Mind room with some data', () => {
     expect(dream).toBeUndefined();
   });
 });
+
+describe('the Observatory', () => {
+  it('stays when the Mind is off: the same "Not connected yet" line and the way to Settings, no redirect', async () => {
+    const { ObservatoryOff } = await import('./observatory/ObservatoryView');
+    const out = renderToStaticMarkup(<MemoryRouter><ObservatoryOff /></MemoryRouter>);
+    expect(out).toContain('Not connected yet.');
+    expect(out).toMatch(/href="\/settings\?tab=mind"[^>]*>Open settings/);
+    expect(out).toContain('the observatory');
+  });
+  it('the door to it in the Mind room is there, and gone when the Observatory is hidden', () => {
+    const open = renderToStaticMarkup(<MemoryRouter><MindRoom enabled={false} data={{ enabled: false }} /></MemoryRouter>);
+    const shut = renderToStaticMarkup(<MemoryRouter><MindRoom enabled={false} data={{ enabled: false }} observatoryHidden /></MemoryRouter>);
+    expect(open).toContain('href="/mind/observatory"');
+    expect(shut.split('<style>')[0]).not.toContain('/mind/observatory');
+  });
+});

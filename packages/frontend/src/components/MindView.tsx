@@ -20,6 +20,7 @@
  */
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { useHidden } from '../store/hidden';
 import {
   useMindStore,
   type MindWeather,
@@ -352,11 +353,12 @@ export function MindView() {
     );
   }
 
-  return <MindRoom data={data} enabled={enabled} />;
+  const observatoryHidden = useHidden(s => s.ids).includes('observatory');
+  return <MindRoom data={data} enabled={enabled} observatoryHidden={observatoryHidden} />;
 }
 
 /** The room itself, from what the store holds. A section with no data says "Not connected yet"; nothing is invented to fill it. */
-export function MindRoom({ enabled, data }: { enabled: boolean; data: MindSurfaceResponse | null }) {
+export function MindRoom({ enabled, data, observatoryHidden = false }: { enabled: boolean; data: MindSurfaceResponse | null; observatoryHidden?: boolean }) {
   const weather = data?.weather ?? data?.surface?.mood ?? null;
   const night = data?.night ?? null;
   const surface = data?.surface ?? null;
@@ -404,9 +406,11 @@ export function MindRoom({ enabled, data }: { enabled: boolean; data: MindSurfac
           )}
 
           {/* The doorway to the deep wing — quiet, at the bottom of the room. */}
-          <div className="mv-doorway">
-            <Link to="/mind/observatory" className="mv-doorway-link">the Observatory →</Link>
-          </div>
+          {!observatoryHidden && (
+            <div className="mv-doorway">
+              <Link to="/mind/observatory" className="mv-doorway-link">the Observatory →</Link>
+            </div>
+          )}
         </div>
       </div>
 

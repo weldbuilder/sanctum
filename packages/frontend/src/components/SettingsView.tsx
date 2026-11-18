@@ -10,6 +10,7 @@ import { useAuthStore } from '../store/auth';
 import { useChatStore } from '../store/chat';
 import { AppearanceSection } from './settings/AppearanceSection';
 import { SetupDot } from './SetupDot';
+import { TabSetupNotes } from './settings/TabSetupNotes';
 import { useSetupStatus } from '../store/setupStatus';
 import { useHidden } from '../store/hidden';
 import { tabMarkers } from '../lib/setupStatus';
@@ -140,6 +141,8 @@ export function SettingsView() {
               <h1 className="settings-section-title">{activeMeta.label}</h1>
               <p className="settings-section-sub">{activeMeta.sub}</p>
             </header>
+
+            <TabSetupNotes tab={activeSection} />
 
             {/* Section body */}
             <SectionContent id={activeSection} logsQuery={logsQuery} onOpenLogs={openLogs} />

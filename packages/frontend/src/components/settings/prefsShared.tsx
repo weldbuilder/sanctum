@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { SaveIndicator } from './primitives';
+import { announcePrefsSaved } from '../../lib/prefsEvents';
 
 /** agent.dsh as saved in yaml; '' = unset. api_key_env is a variable NAME, never a key. */
 export interface DshPrefs {
@@ -126,7 +127,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     setSaveError(null);
     try {
       const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(update) });
-      if (res.ok) flash('saved');
+      if (res.ok) { flash('saved'); announcePrefsSaved(); }
       else {
         const data = await res.json().catch(() => ({})) as { error?: string };
         setSaveError(data.error ?? `Save failed (HTTP ${res.status})`);
@@ -141,7 +142,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     setSaveError(null);
     try {
       const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) });
-      if (res.ok) { setDirty(false); flash('saved'); }
+      if (res.ok) { setDirty(false); flash('saved'); announcePrefsSaved(); }
       else {
         const data = await res.json().catch(() => ({})) as { error?: string };
         setSaveError(data.error ?? `Save failed (HTTP ${res.status})`);

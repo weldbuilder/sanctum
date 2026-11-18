@@ -23,6 +23,7 @@ import { useSetupStatus } from './store/setupStatus';
 import { useHidden } from './store/hidden';
 import { markerLabel, roomMarker } from './lib/setupStatus';
 import { navShown, routeGate } from './lib/hidden';
+import { PREFS_SAVED_EVENT } from './lib/prefsEvents';
 import { UpdateDialog } from './components/UpdateBar';
 import { canSelfUpdate, selfUpdateWhy, showVersionPill, useUpdateStore } from './store/update';
 
@@ -558,10 +559,8 @@ function PillStyles() {
 function Guarded({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const hidden = useHidden(s => s.ids);
-  const loaded = useHidden(s => s.loaded);
-  // A room the person hid goes to Home with one line saying so; until the list is known a hideable room waits rather than flash.
-  const gate = routeGate(pathname, hidden, loaded);
-  if (gate.kind === 'wait') return null;
+  // A room shows at once. One the person hid goes to Home with one line saying so, as soon as the list says it (the last known list first, then the server's).
+  const gate = routeGate(pathname, hidden);
   if (gate.kind === 'redirect') return <Navigate to="/home" replace state={{ hiddenNote: gate.note }} />;
   return <RouteErrorBoundary key={pathname} route={pathname}><SetupNotice route={pathname} />{children}</RouteErrorBoundary>;
 }
@@ -648,10 +647,23 @@ function AppShell() {
     void useMindStore.getState().fetchSurface();
   }, []);
 
-  // What is set up and what the person hid: read when the app opens and again at each move to another screen (a Settings save may have changed either).
+  // What is set up and what the person hid: read once when the app opens, again when the window comes back to the front (after a short stale time),
+  // after any preferences save, and on leaving Settings. Never on every move between screens.
   useEffect(() => {
-    void useSetupStatus.getState().refresh();
-    void useHidden.getState().refresh();
+    const refresh = (force: boolean) => { void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); };
+    refresh(true);
+    const onFocus = () => { if (document.visibilityState === 'visible') refresh(false); };
+    const onSaved = () => refresh(true);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener(PREFS_SAVED_EVENT, onSaved);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener(PREFS_SAVED_EVENT, onSaved); };
+  }, []);
+  const wasInSettings = React.useRef(false);
+  useEffect(() => {
+    const inSettings = location.pathname.startsWith('/settings');
+    if (wasInSettings.current && !inSettings) { void useSetupStatus.getState().refresh(true); void useHidden.getState().refresh(true); }
+    wasInSettings.current = inSettings;
   }, [location.pathname]);
 
   // Reconcile the theme with the server's saved overrides — main.tsx already
