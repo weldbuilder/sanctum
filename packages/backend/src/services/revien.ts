@@ -11,7 +11,7 @@ import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post } from './revien-http.js';
 import { recordTurn, flushPendingArchives } from './revien-turns.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
-import { injectedCount, markInjected, wasInjected } from './memory-state.js';
+import { injectedCount, markInjected, setRecalledBlock, wasInjected } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
@@ -63,7 +63,9 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
       if (fresh.length >= r.recall_limit) break;
     }
     markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
-    return fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
+    const block = fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
+    setRecalledBlock(threadId, block);
+    return block;
   } catch (err) {
     noteFailure(r.url, err);
     return localRecallSetting() === false ? '' : localRecall(q, { threadId, limit: r.recall_limit });

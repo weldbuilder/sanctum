@@ -37,6 +37,8 @@ import './tags/builtin.js';
 import { pluginHelp } from './plugins.js';
 import { rollingEnabledForActiveProvider } from './rolling-context.js';
 import { mindWakeBlock, mindRecallBlock, MIN_RECALL_QUERY } from './mind-client.js';
+import { mindWithoutRepeats } from './memory-text.js';
+import { recalledBlock } from './memory-state.js';
 import { tenantLocal } from '../tenancy/context.js';
 import { ownReadDir, readOwn, readOwnText } from '../tenancy/own-files.js';
 import { OwnFileRefused } from '../../../../scripts/own-files-lib.mjs';
@@ -1786,7 +1788,8 @@ function buildUserPromptSubmit(ctx: HookContext): HookCallback {
     // search + surface + active threads, in parallel; '' when the Mind is off,
     // incomplete, failing or has nothing to say. Failures are logged once by
     // the client, with the service's error code.
-    const context = await mindRecallBlock(prompt);
+    // One fact once: a line Revien's block already put into this turn's prompt is not said again here.
+    const context = mindWithoutRepeats(await mindRecallBlock(prompt), recalledBlock(ctx.threadId));
     if (!context) {
       return { continue: true };
     }

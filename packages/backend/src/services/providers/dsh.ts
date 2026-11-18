@@ -36,7 +36,7 @@ import { runDshExec } from './dsh-exec.js';
 import { routeKeyVar } from './dsh-key.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
-import { wrapMemory } from '../memory-text.js';
+import { wrapMemory, mindWithoutRepeats } from '../memory-text.js';
 import { mindRecallBlock } from '../mind-client.js';
 import { runLimits } from '../consent/gate.js';
 import { childRunBase } from '../../tenancy/child.js';
@@ -302,7 +302,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
         mindRecallBlock(sanctum?.userContent ?? prompt),
       ]);
       if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
-      mindBlock = mind;
+      mindBlock = mindWithoutRepeats(mind, memory); // one fact once: Revien's line stays, the Mind's repeat of it goes
     }
     const state: TranslateState = { lastText: '', completed: false, sessionId: resumeId ?? '' };
     const finish = () => {

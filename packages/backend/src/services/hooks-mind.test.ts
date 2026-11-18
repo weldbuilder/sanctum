@@ -46,6 +46,15 @@ describe('Mind recall in the UserPromptSubmit hook', () => {
     expect(mind.recall).toEqual(['what do you remember about the relay?']);
     expect(out.hookSpecificOutput.additionalContext).toBe('BLOCK');
   });
+  it('leaves out a line Revien already put into this thread\'s prompt', async () => {
+    const { setRecalledBlock } = await import('./memory-state.js');
+    setRecalledBlock('t', '- the owner has a cat named Miso');
+    mind.block = '[Associative memory]\n- The owner has a cat named Miso\n- the lighthouse door is blue';
+    const out = await submit(ctx(), 'what do you remember about the cat and the door?');
+    expect(out.hookSpecificOutput.additionalContext).toBe('[Associative memory]\n- the lighthouse door is blue');
+    setRecalledBlock('t', '');
+  });
+
   it('asks nothing for an autonomous wake, a short prompt, or a turn with memory off (the public lane)', async () => {
     await submit(ctx({ isAutonomous: true }), 'a long enough autonomous prompt');
     await submit(ctx(), 'short');

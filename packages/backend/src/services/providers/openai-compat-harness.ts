@@ -23,7 +23,7 @@ import { getInternalToken } from '../../middleware/internal-token.js';
 import { identityBlock } from '../identity/block.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
-import { wrapMemory } from '../memory-text.js';
+import { wrapMemory, mindWithoutRepeats } from '../memory-text.js';
 import { mindRecallBlock } from '../mind-client.js';
 import { chatTurn, rejectsTools, type ChatMessage, type ChatToolCall, type ChatTurnArgs } from './openai-compat.js';
 import { offeredTools, toToolDef, toolUseName, type FallbackTool, type ToolCtx, type ToolGates } from './openai-compat-tools.js';
@@ -224,7 +224,7 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
         mindRecallBlock(sanctum?.userContent ?? prompt),
       ]);
       if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
-      mindBlock = mind;
+      mindBlock = mindWithoutRepeats(mind, memory); // one fact once: Revien's line stays, the Mind's repeat of it goes
     }
     let input = promptText;
     let rolling: Awaited<ReturnType<typeof assembleRollingHistory>>['rolling'] | undefined;

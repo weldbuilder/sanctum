@@ -37,3 +37,19 @@ export function resetInjected(threadId?: string): void {
     else injected.get().delete(key(threadId));
   } catch { /* no tenant to reset */ }
 }
+
+// What Revien put into the prompt of a thread's latest turn, for the Claude path where the Mind's block arrives later, from a hook.
+const RECALLED_TTL_MS = 60_000;
+const lastRecalled = tenantLocal(() => new Map<string, { text: string; at: number }>());
+
+export function setRecalledBlock(threadId: string | undefined, text: string): void {
+  const m = lastRecalled.get();
+  m.delete(key(threadId)); m.set(key(threadId), { text, at: Date.now() });
+  while (m.size > MAX_THREADS) m.delete(m.keys().next().value as string);
+}
+
+/** The lines Revien put into this thread's latest prompt, while that turn is still the current one ('' otherwise). */
+export function recalledBlock(threadId: string | undefined): string {
+  const v = lastRecalled.get().get(key(threadId));
+  return v && Date.now() - v.at < RECALLED_TTL_MS ? v.text : '';
+}

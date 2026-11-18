@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { normaliseLine, inLiveWindow, liveWindowKey, wrapMemory, SCRATCH_HEADER } from './memory-text.js';
+import { normaliseLine, inLiveWindow, liveWindowKey, wrapMemory, withoutRepeats, mindWithoutRepeats, SCRATCH_HEADER } from './memory-text.js';
 
 describe('normaliseLine', () => {
   it('lowercases, collapses whitespace and drops the list dash', () => {
@@ -32,6 +32,24 @@ describe('inLiveWindow', () => {
   });
   it('a line too short to say anything is not evidence', () => {
     expect(inLiveWindow('USER: ok\nASSISTANT: yes', win + ' ok yes')).toBe(false);
+  });
+});
+
+describe('one fact once', () => {
+  const revien = '- Oct 24, Sam: the lighthouse door is blue\n- the ferry leaves at nine';
+  it('drops a repeated line whatever its date prefix, dash, case or spacing, and keeps the first occurrence', () => {
+    const mind = '[Associative memory]\n- 2026-10-03T08:00:00Z: SAM:  the lighthouse door is blue\n- Sam: the lighthouse door is blue\n- a new thing entirely here';
+    expect(withoutRepeats(mind, revien)).toBe('[Associative memory]\n- a new thing entirely here');
+  });
+  it('a line repeated within the later block itself is kept once', () => {
+    expect(withoutRepeats('- the same long line\n- The same long line', '')).toBe('- the same long line\n- The same long line');
+    expect(withoutRepeats('- the same long line\n- The same long line', '- other line here')).toBe('- the same long line');
+  });
+  it('mindWithoutRepeats returns nothing when only the header would be left, and a block with no repeat untouched', () => {
+    expect(mindWithoutRepeats('[Associative memory]\n- the ferry leaves at nine', revien)).toBe('');
+    const clean = '[Associative memory]\n- something else altogether';
+    expect(mindWithoutRepeats(clean, revien)).toBe(clean);
+    expect(mindWithoutRepeats(clean, '')).toBe(clean);
   });
 });
 

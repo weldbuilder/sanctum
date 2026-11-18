@@ -64,3 +64,12 @@ export function withoutRepeats(later: string, earlier: string | Set<string>): st
 export function wrapMemory(header: string, memory: string): string {
   return memory.startsWith(SCRATCH_HEADER) ? memory : `${header}\n${memory}`;
 }
+
+/** The Mind's block without the lines Revien's block already says (Revien's stay: first occurrence wins). When nothing but the
+ *  block's own header would be left, nothing is injected. A block with no repeat is returned untouched. */
+export function mindWithoutRepeats(mind: string, revien: string): string {
+  if (!mind || !revien) return mind;
+  const out = withoutRepeats(mind, revien);
+  if (out === mind) return mind;
+  return out.split('\n').filter((l) => l.trim()).length <= 1 ? '' : out;
+}

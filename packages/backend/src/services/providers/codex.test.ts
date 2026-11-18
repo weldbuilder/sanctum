@@ -414,6 +414,17 @@ describe('codex adapter', () => {
       expect(currentAt).toBeGreaterThan(mindAt);
     });
 
+    it('says a fact once when both memories recalled it: Revien\'s line stays, the Mind\'s repeat goes', async () => {
+      h.recall = '- the owner has a cat named Miso';
+      h.mind = '[Associative memory — what surfaced for this message, read from sanctum-mind]\n- The owner has a  cat named Miso\n- the lighthouse door is blue';
+      h.rollingCfg = { enabled: true, history_max_turns: 2 };
+      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
+      const input: string = h.exec.params.prompt;
+      expect(input.match(/cat named Miso/gi)).toHaveLength(1);
+      expect(input).toContain('the lighthouse door is blue');
+      expect(input.indexOf('cat named Miso')).toBeLessThan(input.indexOf('[Associative memory'));
+    });
+
     it('a held Discord turn (sanctum.noIngest) is not ingested by the adapter: the agent commits it after the gated send', async () => {
       await drain(codexQuery({ prompt: 'raw hello', options: { sanctum: { threadId: 'T1', userContent: 'raw hello', noIngest: true } } as any }));
       expect(h.ingestCalls).toEqual([]);
