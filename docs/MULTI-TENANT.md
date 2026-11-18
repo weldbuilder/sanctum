@@ -437,6 +437,7 @@ by `tenancy/config.ts`); the code, the wizard and this list all read it, and a t
 | `command_center.*`, `handoff.*`, `outlook.*` | Command Center, handoff and outlook settings |
 | `discord.*`, `telegram.*` | channel switches and limits (the bots and their tokens are the tenant's own) |
 | `(any other key)` | a key this table does not name is inherited, unless its name looks like a secret (the last row below) |
+| `ui` | what the person hid from the app: a tenant starts from the operator's list and changes its own |
 
 **Never inherited** (a tenant gets the default, or what its own `tenant.yaml` says):
 

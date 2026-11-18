@@ -94,7 +94,9 @@ describe('identity rendering', () => {
     const prompt = renderIdentityPrompt(identity);
     expect(prompt).toContain('# Companion Identity');
     expect(prompt).toContain('## Companion Narrative');
-    expect(prompt).toContain(readFileSync(join(STARTER, 'companion.md'), 'utf-8').trim().split('\n')[0]);
+    // The starter's instruction comment is for the person filling it in: it is not sent to the companion; the first line after it is.
+    expect(prompt).not.toContain('<!--');
+    expect(prompt).toContain(readFileSync(join(STARTER, 'companion.md'), 'utf-8').replace(/<!--[\s\S]*?-->/g, '').trim().split('\n')[0]);
     expect(describeIdentitySource(identity)).toContain('profile.md');
   });
 
