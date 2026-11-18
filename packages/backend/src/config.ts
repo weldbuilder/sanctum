@@ -466,7 +466,7 @@ const DEFAULTS: SanctumConfig = {
     model_autonomous: '', // '' = the same as agent.model (see resolveAutonomousModel)
     auto_compact: false,
     harness_memory: false,
-    // (local_recall is left unset: a stand-in for an unreachable Revien only, until setup chooses it)
+    // (local_recall is left unset: it is Sanctum's own memory only when setup chooses it; it never stands in for Revien)
     app_write: true,
     provider: 'claude',
     dsh: {

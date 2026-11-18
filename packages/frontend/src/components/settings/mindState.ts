@@ -7,7 +7,7 @@ export interface MemoryOption { value: MemoryChoice; label: string; hint: string
 export function memoryOptions(provider: string | undefined): MemoryOption[] {
   const harnessName = provider === 'codex' ? 'Codex "memories"' : "Claude's auto-memory";
   const all: MemoryOption[] = [
-    { value: 'revien', label: 'Revien', hint: "A local graph the companion searches and writes to. Until it is running, Sanctum's own memory stands in." },
+    { value: 'revien', label: 'Revien', hint: "A local graph the companion searches and writes to. Until it is running, lines recalled earlier stand in, marked as a scratch pad." },
     { value: 'sanctum', label: 'Local recall', hint: "Sanctum's own memory: built in, nothing to install. It recalls the closest lines from earlier conversations on this computer." },
     { value: 'harness', label: 'Harness memory', hint: `The harness's built-in memory: ${harnessName}.` },
     { value: 'none', label: 'None', hint: 'No memory service. Your own MCP server or files still work if you set them up.' },
