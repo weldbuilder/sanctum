@@ -159,7 +159,7 @@ describe('a held Discord reply', () => {
     expect(companionMessages()).toHaveLength(1);
     expect(companionMessages()[0]).toMatchObject({ threadId: 't1', content: 'the reply', platform: 'discord' });
     expect(h.broadcasts.filter((b) => b.type === 'message' && b.message.role === 'companion')).toHaveLength(1);
-    expect(h.ingested).toEqual([expect.objectContaining({ threadId: 't1', user: 'hello there', assistant: 'the reply' })]);
+    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply', companionMessageId: companionMessages()[0].id, platform: 'discord' }]);
     expect(JSON.stringify(h.ingested)).not.toContain('Answer again');
     expect(h.pushes).toHaveLength(1);
   });
@@ -188,7 +188,7 @@ describe('a held Discord reply', () => {
     expect(h.ingested).toEqual([]);
     held.commit();
     await settle();
-    expect(h.ingested).toEqual([expect.objectContaining({ threadId: 't1', user: 'hello there', assistant: 'the reply' })]);
+    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply', companionMessageId: companionMessages()[0].id, platform: 'discord' }]);
   });
 
   it('on the Claude path nothing extra rides in the options', async () => {
