@@ -127,8 +127,9 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
+import { cleanHidden } from '@sanctum/shared';
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
-import { memoryChoiceOf, memoryIsMixed, mergeImagegen, mergeMemory, mergeSummarizer } from '../services/preferences-merge-extra.js';
+import { memoryChoiceOf, memoryIsMixed, mergeImagegen, mergeMemory, mergeSummarizer, mergeUi } from '../services/preferences-merge-extra.js';
 import { resolveAll, resolveSetting } from '../services/settings/index.js';
 import { overlay } from '../../../../scripts/setup-inherit.mjs';
 import { getUsageSummary } from '../services/usage-log.js';
@@ -1893,6 +1894,10 @@ router.get('/preferences', (req, res) => {
       command_center: {
         enabled: e['command_center.enabled'],
       },
+      // What the person has hidden from the app (ids; nothing hides on its own). Kept in the list's own order, so a save that echoes it writes nothing.
+      ui: {
+        hidden: (() => { const c = cleanHidden(e['ui.hidden']); return c.ok ? c.ids : []; })(),
+      },
       // Which layer each registry key's effective value came from: 'default' | 'yaml' | 'env' | 'db' (| 'mcp_json' for the Mind URL, which the
       // companion's .mcp.json can supply). Keyed by the registry's canonical names (the yaml path where there is one), so the panel can say "from .env".
       sources,
@@ -2021,6 +2026,8 @@ router.put('/preferences', (req, res) => {
     if (imagegenErr) { res.status(400).json({ error: imagegenErr }); return; }
     const memoryErr = mergeMemory(parsed, updates);
     if (memoryErr) { res.status(400).json({ error: memoryErr }); return; }
+    const uiErr = mergeUi(parsed, updates);
+    if (uiErr) { res.status(400).json({ error: uiErr }); return; }
     if (updates.command_center && typeof updates.command_center.enabled === 'boolean') {
       if (!parsed.command_center) parsed.command_center = {};
       parsed.command_center.enabled = updates.command_center.enabled;

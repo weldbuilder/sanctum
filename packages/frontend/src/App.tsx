@@ -18,10 +18,11 @@ import { ConfirmProvider } from './components/ConfirmDialog';
 import { COMPANION_PREFIX } from './lib/base';
 import { Hallway } from './components/Hallway';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary';
-import { SETUP_CSS, SetupDot, SetupNotice } from './components/SetupDot';
+import { HiddenNote, SETUP_CSS, SetupDot, SetupNotice } from './components/SetupDot';
 import { useSetupStatus } from './store/setupStatus';
 import { useHidden } from './store/hidden';
 import { markerLabel, roomMarker } from './lib/setupStatus';
+import { navShown, routeGate } from './lib/hidden';
 import { UpdateDialog } from './components/UpdateBar';
 import { canSelfUpdate, selfUpdateWhy, showVersionPill, useUpdateStore } from './store/update';
 
@@ -176,7 +177,8 @@ function NavLinks({ variant, onNavigate }: { variant: 'rail' | 'drawer'; onNavig
   const presence = useChatStore(s => s.presence);
   const dotColor = PRESENCE_COLOR[presence] ?? '#3a3830';
   // Every room shows by default (the person hides one from Settings, Look); Mind carries a marker until it is set up.
-  const items = NAV_ITEMS;
+  const hiddenIds = useHidden(st => st.ids);
+  const items = NAV_ITEMS.filter(item => navShown(item.to, hiddenIds));
   const status = useSetupStatus(st => st.items);
   const hidden = useHidden(st => st.ids);
 
@@ -555,6 +557,12 @@ function PillStyles() {
 /** A routed screen inside its own error boundary: it resets when the route changes, so leaving a broken screen brings the app back. */
 function Guarded({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  const hidden = useHidden(s => s.ids);
+  const loaded = useHidden(s => s.loaded);
+  // A room the person hid goes to Home with one line saying so; until the list is known a hideable room waits rather than flash.
+  const gate = routeGate(pathname, hidden, loaded);
+  if (gate.kind === 'wait') return null;
+  if (gate.kind === 'redirect') return <Navigate to="/home" replace state={{ hiddenNote: gate.note }} />;
   return <RouteErrorBoundary key={pathname} route={pathname}><SetupNotice route={pathname} />{children}</RouteErrorBoundary>;
 }
 
@@ -688,6 +696,7 @@ function AppShell() {
       {!isChat && <MobileTopBar onMenu={() => setDrawerOpen(true)} />}
       <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} isChat={isChat} />
       <ApprovalCard />
+      <HiddenNote />
       {updateBuildId && <UpdatePill onDismiss={dismissUpdate} />}
       <UpdateDialog />
       {newVersion && showVersionPill({ updateBuildId, onBarRoute, unavailable: updateUnavailable, hasNewVersion: true }) && <NewVersionPill status={newVersion} onDismiss={dismissNewVersion} />}

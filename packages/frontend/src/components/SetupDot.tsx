@@ -8,7 +8,7 @@
  * list, which are chrome, to the chrome's own trim or ink), the dot `--status-warning-text`. Nothing is drawn for ready or off.
  */
 import React from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MARKER_WORDS, noticeFor, type MarkerState, type SetupItem } from '../lib/setupStatus';
 import { useSetupStatus } from '../store/setupStatus';
 import { useHidden } from '../store/hidden';
@@ -45,6 +45,21 @@ export function SetupNotice({ route }: { route: string }) {
   const marker = noticeFor(items, route, dismissed, hidden);
   if (!marker) return null;
   return <SetupNoticeView route={route} marker={marker} onDismiss={() => useSetupStatus.getState().dismiss(route)} />;
+}
+
+/** After a hidden room's route sent the person to Home: one line, with a way to Settings, Look, and a close. */
+export function HiddenNote() {
+  const { pathname, state } = useLocation();
+  const navigate = useNavigate();
+  const text = pathname === '/home' && state && typeof (state as { hiddenNote?: unknown }).hiddenNote === 'string' ? (state as { hiddenNote: string }).hiddenNote : null;
+  if (!text) return null;
+  return (
+    <div className="setup-notice" role="status" data-room="hidden">
+      <span className="setup-notice-text">{text}</span>
+      <Link className="setup-notice-link" to="/settings?tab=look">Open settings</Link>
+      <button type="button" className="setup-notice-x" aria-label="Dismiss" onClick={() => navigate('/home', { replace: true, state: null })}>×</button>
+    </div>
+  );
 }
 
 export const SETUP_CSS = `
