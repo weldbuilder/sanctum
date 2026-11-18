@@ -53,6 +53,20 @@ describe('one fact once', () => {
   });
 });
 
+describe('word boundaries and orphan labels', () => {
+  it('a mid-word fragment in the window is not the same line', () => {
+    const win = liveWindowKey('Sam: the lighthouses are being repainted this spring');
+    expect(inLiveWindow('the lighthouse', win)).toBe(false);
+    expect(inLiveWindow('the lighthouses are being repainted', win)).toBe(true);
+    expect(inLiveWindow('the lighthouses are', win)).toBe(true);
+  });
+  it('a section label whose only line was a repeat goes with it', () => {
+    const revien = '- the ferry leaves at nine';
+    const mind = '[Associative memory]\n- something else altogether\n\n**Less obvious, related:**\n- the ferry leaves at nine\n**Neighbours in the graph:**\n- a neighbour line here';
+    expect(mindWithoutRepeats(mind, revien)).toBe('[Associative memory]\n- something else altogether\n\n**Neighbours in the graph:**\n- a neighbour line here');
+  });
+});
+
 describe('wrapMemory', () => {
   it('puts the memory header on recalled lines and leaves a scratch block with its own header', () => {
     expect(wrapMemory('[H]', '- a')).toBe('[H]\n- a');

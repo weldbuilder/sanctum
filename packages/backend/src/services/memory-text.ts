@@ -35,7 +35,18 @@ export function liveWindowKey(...texts: Array<string | undefined>): string {
 export function inLiveWindow(recalled: string, windowKey: string): boolean {
   if (!windowKey) return false;
   const parts = turnParts(recalled).map((p) => normaliseLine(p)).filter((p) => p.length >= MIN_PART);
-  return parts.length > 0 && parts.every((p) => windowKey.includes(p));
+  return parts.length > 0 && parts.every((p) => hasWords(windowKey, p));
+}
+
+const WORD = /[\p{L}\p{N}]/u;
+/** `part` is in `text` as whole words: the characters on either side of it are not letters or digits, so a mid-word fragment does not count. */
+function hasWords(text: string, part: string): boolean {
+  for (let i = text.indexOf(part); i !== -1; i = text.indexOf(part, i + 1)) {
+    const before = i === 0 ? '' : text[i - 1];
+    const after = text[i + part.length] ?? '';
+    if ((!before || !WORD.test(before) || !WORD.test(part[0])) && (!after || !WORD.test(after) || !WORD.test(part[part.length - 1]))) return true;
+  }
+  return false;
 }
 
 /** The `- ` lines of a block, normalised, for comparing one block against another. */
@@ -71,5 +82,13 @@ export function mindWithoutRepeats(mind: string, revien: string): string {
   if (!mind || !revien) return mind;
   const out = withoutRepeats(mind, revien);
   if (out === mind) return mind;
-  return out.split('\n').filter((l) => l.trim()).length <= 1 ? '' : out;
+  // A section label ("**Less obvious, related:**") whose lines were all repeats is dropped with them.
+  const lines = out.split('\n');
+  const label = /^\*\*[^*]+\*\*$/;
+  const kept = lines.filter((l, i) => {
+    if (!label.test(l.trim())) return true;
+    const next = lines.slice(i + 1).find((x) => x.trim());
+    return !!next && !label.test(next.trim());
+  });
+  return kept.filter((l) => l.trim()).length <= 1 ? '' : kept.join('\n');
 }
