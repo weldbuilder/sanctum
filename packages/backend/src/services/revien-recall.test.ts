@@ -5,7 +5,7 @@ let cfg: any;
 vi.mock('../config.js', () => ({ getSanctumConfig: () => cfg }));
 vi.mock('./local-recall.js', () => ({ localRecall: async () => '' }));
 
-import { recallForPrompt, revienStatus, MEMORY_HEADER, _resetRevienWarning } from './revien.js';
+import { recallForPrompt, ingestTurn, revienStatus, MEMORY_HEADER, _resetRevienWarning } from './revien.js';
 import { resetInjected, MAX_IDS_PER_THREAD } from './memory-state.js';
 
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 3, timeout_ms: 2500 };
@@ -135,5 +135,49 @@ describe('revienStatus', () => {
     fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
     await recallForPrompt('q', 't1');
     expect(revienStatus().state).toBe('down');
+  });
+});
+
+describe('a block left by an earlier turn', () => {
+  it('is not what the Mind is compared against after a failed recall', async () => {
+    const { recalledBlock } = await import('./memory-state.js');
+    answer([node('n1', 'fact one that is long enough')]);
+    await recallForPrompt('q', 't1');
+    expect(recalledBlock('t1')).toContain('fact one');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    await recallForPrompt('q', 't1');
+    expect(recalledBlock('t1')).toBe('');
+  });
+});
+
+describe('a remote Revien that refuses for lack of a token (401/403)', () => {
+  it('is degraded with its own note, logged once, not down and back every turn; the next accepted call logs the recovery', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockResolvedValue({ ok: false, status: 401, json: async () => ({}) });
+    await recallForPrompt('q', 't1'); await recallForPrompt('q', 't1');
+    expect(revienStatus()).toMatchObject({ state: 'degraded', note: 'Revien refused the request; it needs a pairing token' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' });
+    expect(revienStatus().state).toBe('degraded');
+    expect(warn).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ context_node_id: 'n9' }) });
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' });
+    expect(revienStatus().state).toBe('ok');
+    expect(log).toHaveBeenCalledWith('[revien] recall is back to normal');
+  });
+
+  it('a successful ingest brings a down Revien back, and says so', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    await recallForPrompt('q', 't1');
+    expect(revienStatus().state).toBe('down');
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' });
+    expect(revienStatus().state).toBe('ok');
+    expect(log).toHaveBeenCalledWith('[revien] recall is back to normal');
   });
 });
