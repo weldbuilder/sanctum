@@ -70,9 +70,12 @@ export const SETUP_CSS = `
   }
   .setup-dot--needs_setup { border: 1.5px solid var(--setup-dot-ring); background: transparent; }
   .setup-dot--degraded { background: var(--setup-dot-warn, var(--status-warning-text)); border: 1.5px solid var(--setup-dot-warn, var(--status-warning-text)); }
-  /* On the menu and the settings list (chrome) the ring is the chrome's own trim, else its ink. */
-  .navlink .setup-dot, .settings-subnav .setup-dot, .drawer-nav .setup-dot {
-    --setup-dot-ring: var(--skin-chrome-trim, var(--skin-trim, var(--surface-chrome-text, var(--text-secondary))));
+  /* On chrome (the menu, the settings list, the Files chips) both marks are read against a dark ground in every skin, the paper skins' wood included:
+     the ring is the chrome's own trim lifted toward its ink, the dot the warning colour lifted toward the same ink (a paper skin's warning is the dark
+     ink made for its parchment, which would vanish on its wood). */
+  .navlink .setup-dot, .settings-subnav .setup-dot, .drawer-nav .setup-dot, .fl-upload .setup-dot {
+    --setup-dot-ring: color-mix(in oklab, var(--skin-chrome-trim, var(--skin-trim, var(--surface-chrome-text, var(--text-secondary)))) 35%, var(--surface-chrome-text, var(--text-secondary)));
+    --setup-dot-warn: color-mix(in oklab, var(--status-warning-text) 55%, var(--surface-chrome-text, var(--status-warning-text)));
   }
   .navlink-icon > .setup-dot { position: absolute; top: -3px; right: -5px; }
   .settings-subnav-btn .setup-dot { margin-left: auto; }
