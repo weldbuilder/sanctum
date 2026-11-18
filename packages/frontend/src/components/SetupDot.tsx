@@ -98,7 +98,7 @@ export const SETUP_CSS = `
     .setup-notice .setup-notice-text { grid-column: 2; grid-row: 1; }
     .setup-notice .setup-notice-x { grid-column: 3; grid-row: 1; }
     .setup-notice .setup-notice-link { grid-column: 2; grid-row: 2; justify-self: start; padding: 0.3rem 0 0.35rem; }
-    .setup-notice .setup-dot { grid-column: 1; grid-row: 1; }
+    .setup-notice .setup-dot { grid-column: 1; grid-row: 1; align-self: start; margin-top: 0.3rem; }
     .setup-notice--plain { grid-template-columns: minmax(0, 1fr) auto; }
     .setup-notice--plain .setup-notice-text { grid-column: 1; }
     .setup-notice--plain .setup-notice-link { grid-column: 1; }
