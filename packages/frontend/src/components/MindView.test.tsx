@@ -49,6 +49,7 @@ describe('the Observatory', () => {
     expect(out).toContain('Not connected yet.');
     expect(out).toMatch(/href="\/settings\?tab=mind"[^>]*>Open settings/);
     expect(out).toContain('the observatory');
+    expect(out).toContain('href="/mind"');
   });
   it('is drawn in the room\'s own frame and on a panel (the skins\' plate), with its own tokens and no new hex', async () => {
     const { ObservatoryOff } = await import('./observatory/ObservatoryView');

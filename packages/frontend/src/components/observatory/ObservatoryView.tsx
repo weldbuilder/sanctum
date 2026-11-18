@@ -277,15 +277,16 @@ export function ObservatoryOff() {
     <div className="observatory-view">
       <div className="ob-scroll">
         <div className="ob-inner">
-          <header className="ob-header">
-            <div className="ob-crumbs"><Link to="/mind" className="ob-crumb-link">the observatory</Link></div>
-          </header>
-          <div className="ob-panel ob-off"><NotConnected /></div>
+          <div className="ob-panel ob-off">
+            <Link to="/mind" className="ob-off-title">the observatory</Link>
+            <NotConnected />
+          </div>
         </div>
       </div>
       <ObservatoryStyles />
       <style>{`${OBSERVATORY_FRAME_CSS}
         .ob-off { padding: 1rem 1.25rem; }
+        .ob-off-title { display: block; margin-bottom: 0.4rem; font-family: var(--font-serif, serif); font-style: italic; font-size: 1.05rem; color: var(--surface-panel-text, var(--text-secondary)); text-decoration: none; }
         .ob-off .mv-quiet-note { margin: 0; font-style: italic; font-size: 0.875rem; color: var(--surface-panel-text, var(--text-secondary)); }
         .ob-off .mv-observatory-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
       `}</style>
