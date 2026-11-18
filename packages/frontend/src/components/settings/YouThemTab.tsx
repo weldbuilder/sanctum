@@ -2,6 +2,7 @@
 import React from 'react';
 import { Eyebrow, Group, TextField } from './primitives';
 import { IdentitySection } from './IdentitySection';
+import { IdentityBlanksNote } from './IdentityBlanksNote';
 import { PREFS_CSS, PrefsSaveBar, usePreferences } from './prefsShared';
 
 export function YouThemTab({ base }: { base: string }) {
@@ -26,6 +27,7 @@ export function YouThemTab({ base }: { base: string }) {
           <PrefsSaveBar saveStatus={saveStatus} saveError={saveError} dirty={dirty} onSave={() => void saveAll()} />
         </>
       )}
+      <IdentityBlanksNote />
       <IdentitySection base={base} />
     </div>
   );

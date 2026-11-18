@@ -71,6 +71,16 @@ describe('setupItems', () => {
     }
   });
 
+  it('identity: blanks need setup (first three quoted), none or no folder is ready', () => {
+    const i = by({ identityBlanks: ['a', 'b', 'c', 'd'] }, 'identity');
+    expect(i.state).toBe('needs_setup');
+    expect(i.hint).toBe("Your companion's identity file still has blanks to fill in.");
+    expect(i.settings_tab).toBe('you');
+    expect(i.blanks).toEqual(['a', 'b', 'c']);
+    expect(state({ identityBlanks: [] }, 'identity')).toBe('ready');
+    expect(state({ identityBlanks: null }, 'identity')).toBe('ready');
+  });
+
   it('google and push', () => {
     expect(state({ google: { configured: false, accounts: 0, broken: false } }, 'google')).toBe('off');
     expect(state({ google: { configured: true, accounts: 0, broken: false } }, 'google')).toBe('needs_setup');

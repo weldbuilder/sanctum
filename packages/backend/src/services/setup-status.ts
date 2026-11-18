@@ -33,6 +33,8 @@ export interface SetupItem {
   hint: string;
   /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files). */
   settings_tab: SettingsTab | null;
+  /** identity only, while blanks remain: the first three, as written in the file. */
+  blanks?: string[];
 }
 
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }
@@ -144,7 +146,7 @@ export function setupItems(f: SetupFacts): SetupItem[] {
 
   const blanks = f.identityBlanks;
   if (blanks === null) out.push(item('identity', 'Identity', 'ready', 'Your companion has an identity.', 'you'));
-  else if (blanks.length > 0) out.push(item('identity', 'Identity', 'needs_setup', IDENTITY_BLANKS_HINT, 'you'));
+  else if (blanks.length > 0) out.push({ ...item('identity', 'Identity', 'needs_setup', IDENTITY_BLANKS_HINT, 'you'), blanks: blanks.slice(0, 3) });
   else out.push(item('identity', 'Identity', 'ready', 'Your companion has an identity.', 'you'));
 
   out.push(f.password
