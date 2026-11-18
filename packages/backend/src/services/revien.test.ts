@@ -57,7 +57,8 @@ describe('revien plugin', () => {
     expect(await recallForPrompt('q')).toBe('');
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
-    expect(await recallForPrompt('q')).toBe('- Oct 24, Sam: the lighthouse'); // the stand-in
+    expect(await recallForPrompt('q')).toBe(''); // nothing on the scratch pad yet; Sanctum's own memory is not a stand-in for Revien
+    expect(local.calls).toEqual([]);
     cfg.agent = { local_recall: false };
     fetchMock.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) });
     expect(await recallForPrompt('q')).toBe('');
@@ -76,13 +77,13 @@ describe('revien plugin', () => {
 });
 
 describe("Sanctum's own memory, the bridge", () => {
-  it('stands in when a chosen Revien cannot be reached, for the same message and thread, and the log says so once', async () => {
+  it('does NOT stand in when a chosen Revien cannot be reached: the scratch pad does, and the log says so once', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
-    expect(await recallForPrompt('the lighthouse trip', 'daily-2026-10-26')).toBe('- Oct 24, Sam: the lighthouse');
-    expect(local.calls[0]).toEqual(['the lighthouse trip', { threadId: 'daily-2026-10-26', limit: 6 }]);
+    expect(await recallForPrompt('the lighthouse trip', 'daily-2026-10-26')).toBe('');
+    expect(local.calls).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain("Sanctum's own memory of earlier conversations stands in");
+    expect(String(warn.mock.calls[0][0])).toContain('scratch pad');
   });
 
   it('a reachable Revien answers alone, even with nothing to recall', async () => {

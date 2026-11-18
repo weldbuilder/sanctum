@@ -97,6 +97,10 @@ export function openDb(dbPath: string): Database.Database {
   const revienTurnsMigrationPath = join(__dirname, '../../migrations/007_revien_turns.sql');
   if (existsSync(revienTurnsMigrationPath)) db.exec(readFileSync(revienTurnsMigrationPath, 'utf-8'));
 
+  // What memory recently recalled, kept as the fallback for when the memory service cannot answer; IF NOT EXISTS like the others.
+  const memoryScratchMigrationPath = join(__dirname, '../../migrations/008_memory_scratch.sql');
+  if (existsSync(memoryScratchMigrationPath)) db.exec(readFileSync(memoryScratchMigrationPath, 'utf-8'));
+
   // Insert default config if not exists
   const stmt = db.prepare('INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)');
   stmt.run('dnd_start', '23:00');

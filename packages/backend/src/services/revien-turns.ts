@@ -8,6 +8,7 @@
 import { getDb } from './db.js';
 import { bindCurrentTenant, tenantLocal } from '../tenancy/context.js';
 import { revienSettings, revienPost, RevienHttpError } from './revien-http.js';
+import { forgetScratchForNodes } from './memory-scratch.js';
 
 const FLUSH_BATCH = 50;
 const RETRY_MS = 5 * 60_000;
@@ -35,6 +36,7 @@ function request(where: string, args: unknown[]): number {
     const at = new Date().toISOString();
     const mark = db.prepare('UPDATE revien_turns SET archive_requested_at = COALESCE(archive_requested_at, ?) WHERE node_id = ?');
     for (const r of rows) mark.run(at, r.node_id);
+    forgetScratchForNodes(rows.map((r) => r.node_id)); // an archived turn is no longer a scratch line
     void flushPendingArchives();
     return rows.length;
   } catch (err) {

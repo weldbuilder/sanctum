@@ -1,15 +1,18 @@
 // Memory recall into a prompt, and Revien's ingest of finished turns.
 //
 // recallForPrompt is the one place every harness asks for memory before a message. Its source:
-//   - Revien (config.revien.enabled): its local HTTP daemon. If the daemon cannot be reached, Sanctum's own memory
-//     (local-recall.ts) stands in, so a person who chose memory never silently has none; agent.local_recall: false turns that off.
+//   - Revien (config.revien.enabled): its local HTTP daemon. If the daemon cannot be reached, the scratch pad (memory-scratch.ts: the
+//     lines recalled earlier) stands in under its own header, so a person who chose memory is told when it is degraded and never
+//     silently gets a different memory.
 //   - Sanctum's own memory (agent.local_recall: true, Revien off): earlier conversations, recalled by meaning on this computer.
 //   - Neither (memory "none", "own" or the harness's built-in): nothing is recalled here.
-// Both functions never throw. When the daemon is down, one line is logged the first time; later calls retry quietly.
+// Both functions never throw. When the daemon goes down, one line is logged; later calls retry quietly. Removing a message or a
+// thread archives its Revien node (revien-turns.ts): Revien never deletes.
 import { getSanctumConfig } from '../config.js';
 import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post } from './revien-http.js';
 import { recordTurn, flushPendingArchives } from './revien-turns.js';
+import { recordScratch, serveScratch } from './memory-scratch.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
 import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRecalledBlock, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
@@ -17,7 +20,7 @@ import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRec
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
 
 
-/** agent.local_recall: true = Sanctum's own memory is the memory; unset = a stand-in while Revien is unreachable; false = never. */
+/** agent.local_recall: true = Sanctum's own memory is the memory (when Revien is off); otherwise it is not used. */
 function localRecallSetting(): boolean | undefined {
   const v = getSanctumConfig().agent?.local_recall;
   return typeof v === 'boolean' ? v : undefined;
@@ -26,7 +29,7 @@ function localRecallSetting(): boolean | undefined {
 /** Revien could not be reached or refused: logged once when it goes down (not per turn), and the status says so. */
 function noteFailure(url: string, err: unknown): void {
   if (!setRevienHealth('down', 'Revien did not answer')) return;
-  const then = localRecallSetting() === false ? 'continuing without memory' : "Sanctum's own memory of earlier conversations stands in";
+  const then = 'lines recalled earlier stand in from the scratch pad';
   console.warn(`[revien] daemon not reachable at ${url} (${err instanceof Error ? err.message : String(err)}); ${then}, will retry quietly`);
 }
 
@@ -79,10 +82,13 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
     markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
     const block = fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
     setRecalledBlock(threadId, block);
+    recordScratch('revien', fresh.map((f) => ({ nodeId: f.nodeId, text: f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text })), threadId);
     return block;
   } catch (err) {
     noteFailure(r.url, err);
-    return localRecallSetting() === false ? '' : localRecall(q, { threadId, limit: r.recall_limit });
+    // Revien is the chosen memory and did not answer: the scratch pad stands in, plainly marked. (Sanctum's own memory is a choice of
+    // its own and is not a stand-in for Revien.)
+    return serveScratch('revien', q, r.recall_limit, { liveWindow: opts.liveWindow });
   }
 }
 

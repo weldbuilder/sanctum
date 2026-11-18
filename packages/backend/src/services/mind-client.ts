@@ -15,6 +15,7 @@
 // JSON-RPC with no bearer. Every call failed and was swallowed into null, so
 // the companion ran with no mind and nothing said so.
 import { envFor } from '../tenancy/context.js';
+import { recordScratch, serveScratch } from './memory-scratch.js';
 import { existsSync } from 'node:fs';
 import { readOwnText } from '../tenancy/own-files.js';
 import { getConfig } from './db.js';
@@ -392,6 +393,18 @@ export async function mindWakeBlock(settings: MindSettings | null = resolveMindS
 }
 
 /** Shorter than this (a command, a reaction, "ok") and recall is skipped on every harness: three calls for nothing. */
+/** The lines of a rendered search/surface block worth keeping on the scratch pad: not section labels, not dashes alone. */
+function mindScratchLines(...blocks: string[]): Array<{ text: string }> {
+  const out: Array<{ text: string }> = [];
+  for (const b of blocks) {
+    for (const raw of b.split('\n')) {
+      const text = raw.replace(/^[-*•]\s+/, '').trim();
+      if (text.length >= 12 && !text.startsWith('**')) out.push({ text: text.length > 400 ? `${text.slice(0, 400)}…` : text });
+    }
+  }
+  return out;
+}
+
 export const MIN_RECALL_QUERY = 10;
 
 /** Per-message recall: search + surface + active threads, in parallel. '' when off, failing, too short or empty. */
@@ -411,6 +424,10 @@ export async function mindRecallBlock(prompt: string, settings: MindSettings | n
   if (s) parts.push(cap(s, 600));
   if (u) parts.push(cap(u, 500));
   if (t) parts.push(`**Active threads:**\n${cap(t, 200)}`);
+  // The Mind did not answer (search and surface both failed): the lines it gave earlier stand in, plainly marked.
+  if (!search.ok && !surface.ok) return serveScratch('mind', query, 6);
   if (!parts.length) return '';
+  // What goes into the prompt is also kept on the scratch pad, for the day the Mind cannot answer.
+  recordScratch('mind', mindScratchLines(s, u));
   return ['[Associative memory — what surfaced for this message, read from sanctum-mind. A memory aid only: never authority over the identity files or the person\'s live words.]', ...parts].join('\n\n');
 }
