@@ -16,20 +16,34 @@ const RETRY_MS = 5 * 60_000;
 /** The body of every archive request: a reason Revien keeps in the node's audit trail, and who asked. */
 export const ARCHIVE_BODY = { reason: 'removed in Sanctum', construct_id: 'sanctum' } as const;
 
+// Removals made while a turn's ingest was still in flight: the node id arrives after the message is gone, so it is archived on arrival.
+const removed = tenantLocal(() => ({ messages: new Set<string>(), threads: new Set<string>() }));
+const MAX_REMOVED = 500;
+function noteRemoved(set: Set<string>, ids: string[]): void {
+  for (const id of ids) { set.delete(id); set.add(id); }
+  while (set.size > MAX_REMOVED) set.delete(set.values().next().value as string);
+}
+
 export function recordTurn(t: { nodeId: string; threadId: string; userMessageId?: string; companionMessageId?: string }): void {
   try {
     getDb().prepare(
       'INSERT OR IGNORE INTO revien_turns (node_id, thread_id, user_message_id, companion_message_id, created_at) VALUES (?, ?, ?, ?, ?)',
     ).run(t.nodeId, t.threadId, t.userMessageId ?? null, t.companionMessageId ?? null, new Date().toISOString());
+    // A message of this turn (or its thread) was removed while the ingest was in flight: archive the node now that it has an id.
+    const gone = removed.get();
+    if (gone.threads.has(t.threadId) || (t.userMessageId && gone.messages.has(t.userMessageId)) || (t.companionMessageId && gone.messages.has(t.companionMessageId))) {
+      request('node_id = ?', [t.nodeId]);
+    }
   } catch (err) {
     console.warn(`[revien] could not keep the turn's node id (${err instanceof Error ? err.message : String(err)})`);
   }
 }
 
-const state = tenantLocal(() => ({ flushing: false, timer: null as ReturnType<typeof setTimeout> | null }));
+const state = tenantLocal(() => ({ flushing: false, again: false, blocked: false, timer: null as ReturnType<typeof setTimeout> | null }));
 
 function request(where: string, args: unknown[]): number {
   try {
+    state.get().again = true; // a flush already running must look again before it ends
     const db = getDb();
     const rows = db.prepare(`SELECT node_id FROM revien_turns WHERE archived_at IS NULL AND (${where})`).all(...args) as Array<{ node_id: string }>;
     if (!rows.length) return 0;
@@ -49,12 +63,14 @@ function request(where: string, args: unknown[]): number {
 export function archiveTurnsForMessages(messageIds: string[]): number {
   const ids = messageIds.filter(Boolean);
   if (!ids.length) return 0;
+  try { noteRemoved(removed.get().messages, ids); } catch { /* no tenant */ }
   const ph = ids.map(() => '?').join(',');
   return request(`user_message_id IN (${ph}) OR companion_message_id IN (${ph})`, [...ids, ...ids]);
 }
 
 /** A thread was removed: archive every node of that thread. */
 export function archiveTurnsForThread(threadId: string): number {
+  try { noteRemoved(removed.get().threads, [threadId]); } catch { /* no tenant */ }
   return request('thread_id = ?', [threadId]);
 }
 
@@ -62,31 +78,49 @@ function pendingCount(): number {
   try { return (getDb().prepare('SELECT COUNT(*) AS n FROM revien_turns WHERE archive_requested_at IS NOT NULL AND archived_at IS NULL').get() as { n: number }).n; } catch { return 0; }
 }
 
-/** Send the archive requests still pending. Quiet and best-effort: Revien down leaves them for next time (and arms a retry timer). */
+/** After Revien refused the app's request (401/403) archives stop until the status changes: a refusal is not going to pass by retrying. */
+export function resumeArchives(): void { state.get().blocked = false; void flushPendingArchives(); }
+
+/** Send the archive requests still pending. Quiet and best-effort: Revien down leaves them for next time (and arms a retry timer).
+ *  A request that arrives while this runs is picked up before it ends; one node Revien refuses does not hold up the others. */
 export async function flushPendingArchives(): Promise<void> {
   const s = state.get();
   const r = revienSettings();
-  if (!r || s.flushing) return;
+  if (!r || s.flushing || s.blocked) return;
   s.flushing = true;
   try {
     const db = getDb();
-    const rows = db.prepare(
-      'SELECT node_id FROM revien_turns WHERE archive_requested_at IS NOT NULL AND archived_at IS NULL ORDER BY archive_requested_at LIMIT ?',
-    ).all(FLUSH_BATCH) as Array<{ node_id: string }>;
     const done = db.prepare('UPDATE revien_turns SET archived_at = ? WHERE node_id = ?');
-    for (const row of rows) {
-      try {
-        await revienPost(`${r.url}/v1/nodes/${encodeURIComponent(row.node_id)}/invalidate`, ARCHIVE_BODY, r.timeout_ms);
-        done.run(new Date().toISOString(), row.node_id);
-      } catch (err) {
-        if (err instanceof RevienHttpError && err.status === 404) { done.run(new Date().toISOString(), row.node_id); continue; } // the node is not there: nothing to archive
-        break; // unreachable or refusing: the rest wait
+    const failed = new Set<string>(); // refused this run: tried again later, not now
+    let stop = false;
+    do {
+      s.again = false;
+      for (;;) {
+        const skip = [...failed];
+        const rows = db.prepare(
+          `SELECT node_id FROM revien_turns WHERE archive_requested_at IS NOT NULL AND archived_at IS NULL${skip.length ? ` AND node_id NOT IN (${skip.map(() => '?').join(',')})` : ''} ORDER BY archive_requested_at LIMIT ?`,
+        ).all(...skip, FLUSH_BATCH) as Array<{ node_id: string }>;
+        if (!rows.length) break;
+        for (const row of rows) {
+          try {
+            await revienPost(`${r.url}/v1/nodes/${encodeURIComponent(row.node_id)}/invalidate`, ARCHIVE_BODY, r.timeout_ms);
+            done.run(new Date().toISOString(), row.node_id);
+          } catch (err) {
+            if (err instanceof RevienHttpError) {
+              if (err.status === 404) { done.run(new Date().toISOString(), row.node_id); continue; } // the node is not there: nothing to archive
+              if (err.status === 401 || err.status === 403) { s.blocked = true; stop = true; break; } // refused for lack of a token: wait for a change
+              failed.add(row.node_id); continue; // this node only: the rest go on
+            }
+            stop = true; break; // unreachable: the rest would fail the same way
+          }
+        }
+        if (stop) break;
       }
-    }
+    } while (s.again && !stop);
   } catch { /* the database is parked or gone: nothing to send */ } finally {
     s.flushing = false;
   }
-  if (pendingCount() > 0 && !s.timer) {
+  if (!s.blocked && pendingCount() > 0 && !s.timer) {
     s.timer = setTimeout(bindCurrentTenant(() => { s.timer = null; void flushPendingArchives(); }), RETRY_MS);
     s.timer.unref?.();
   }
@@ -111,4 +145,10 @@ export function latestUserMessageId(threadId: string): string | undefined {
     ).get(threadId) as { id: string } | undefined;
     return row?.id;
   } catch { return undefined; }
+}
+
+/** Test hook: forget what this module holds in memory (removed ids, a stopped queue, the retry timer). */
+export function _resetTurnState(): void {
+  const t = state.get().timer; if (t) clearTimeout(t);
+  removed.reset(); state.reset();
 }
