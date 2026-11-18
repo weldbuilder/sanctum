@@ -5,7 +5,7 @@ let cfg: any;
 vi.mock('../config.js', () => ({ getSanctumConfig: () => cfg }));
 vi.mock('./local-recall.js', () => ({ localRecall: async () => '' }));
 
-import { recallForPrompt, MEMORY_HEADER, _resetRevienWarning } from './revien.js';
+import { recallForPrompt, revienStatus, MEMORY_HEADER, _resetRevienWarning } from './revien.js';
 import { resetInjected, MAX_IDS_PER_THREAD } from './memory-state.js';
 
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 3, timeout_ms: 2500 };
@@ -79,5 +79,50 @@ describe('the live window', () => {
     answer([node('n1', 'USER: we should paint the lighthouse door blue\nASSISTANT: blue, like the sea at dusk?')]);
     expect(await recallForPrompt('q', 't1', { liveWindow: win })).toBe('');
     expect(await recallForPrompt('q', 't1', { liveWindow: 'something else entirely' })).toContain('lighthouse door blue');
+  });
+});
+
+describe('revienStatus', () => {
+  const warns = () => vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('starts ok, goes degraded when recall runs without its semantic index, and says why', async () => {
+    const warn = warns();
+    expect(revienStatus().state).toBe('ok');
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ results: [], semantic_active: false, semantic_note: 'embedding model not loaded' }) });
+    await recallForPrompt('q', 't1');
+    await recallForPrompt('q again', 't1');
+    expect(revienStatus()).toMatchObject({ state: 'degraded', note: 'embedding model not loaded' });
+    expect(revienStatus().at).not.toBe('');
+    expect(warn).toHaveBeenCalledTimes(1); // once for the change, not per turn
+  });
+
+  it('goes down when Revien does not answer, back to ok when it does, and logs each change once', async () => {
+    const warn = warns();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    await recallForPrompt('q', 't1'); await recallForPrompt('q2', 't1');
+    expect(revienStatus()).toMatchObject({ state: 'down' });
+    expect(warn).toHaveBeenCalledTimes(1);
+    answer([]);
+    await recallForPrompt('q3', 't1');
+    expect(revienStatus().state).toBe('ok');
+    expect(log).toHaveBeenCalledWith('[revien] recall is back to normal');
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    await recallForPrompt('q4', 't1');
+    expect(warn).toHaveBeenCalledTimes(2); // a second outage is a new change
+  });
+
+  it('degraded to ok is logged as back to normal; an HTTP error counts as down', async () => {
+    warns();
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ results: [], semantic_active: false, semantic_note: null }) });
+    await recallForPrompt('q', 't1');
+    expect(revienStatus().note).toContain('without its semantic index');
+    answer([]);
+    await recallForPrompt('q', 't1');
+    expect(revienStatus().state).toBe('ok');
+    expect(log).toHaveBeenCalledWith('[revien] recall is back to normal');
+    fetchMock.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
+    await recallForPrompt('q', 't1');
+    expect(revienStatus().state).toBe('down');
   });
 });

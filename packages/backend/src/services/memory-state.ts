@@ -53,3 +53,21 @@ export function recalledBlock(threadId: string | undefined): string {
   const v = lastRecalled.get().get(key(threadId));
   return v && Date.now() - v.at < RECALLED_TTL_MS ? v.text : '';
 }
+
+// What Revien last said about its own health, for the status endpoint and for logging each change once.
+export type RevienState = 'ok' | 'degraded' | 'down';
+export interface RevienStatus { state: RevienState; note: string; at: string }
+
+const health = tenantLocal((): RevienStatus => ({ state: 'ok', note: '', at: '' }));
+
+export function getRevienStatus(): RevienStatus { return { ...health.get() }; }
+
+/** Record the latest health. Returns true when the state itself changed (the caller logs then, and only then). */
+export function setRevienHealth(state: RevienState, note: string): boolean {
+  const before = health.get();
+  const changed = before.state !== state;
+  health.set({ state, note, at: new Date().toISOString() });
+  return changed;
+}
+
+export function resetRevienHealth(): void { health.set({ state: 'ok', note: '', at: '' }); }

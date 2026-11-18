@@ -11,12 +11,11 @@ import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post } from './revien-http.js';
 import { recordTurn, flushPendingArchives } from './revien-turns.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
-import { injectedCount, markInjected, setRecalledBlock, wasInjected } from './memory-state.js';
+import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRecalledBlock, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
 
-let warned = false;
 
 /** agent.local_recall: true = Sanctum's own memory is the memory; unset = a stand-in while Revien is unreachable; false = never. */
 function localRecallSetting(): boolean | undefined {
@@ -24,12 +23,26 @@ function localRecallSetting(): boolean | undefined {
   return typeof v === 'boolean' ? v : undefined;
 }
 
+/** Revien could not be reached or refused: logged once when it goes down (not per turn), and the status says so. */
 function noteFailure(url: string, err: unknown): void {
-  if (warned) return;
-  warned = true;
+  if (!setRevienHealth('down', 'Revien did not answer')) return;
   const then = localRecallSetting() === false ? 'continuing without memory' : "Sanctum's own memory of earlier conversations stands in";
   console.warn(`[revien] daemon not reachable at ${url} (${err instanceof Error ? err.message : String(err)}); ${then}, will retry quietly`);
 }
+
+/** Revien answered a recall: healthy, or answering without its semantic search (degraded). Each change is logged once. */
+function noteAnswered(data: any): void {
+  const degraded = data?.semantic_active === false;
+  const note = degraded ? String(data?.semantic_note || 'recall is running without its semantic index').slice(0, 200) : '';
+  const before = getRevienStatus().state;
+  if (!setRevienHealth(degraded ? 'degraded' : 'ok', note)) return;
+  if (degraded) console.warn(`[revien] recall is degraded: ${note}`);
+  else if (before !== 'ok') console.log('[revien] recall is back to normal');
+}
+
+/** How Revien is doing for this tenant, as of its last recall or ingest: 'ok', 'degraded' (it answers, but without its semantic
+ *  search: the note says why) or 'down' (it did not answer). `at` is when that was learned ('' before the first call). */
+export function revienStatus(): RevienStatus { return getRevienStatus(); }
 
 /** What a recall knows about the prompt it is for. */
 export interface RecallOpts {
@@ -51,6 +64,7 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
     // Room for the nodes this thread already had, so skipping them does not leave the prompt short.
     const topN = r.recall_limit + Math.min(injectedCount(threadId), 20);
     const data = await post(`${r.url}/v1/recall`, { query: q, top_n: topN }, r.timeout_ms);
+    noteAnswered(data);
     void flushPendingArchives(); // Revien answered: any archive request that had to wait goes out now
     const windowKey = liveWindowKey(opts.liveWindow);
     const fresh: Array<{ nodeId: string; text: string }> = [];
@@ -100,6 +114,7 @@ export async function ingestTurn(p: { threadId: string; user: string; assistant:
     }, Math.max(r.timeout_ms, 10_000));
     const nodeId = typeof res?.context_node_id === 'string' ? res.context_node_id : '';
     if (nodeId && !res?.suppressed) recordTurn({ nodeId, threadId: p.threadId, userMessageId: p.userMessageId, companionMessageId: p.companionMessageId });
+    if (getRevienStatus().state === 'down') setRevienHealth('ok', '');
     void flushPendingArchives();
     return res ?? undefined;
   } catch (err) {
@@ -109,4 +124,4 @@ export async function ingestTurn(p: { threadId: string; user: string; assistant:
 }
 
 /** Test hook: forget that the unreachable line was already logged. */
-export function _resetRevienWarning(): void { warned = false; }
+export function _resetRevienWarning(): void { resetRevienHealth(); }
