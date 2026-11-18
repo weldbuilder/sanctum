@@ -53,3 +53,23 @@ describe('the turn\'s node id', () => {
     expect(rows()).toHaveLength(1);
   });
 });
+
+describe('a pending archive rides the next successful Revien call', () => {
+  it('is sent after a recall that Revien answered', async () => {
+    const { recallForPrompt } = await import('./revien.js');
+    const { archiveTurnsForMessages } = await import('./revien-turns.js');
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ context_node_id: 'node-1' }) });
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b', userMessageId: 'u1' });
+    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    archiveTurnsForMessages(['u1']);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(rows()[0].archived_at).toBeNull();
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ results: [] }) });
+    await recallForPrompt('anything at all');
+    await new Promise((r) => setTimeout(r, 10));
+    expect(fetchMock.mock.calls.map((c) => c[0])).toContain('http://127.0.0.1:7437/v1/nodes/node-1/invalidate');
+    expect(rows()[0].archived_at).not.toBeNull();
+  });
+});

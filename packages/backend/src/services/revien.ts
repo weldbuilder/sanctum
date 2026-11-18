@@ -9,7 +9,7 @@
 import { getSanctumConfig } from '../config.js';
 import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post } from './revien-http.js';
-import { recordTurn } from './revien-turns.js';
+import { recordTurn, flushPendingArchives } from './revien-turns.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
@@ -38,6 +38,7 @@ export async function recallForPrompt(query: string, threadId?: string): Promise
   if (!r) return localRecallSetting() === true ? localRecall(q, { threadId }) : '';
   try {
     const data = await post(`${r.url}/v1/recall`, { query: q, top_n: r.recall_limit }, r.timeout_ms);
+    void flushPendingArchives(); // Revien answered: any archive request that had to wait goes out now
     const lines = (Array.isArray(data?.results) ? data.results : [])
       .map((n: any) => String(n?.content || n?.label || '').replace(/\s+/g, ' ').trim())
       .filter(Boolean)
@@ -70,6 +71,7 @@ export async function ingestTurn(p: { threadId: string; user: string; assistant:
     }, Math.max(r.timeout_ms, 10_000));
     const nodeId = typeof res?.context_node_id === 'string' ? res.context_node_id : '';
     if (nodeId && !res?.suppressed) recordTurn({ nodeId, threadId: p.threadId, userMessageId: p.userMessageId, companionMessageId: p.companionMessageId });
+    void flushPendingArchives();
     return res ?? undefined;
   } catch (err) {
     noteFailure(r.url, err);

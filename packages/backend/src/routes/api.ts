@@ -82,6 +82,7 @@ import {
   listApprovals,
   decideApproval,
 } from '../services/db.js';
+import { archiveTurnsForMessages, archiveTurnsForThread } from '../services/revien-turns.js';
 import type { TriggerCondition } from '../services/db.js';
 import type { Thread, ThreadSummary, ChannelSummary, ChannelsResponse, ChannelTestResult } from '@sanctum/shared';
 import {
@@ -2728,6 +2729,8 @@ router.delete('/messages/:id', (req, res) => {
     }
 
     softDeleteMessage(id, new Date().toISOString());
+    // Revien never deletes: the memory node that holds this message (it holds the whole turn, both lines) is archived, best-effort.
+    archiveTurnsForMessages([id]);
     registry.broadcast({ type: 'message_deleted', messageId: id });
     res.json({ success: true, messageId: id });
   } catch (error) {
@@ -2859,6 +2862,8 @@ router.post('/messages/:id/regenerate', async (req, res) => {
     // every client to drop it, so the re-run streams in cleanly with no
     // lingering version of the old reply.
     const deleted = deleteMessagesFrom(message.thread_id, message.id);
+    // The replaced reply's memory node is archived (the re-run below is saved as a new one), best-effort.
+    archiveTurnsForMessages([message.id]);
     // hard: true → clients splice the message out entirely (clean replace), rather
     // than tombstoning it with "This message was deleted".
     registry.broadcast({ type: 'message_deleted', messageId: message.id, hard: true });
@@ -3201,6 +3206,8 @@ router.delete('/threads/:id', (req, res) => {
     }
 
     const fileIds = deleteThread(id);
+    // Every memory node of the thread is archived in Revien (never deleted), best-effort.
+    archiveTurnsForThread(id);
 
     // Clean up files on disk
     for (const fileId of fileIds) {
