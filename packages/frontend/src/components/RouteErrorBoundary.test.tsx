@@ -17,6 +17,7 @@ describe('the error card', () => {
   it('uses tokens only: no hex colour', () => {
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(html).toContain('var(--skin-trim, var(--text-secondary))');
+    expect(html).toContain('color: var(--surface-panel-text)');
   });
 });
 

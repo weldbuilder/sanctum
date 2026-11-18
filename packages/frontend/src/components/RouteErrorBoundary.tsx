@@ -19,7 +19,8 @@ export function RouteErrorCard() {
       </div>
       <style>{`
         .route-error-wrap { display: flex; align-items: flex-start; justify-content: center; padding: 2rem 1rem; box-sizing: border-box; }
-        .route-error-card { width: min(26rem, 100%); padding-right: 1.2rem; }
+        /* The plate's own ink (the Home card sets it in HomeView's CSS, which is not loaded on other screens). */
+        .route-error-card { width: min(26rem, 100%); padding: 0.9rem 1.2rem 1.1rem; color: var(--surface-panel-text); }
         .route-error-title { margin: 0 0 0.9rem; font-size: 1.05rem; font-weight: 600; color: inherit; }
         .route-error-actions { display: flex; flex-wrap: wrap; gap: 0.6rem; }
         .route-error-btn {
