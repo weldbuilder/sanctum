@@ -7,12 +7,17 @@ interface SetupStatusState {
   /** null until the first answer. */
   items: SetupItem[] | null;
   loading: boolean;
+  /** Rooms whose notice the person closed this session (kept in memory: a reload brings the notice back). */
+  dismissed: string[];
+  dismiss: (room: string) => void;
   refresh: () => Promise<void>;
 }
 
 export const useSetupStatus = create<SetupStatusState>((set, get) => ({
   items: null,
   loading: false,
+  dismissed: [],
+  dismiss(room) { set((s) => (s.dismissed.includes(room) ? s : { dismissed: [...s.dismissed, room] })); },
   async refresh() {
     if (get().loading) return;
     set({ loading: true });

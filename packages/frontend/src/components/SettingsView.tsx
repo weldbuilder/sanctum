@@ -9,6 +9,10 @@ import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/auth';
 import { useChatStore } from '../store/chat';
 import { AppearanceSection } from './settings/AppearanceSection';
+import { SetupDot } from './SetupDot';
+import { useSetupStatus } from '../store/setupStatus';
+import { useHidden } from '../store/hidden';
+import { tabMarkers } from '../lib/setupStatus';
 import { OrchestratorSection } from './settings/OrchestratorSection';
 import { YouThemTab } from './settings/YouThemTab';
 import { MindTab } from './settings/MindTab';
@@ -42,6 +46,10 @@ function SubSidebar({
   onChange: (id: SectionId) => void;
 }) {
   const logout = useAuthStore(s => s.logout);
+  // A dot on the tab that fixes something not set up (ring) or not working right now (filled); none for what is ready, off or hidden.
+  const items = useSetupStatus(s => s.items);
+  const hidden = useHidden(s => s.ids);
+  const markers = tabMarkers(items, hidden);
 
   return (
     <nav className="settings-subnav" aria-label="Settings sections">
@@ -55,6 +63,7 @@ function SubSidebar({
         >
           <span className="settings-subnav-icon" aria-hidden="true">{ICONS[sec.id]}</span>
           <span className="settings-subnav-text">{sec.label}</span>
+          {markers[sec.id] && <SetupDot state={markers[sec.id]!.state} />}
           {active === sec.id && (
             <span className="settings-subnav-indicator" aria-hidden="true" />
           )}

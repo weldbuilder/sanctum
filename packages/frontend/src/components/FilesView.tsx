@@ -24,6 +24,10 @@ import { ImageGenPanel } from './files/ImageGenPanel';
 import { StickerLibrary } from './files/StickerLibrary';
 import { ReferenceLibrary } from './files/ReferenceLibrary';
 import { FILTER_CHIPS, type Filter } from './files/filters';
+import { SetupDot } from './SetupDot';
+import { useSetupStatus } from '../store/setupStatus';
+import { useHidden } from '../store/hidden';
+import { MARKER_WORDS, picturesMarker } from '../lib/setupStatus';
 import { NO_CHAT_TITLE, clipPrompt, readGenerated, shareError, type GeneratedItem } from './files/imageGen';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -245,6 +249,7 @@ export function FilesView() {
   const [dropping, setDropping] = useState(false);
   const [tick, setTick] = useState(0);
   const [genOpen, setGenOpen] = useState(false);
+  const pictures = picturesMarker(useSetupStatus(s => s.items), useHidden(s => s.ids));
   const [filter, setFilter] = useState<Filter>('all');
   const [generated, setGenerated] = useState<GeneratedItem[]>([]);
   const [genListing, setGenListing] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -585,6 +590,7 @@ export function FilesView() {
             >
               <Icon name="image" size={16} />
               Generate
+              {pictures && <SetupDot state={pictures.state} label={`Generate, ${MARKER_WORDS[pictures.state]}: ${pictures.item.hint}`} />}
             </button>
             <input
               ref={fileInput}

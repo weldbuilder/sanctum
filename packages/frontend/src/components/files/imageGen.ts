@@ -18,11 +18,14 @@ export interface ImageStatus {
   reference_model?: string | null;
 }
 
+/** The one sentence for "picture making is not set up": the status endpoint's hint for it, word for word (imageGen.test.ts holds the two together). */
+export const PICTURES_NEEDS_SETUP = 'Picture making needs a provider and its key.';
+
 /** Why generation is not on offer, as one plain line; null when it is on offer. */
 export function statusReason(s: ImageStatus | null): string | null {
   if (!s || s.offered) return null;
   if (s.reason === 'app_write_off') return 'Companion app writes are off in Settings → permissions';
-  return "Image generation isn't set up yet. Ask your companion or see docs/CONFIGURATION.md → imagegen.";
+  return PICTURES_NEEDS_SETUP;
 }
 
 export type ProviderDetail = 'auth' | 'rate_limit' | 'content_blocked' | 'billing' | 'bad_request' | 'server' | 'network' | 'timeout';

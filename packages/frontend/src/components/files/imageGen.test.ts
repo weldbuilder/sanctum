@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { clipPrompt, generateError, readGenerated, shareError, statusReason } from './imageGen';
+import { readFileSync } from 'node:fs';
+import { clipPrompt, PICTURES_NEEDS_SETUP, generateError, readGenerated, shareError, statusReason } from './imageGen';
 
 describe('image generation helpers', () => {
 
@@ -7,7 +8,7 @@ describe('image generation helpers', () => {
     expect(statusReason(null)).toBeNull();
     expect(statusReason({ configured: true, offered: true })).toBeNull();
     expect(statusReason({ configured: false, offered: false, reason: 'not_configured' }))
-      .toBe("Image generation isn't set up yet. Ask your companion or see docs/CONFIGURATION.md → imagegen.");
+      .toBe('Picture making needs a provider and its key.');
     expect(statusReason({ configured: true, offered: false, reason: 'app_write_off' }))
       .toBe('Companion app writes are off in Settings → permissions');
   });
@@ -25,7 +26,7 @@ describe('image generation helpers', () => {
     expect(generateError(504, null)).toBe('The provider took too long');
     expect(generateError(400, { error: 'prompt_required' })).toBe('Write a prompt first');
     expect(generateError(403, null)).toContain('Companion app writes are off');
-    expect(generateError(409, null)).toContain("isn't set up");
+    expect(generateError(409, null)).toBe('Picture making needs a provider and its key.');
     expect(generateError(500, null)).toBe('Generation failed');
   });
 
@@ -63,5 +64,12 @@ describe('image generation helpers', () => {
   it('clips a prompt to one line', () => {
     expect(clipPrompt('a\n  b')).toBe('a b');
     expect(clipPrompt('x'.repeat(100), 10)).toBe('xxxxxxxxx…');
+  });
+});
+
+describe('the Generate button area says what the status endpoint says', () => {
+  it('the not-configured line is the backend hint for pictures, word for word', () => {
+    const backend = readFileSync(new URL('../../../../backend/src/services/setup-status.ts', import.meta.url), 'utf8');
+    expect(backend).toContain(`'${PICTURES_NEEDS_SETUP}'`);
   });
 });
