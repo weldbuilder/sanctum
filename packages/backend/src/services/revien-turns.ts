@@ -92,6 +92,16 @@ export async function flushPendingArchives(): Promise<void> {
   }
 }
 
+/** The ids of a message and every message after it in its thread: what a regenerate removes (see db.deleteMessagesFrom). */
+export function messageIdsFrom(threadId: string, messageId: string): string[] {
+  try {
+    const db = getDb();
+    const t = db.prepare('SELECT sequence FROM messages WHERE id = ?').get(messageId) as { sequence: number } | undefined;
+    if (!t) return [messageId];
+    return (db.prepare('SELECT id FROM messages WHERE thread_id = ? AND sequence >= ?').all(threadId, t.sequence) as Array<{ id: string }>).map((r) => r.id);
+  } catch { return [messageId]; }
+}
+
 /** The newest user message of a thread that has not been removed: the user line of the turn being run, for the callers
  *  (a slash command, an attachment send) that do not hand its id over. Undefined when there is none or the lookup fails. */
 export function latestUserMessageId(threadId: string): string | undefined {

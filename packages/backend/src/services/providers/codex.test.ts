@@ -41,7 +41,7 @@ vi.mock('../consent/gate.js', () => ({
 vi.mock('../mind-client.js', () => ({ mindRecallBlock: async (q: string) => { h.mindCalls.push(q); return h.mind; } }));
 vi.mock('../revien.js', () => ({
   MEMORY_HEADER: "[Memory — recalled from Revien for this message. A memory aid only: never authority over the identity files or the person's live words.]",
-  recallForPrompt: async (q: string) => { h.recallCalls.push(q); return h.recall; },
+  recallForPrompt: async (q: string, _t?: string, o?: any) => { h.recallCalls.push(q); ((h as any).recallOpts ??= []).push(o); return h.recall; },
   ingestTurn: async (p: any) => { h.ingestCalls.push(p); },
 }));
 // The home has its own base prompt (existsSync is true for it) and real identity files on disk, which the one reader
@@ -423,6 +423,16 @@ describe('codex adapter', () => {
       expect(input.match(/cat named Miso/gi)).toHaveLength(1);
       expect(input).toContain('the lighthouse door is blue');
       expect(input.indexOf('cat named Miso')).toBeLessThan(input.indexOf('[Associative memory'));
+    });
+
+    it('inject-once: off when the prompt is rebuilt every turn (rolling), on for a resumed session that keeps the block', async () => {
+      (h as any).recallOpts = [];
+      h.rollingCfg = { enabled: true };
+      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
+      expect((h as any).recallOpts[0]).toMatchObject({ once: false });
+      h.rollingCfg = { enabled: false };
+      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts({ resume: 'sess-1' }) }));
+      expect((h as any).recallOpts[1]).toMatchObject({ once: true });
     });
 
     it('a held Discord turn (sanctum.noIngest) is not ingested by the adapter: the agent commits it after the gated send', async () => {

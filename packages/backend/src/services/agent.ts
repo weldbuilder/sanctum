@@ -971,6 +971,7 @@ export class AgentService {
       if (claudeRolling) {
         if (!noMemory) rollingHistory = await assembleRollingHistory(threadId, content, isAutonomous, { named: true });
         if (!isAutonomous && !noMemory) {
+          // Claude rolling: the prompt is rebuilt every turn (fresh session) and the memory block is not in the history, so no inject-once.
           const memory = await recallForPrompt(content, threadId, { liveWindow: [...(rollingHistory?.lines ?? []), content].join('\n') });
           if (memory) claudeMemoryBlock = wrapMemory(MEMORY_HEADER, memory);
         }

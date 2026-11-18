@@ -95,6 +95,13 @@ describe('archive, never delete', () => {
     expect(processMessage).toHaveBeenCalledWith('t1', 'the lighthouse', expect.anything(), { platform: 'web', userMessageId: 'u2' });
   });
 
+  it('regenerating also archives the nodes of trailing messages the helper removes with the reply, never the trigger\'s earlier turns', async () => {
+    seed();
+    expect((await fetch(`${base}/messages/c1/regenerate`, { method: 'POST' })).status).toBe(200);
+    await tick();
+    expect(h.calls.map((c) => c.url).sort()).toEqual(['http://revien.test/v1/nodes/node-1/invalidate', 'http://revien.test/v1/nodes/node-2/invalidate']);
+  });
+
   it('never calls a delete or forget route', async () => {
     seed();
     await fetch(`${base}/messages/c1`, { method: 'DELETE' });

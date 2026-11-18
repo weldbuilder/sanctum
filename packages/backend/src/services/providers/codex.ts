@@ -50,6 +50,7 @@ import { currentTenant, tenancyEnabled } from '../../tenancy/context.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
 import { wrapMemory, mindWithoutRepeats } from '../memory-text.js';
+import { resetInjected } from '../memory-state.js';
 import { mindRecallBlock } from '../mind-client.js';
 import { runLimits } from '../consent/gate.js';
 
@@ -283,9 +284,12 @@ export function codexQuery({ prompt, options }: { prompt: string | AsyncIterable
     let earlyHistory: Awaited<ReturnType<typeof assembleRollingHistory>> | null = null;
     if (useMemory) {
       // The thread's tail is read first: recall leaves out what the prompt already says word for word.
+      // Rolling: the prompt is rebuilt every turn and the memory block is not in the history, so each turn is given its memory again (no inject-once).
+      // Not rolling: a resumed session keeps the block in its own context, so a node is said once; a fresh session starts the count again.
+      if (!rollingOn && !resumeId) resetInjected(sanctum?.threadId);
       earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
       const [memory, mind] = await Promise.all([
-        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n') }),
+        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n'), once: !rollingOn }),
         mindRecallBlock(sanctum?.userContent ?? prompt),
       ]);
       if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);

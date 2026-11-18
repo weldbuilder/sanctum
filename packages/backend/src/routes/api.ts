@@ -82,7 +82,7 @@ import {
   listApprovals,
   decideApproval,
 } from '../services/db.js';
-import { archiveTurnsForMessages, archiveTurnsForThread } from '../services/revien-turns.js';
+import { archiveTurnsForMessages, archiveTurnsForThread, messageIdsFrom } from '../services/revien-turns.js';
 import type { TriggerCondition } from '../services/db.js';
 import type { Thread, ThreadSummary, ChannelSummary, ChannelsResponse, ChannelTestResult } from '@sanctum/shared';
 import {
@@ -2861,9 +2861,11 @@ router.post('/messages/:id/regenerate', async (req, res) => {
     // Hard-delete the stale companion turn (+ any trailing messages) and tell
     // every client to drop it, so the re-run streams in cleanly with no
     // lingering version of the old reply.
+    // The replaced reply's memory node is archived (the re-run below is saved as a new one), best-effort, and so is the node of any
+    // trailing message the helper removes with it (ids read before they are gone).
+    const removedIds = messageIdsFrom(message.thread_id, message.id);
     const deleted = deleteMessagesFrom(message.thread_id, message.id);
-    // The replaced reply's memory node is archived (the re-run below is saved as a new one), best-effort.
-    archiveTurnsForMessages([message.id]);
+    archiveTurnsForMessages(removedIds);
     // hard: true → clients splice the message out entirely (clean replace), rather
     // than tombstoning it with "This message was deleted".
     registry.broadcast({ type: 'message_deleted', messageId: message.id, hard: true });
@@ -2952,6 +2954,7 @@ router.post('/threads/:id/archive', (req, res) => {
       return;
     }
 
+    // Archiving a thread in the sidebar only hides it (it is not a removal): no Revien call, its memory nodes stay recallable.
     archiveThread(id, new Date().toISOString());
 
     // Broadcast the now-archived summary so every client drops it from the
