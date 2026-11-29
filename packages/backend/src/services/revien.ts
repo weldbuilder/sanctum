@@ -13,6 +13,7 @@ import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post, RevienHttpError } from './revien-http.js';
 import { recordTurn, flushPendingArchives, resumeArchives } from './revien-turns.js';
 import { recordScratch, serveScratch } from './memory-scratch.js';
+import { buildRecallQuery } from './recall-query.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
 import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
@@ -75,10 +76,12 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
   const q = String(query ?? '').trim().slice(0, 2000);
   if (!q) return '';
   if (!r) return localRecallSetting() === true ? localRecall(q, { threadId }) : '';
+  // The message with the recent exchange behind it, so a short reply still recalls the right things (the first turn: the message alone).
+  const ask = buildRecallQuery(q, threadId);
   try {
     // Room for the nodes this thread already had, so skipping them does not leave the prompt short.
     const topN = opts.once ? r.recall_limit + Math.min(injectedCount(threadId), 20) : r.recall_limit;
-    const data = await post(`${r.url}/v1/recall`, { query: q, top_n: topN }, r.timeout_ms);
+    const data = await post(`${r.url}/v1/recall`, { query: ask, top_n: topN }, r.timeout_ms);
     noteAnswered(data);
     void flushPendingArchives(); // Revien answered: any archive request that had to wait goes out now
     const windowKey = liveWindowKey(opts.liveWindow);
@@ -99,7 +102,7 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
     noteFailure(r.url, err);
     // Revien is the chosen memory and did not answer: the scratch pad stands in, plainly marked. (Sanctum's own memory is a choice of
     // its own and is not a stand-in for Revien.)
-    return serveScratch('revien', q, r.recall_limit, { liveWindow: opts.liveWindow });
+    return serveScratch('revien', ask, r.recall_limit, { liveWindow: opts.liveWindow });
   }
 }
 
