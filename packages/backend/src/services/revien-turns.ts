@@ -9,6 +9,7 @@ import { getDb } from './db.js';
 import { bindCurrentTenant, tenantLocal } from '../tenancy/context.js';
 import { revienSettings, revienPost, RevienHttpError } from './revien-http.js';
 import { forgetScratchForNodes } from './memory-scratch.js';
+import { clearRefused } from './memory-state.js';
 import { runCascade, cascadeTuning, turnsAwaitingCascade } from './revien-cascade.js';
 
 const FLUSH_BATCH = 50;
@@ -81,6 +82,9 @@ function pendingCount(): number {
 
 function cascadePending(): boolean { return turnsAwaitingCascade(1).length > 0; }
 
+/** Revien refused this app's writes (401/403): archives wait until a write is accepted. */
+export function blockArchives(): void { state.get().blocked = true; }
+
 /** After Revien refused the app's request (401/403) archives stop until the status changes: a refusal is not going to pass by retrying. */
 export function resumeArchives(): void { state.get().blocked = false; void flushPendingArchives(); }
 
@@ -92,6 +96,7 @@ export async function flushPendingArchives(): Promise<void> {
   if (!r || s.flushing || s.blocked) return;
   s.flushing = true;
   let soon = false; // more cascade work than one run's budget
+  let soonMs = 0;
   try {
     const db = getDb();
     const done = db.prepare('UPDATE revien_turns SET archived_at = ? WHERE node_id = ?');
@@ -109,6 +114,7 @@ export async function flushPendingArchives(): Promise<void> {
           try {
             await revienPost(`${r.url}/v1/nodes/${encodeURIComponent(row.node_id)}/invalidate`, ARCHIVE_BODY, r.timeout_ms);
             done.run(new Date().toISOString(), row.node_id);
+            if (clearRefused()) console.log('[revien] recall is back to normal');
           } catch (err) {
             if (err instanceof RevienHttpError) {
               if (err.status === 404) { done.run(new Date().toISOString(), row.node_id); continue; } // the node is not there: nothing to archive
@@ -124,14 +130,14 @@ export async function flushPendingArchives(): Promise<void> {
       if (!stop) {
         const c = await runCascade(r);
         if (c.stop === 'blocked') { s.blocked = true; stop = true; } else if (c.stop) stop = true;
-        else if (c.more) soon = true;
+        else if (c.more) { soon = true; soonMs = c.retryMs ?? 0; }
       }
     } while (s.again && !stop);
   } catch { /* the database is parked or gone: nothing to send */ } finally {
     s.flushing = false;
   }
   if (!s.blocked && (soon || pendingCount() > 0 || cascadePending()) && !s.timer) {
-    s.timer = setTimeout(bindCurrentTenant(() => { s.timer = null; void flushPendingArchives(); }), soon ? cascadeTuning.continueMs : RETRY_MS);
+    s.timer = setTimeout(bindCurrentTenant(() => { s.timer = null; void flushPendingArchives(); }), soon ? (soonMs || cascadeTuning.continueMs) : RETRY_MS);
     s.timer.unref?.();
   }
 }
