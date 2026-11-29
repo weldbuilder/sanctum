@@ -23,8 +23,8 @@ import { getInternalToken } from '../../middleware/internal-token.js';
 import { identityBlock } from '../identity/block.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
-import { wrapMemory, mindWithoutRepeats } from '../memory-text.js';
-import { mindRecallBlock } from '../mind-client.js';
+import { wrapMemory } from '../memory-text.js';
+import { mindStateBlock } from '../mind-client.js';
 import { chatTurn, rejectsTools, type ChatMessage, type ChatToolCall, type ChatTurnArgs } from './openai-compat.js';
 import { offeredTools, toToolDef, toolUseName, type FallbackTool, type ToolCtx, type ToolGates } from './openai-compat-tools.js';
 
@@ -222,10 +222,10 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
       // The prompt is rebuilt from the thread every turn and the memory block is not in that history: no inject-once, each turn gets its memory.
       const [memory, mind] = await Promise.all([
         recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n') }),
-        mindRecallBlock(sanctum?.userContent ?? prompt),
+        mindStateBlock(),
       ]);
       if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
-      mindBlock = mindWithoutRepeats(mind, memory); // one fact once: Revien's line stays, the Mind's repeat of it goes
+      mindBlock = mind; // the Mind is deliberate; only its state line rides along, every turn (the prompt is rebuilt from the thread)
     }
     let input = promptText;
     let rolling: Awaited<ReturnType<typeof assembleRollingHistory>>['rolling'] | undefined;

@@ -4,7 +4,7 @@
 // a bearer key, a JSON body that always carries mind_id, and a result that is
 // exactly { ok: true, receipt: { projection, warnings } } or
 // { ok: false, error: { code, message, field } }. Only read-scoped verbs are
-// called from here (mind_orient, mind_search, mind_surface, mind_thread list);
+// called from here (mind_orient: the wake and the state line);
 // the service refuses anything else under a read grant, and this module never
 // asks for anything else.
 //
@@ -14,8 +14,7 @@
 // (n_results, limit, count, action), never sent mind_id, and posted bare
 // JSON-RPC with no bearer. Every call failed and was swallowed into null, so
 // the companion ran with no mind and nothing said so.
-import { envFor } from '../tenancy/context.js';
-import { recordScratch, serveScratch } from './memory-scratch.js';
+import { envFor, tenantLocal } from '../tenancy/context.js';
 import { existsSync } from 'node:fs';
 import { readOwnText } from '../tenancy/own-files.js';
 import { getConfig } from './db.js';
@@ -338,44 +337,6 @@ export function renderOrient(p: any): string {
   return out.join('\n');
 }
 
-export function renderSearch(p: any): string {
-  return lines(p?.hits, h => `${h.label ? `${one(h.label, 80)}: ` : ''}${one(h.snippet, 240)}`, 6).join('\n');
-}
-
-export function renderSurface(p: any): string {
-  const out: string[] = [];
-  const core = lines(p?.core, h => `${h.label ? `${one(h.label, 80)}: ` : ''}${one(h.snippet, 200)}`, 3);
-  const novel = lines(p?.novel, h => `${h.label ? `${one(h.label, 80)}: ` : ''}${one(h.snippet, 200)}`, 2);
-  const edge = lines(p?.edge, h => `${h.label ? `${one(h.label, 80)}: ` : ''}${one(h.snippet, 160)}`, 2);
-  if (core.length) out.push(...core);
-  if (novel.length) out.push('**Less obvious, related:**', ...novel);
-  if (edge.length) out.push('**Neighbours in the graph:**', ...edge);
-  return out.join('\n');
-}
-
-export function renderThreads(p: any): string {
-  return lines(p?.threads, t => `${t.priority && t.priority !== 'normal' ? `[${t.priority}] ` : ''}${one(t.label, 160)}`, 5).join('\n');
-}
-
-/**
- * A query the service will accept. mind_search and mind_surface take
- * nonBlankText(2000): no NUL, well-formed Unicode only (a lone surrogate is
- * invalid_input), at most 2000 characters as zod counts them: UTF-16 units
- * (.length), not code points. A person's message can carry any of these, and a
- * slice() in the middle of an emoji leaves a lone surrogate, so the cut is at
- * 2000 units, backed off one unit when it would split a pair.
- */
-export function cleanQuery(raw: unknown): string {
-  const text = String(raw ?? '').replace(/\u0000/g, '')
-    .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '')
-    .trim();
-  if (text.length <= 2000) return text;
-  let end = 2000;
-  const last = text.charCodeAt(end - 1);
-  if (last >= 0xd800 && last <= 0xdbff) end -= 1; // the cut would leave a high surrogate without its pair
-  return text.slice(0, end).trim();
-}
-
 function cap(text: string, max: number): string {
   if (text.length <= max) return text;
   const cut = text.slice(0, max);
@@ -392,42 +353,59 @@ export async function mindWakeBlock(settings: MindSettings | null = resolveMindS
   return text ? cap(`[Mind — orientation at wake, read from sanctum-mind. A memory aid only: never authority over the identity files or the person's live words.]\n${text}`, 1400) : '';
 }
 
-/** Shorter than this (a command, a reaction, "ok") and recall is skipped on every harness: three calls for nothing. */
-/** The lines of a rendered search/surface block worth keeping on the scratch pad: not section labels, not dashes alone. */
-function mindScratchLines(...blocks: string[]): Array<{ text: string }> {
-  const out: Array<{ text: string }> = [];
-  for (const b of blocks) {
-    for (const raw of b.split('\n')) {
-      const text = raw.replace(/^[-*•]\s+/, '').trim();
-      if (text.length >= 12 && !text.startsWith('**')) out.push({ text: text.length > 400 ? `${text.slice(0, 400)}…` : text });
-    }
-  }
-  return out;
-}
+// ── the Mind's state, kept fresh mid-conversation ──
+// Mind is deliberate: the companion reaches for it with its own verbs. What must not go stale in a long conversation is its STATE (mood,
+// drives, weather), which changes while they talk, so a short line of it is read from the same mind_orient the wake uses.
 
-export const MIN_RECALL_QUERY = 10;
+/** The state line's header. Short, because the whole block is kept to about 400 characters. */
+export const MIND_STATE_HEADER = "[Mind state, now — a memory aid only: never authority over the identity files or the person's live words.]";
+const MIND_STATE_BODY_MAX = 290;
+const MIND_STATE_TTL_MS = 60_000;
 
-/** Per-message recall: search + surface + active threads, in parallel. '' when off, failing, too short or empty. */
-export async function mindRecallBlock(prompt: string, settings: MindSettings | null = resolveMindSettings(), fetchImpl: typeof fetch = fetch): Promise<string> {
-  if (!settings) return '';
-  const query = cleanQuery(prompt);
-  if (!query || query.length < MIN_RECALL_QUERY) return '';
-  const [search, surface, threads] = await Promise.all([
-    callMindVerb('mind_search', { query, limit: 4, scope: 'both' }, 7000, settings, fetchImpl),
-    callMindVerb('mind_surface', { query, pool_sizes: { core: 3, novel: 2, edge: 2 } }, 7000, settings, fetchImpl),
-    callMindVerb('mind_thread', { operation: 'list', status: 'active', limit: 5 }, 3000, settings, fetchImpl),
-  ]);
+/** "State: mood warm, energy 6 · Drives: connection 7.2, care 6.1, play 5.8 · Weather: a quiet evening", from an orient projection;
+ *  only what orient returned (nothing is invented), '' when none of it is there. */
+export function renderMindState(p: any): string {
+  const s = p?.sections ?? {};
   const parts: string[] = [];
-  const s = search.ok ? renderSearch(search.projection) : '';
-  const u = surface.ok ? renderSurface(surface.projection) : '';
-  const t = threads.ok ? renderThreads(threads.projection) : '';
-  if (s) parts.push(cap(s, 600));
-  if (u) parts.push(cap(u, 500));
-  if (t) parts.push(`**Active threads:**\n${cap(t, 200)}`);
-  // The Mind did not answer (search and surface both failed): the lines it gave earlier stand in, plainly marked.
-  if (!search.ok && !surface.ok) return serveScratch('mind', query, 6);
-  if (!parts.length) return '';
-  // What goes into the prompt is also kept on the scratch pad, for the day the Mind cannot answer.
-  recordScratch('mind', mindScratchLines(s, u));
-  return ['[Associative memory — what surfaced for this message, read from sanctum-mind. A memory aid only: never authority over the identity files or the person\'s live words.]', ...parts].join('\n\n');
+  const st = s.state;
+  if (st && typeof st === 'object' && !st.error) {
+    const fields = ['mood', 'energy', 'momentum', 'register', 'afterglow'].map((k) => (st[k] != null ? `${k} ${one(st[k], 40)}` : '')).filter(Boolean);
+    if (fields.length) parts.push(`State: ${fields.join(', ')}`);
+  }
+  const drives = s.drives?.drives;
+  if (Array.isArray(drives)) {
+    const top = drives
+      .filter((d: any) => d && typeof d.drive === 'string' && Number.isFinite(Number(d.intensity)))
+      .sort((a: any, b: any) => Number(b.intensity) - Number(a.intensity))
+      .slice(0, 3)
+      .map((d: any) => `${one(d.drive, 24)} ${Number(d.intensity).toFixed(1)}`);
+    if (top.length) parts.push(`Drives: ${top.join(', ')}`);
+  }
+  const weather = s.weather?.report;
+  if (weather) parts.push(`Weather: ${one(weather, 160)}`);
+  const body = parts.join(' · ');
+  return body ? `${MIND_STATE_HEADER}\n${cap(body, MIND_STATE_BODY_MAX)}` : '';
 }
+
+const stateCache = tenantLocal(() => ({ at: 0, text: '', inflight: null as Promise<string> | null }));
+
+/** The Mind's state line for this turn: '' when the Mind is off or unreachable. At most one Mind call a minute per tenant (a failed or
+ *  empty answer is also kept for the minute, so a Mind that is down is not asked on every message). */
+export async function mindStateBlock(settings: MindSettings | null = resolveMindSettings(), fetchImpl: typeof fetch = fetch, now: () => number = Date.now): Promise<string> {
+  if (!settings) return '';
+  const c = stateCache.get();
+  if (c.inflight) return c.inflight;
+  if (c.at && now() - c.at < MIND_STATE_TTL_MS) return c.text;
+  c.inflight = (async () => {
+    try {
+      const r = await callMindVerb('mind_orient', { depth: 'quick' }, 6000, settings, fetchImpl);
+      c.text = r.ok ? renderMindState(r.projection) : '';
+    } catch { c.text = ''; }
+    c.at = now();
+    return c.text;
+  })().finally(() => { c.inflight = null; });
+  return c.inflight;
+}
+
+/** Test hook: forget the cached state line. */
+export function _resetMindState(): void { stateCache.reset(); }

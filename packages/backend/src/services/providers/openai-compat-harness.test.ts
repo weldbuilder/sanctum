@@ -26,7 +26,7 @@ vi.mock('../rolling-history.js', () => ({
   splitContextBlock: (prompt: string, ctx?: string) => (!ctx || !prompt.startsWith(ctx) ? { context: '', message: prompt } : { context: ctx, message: prompt.slice(ctx.length).replace(/^\n+/, '') }),
 }));
 vi.mock('../revien.js', () => ({ MEMORY_HEADER: '[memory]', recallForPrompt: async () => 'a recalled thing', ingestTurn: async (p: any) => { h.ingests.push(p); } }));
-vi.mock('../mind-client.js', () => ({ mindRecallBlock: async () => '' }));
+vi.mock('../mind-client.js', () => ({ mindStateBlock: async () => '' }));
 
 import { AbortError } from '@anthropic-ai/claude-agent-sdk';
 import { openaiCompatQuery, execViaInternalRoute, harnessLine, resetFallbackToolState, toolsDegraded } from './openai-compat-harness.js';

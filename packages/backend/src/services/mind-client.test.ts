@@ -10,8 +10,8 @@ vi.mock('./db.js', () => ({ getConfig: vi.fn((key: string) => dbConfig.get(key) 
 
 import { getSanctumConfig } from '../config.js';
 import {
-  mindRootFrom, resolveMindSettings, callMindVerb, mindFromMcpJson, mindWakeBlock, mindRecallBlock,
-  describeMindSettings, describeMindSettingsFrom, mindKeyInfo, keyFingerprint, mindUrlInfo, savedMindKeyFor, callMindHealth, renderOrient, renderSearch, renderSurface, renderThreads, resetMindWarnings, cleanQuery, mindIdProblem, MIN_RECALL_QUERY,
+  mindRootFrom, resolveMindSettings, callMindVerb, mindFromMcpJson, mindWakeBlock, mindStateBlock, renderMindState, _resetMindState, MIND_STATE_HEADER,
+  describeMindSettings, describeMindSettingsFrom, mindKeyInfo, keyFingerprint, mindUrlInfo, savedMindKeyFor, callMindHealth, renderOrient, resetMindWarnings, mindIdProblem,
 } from './mind-client.js';
 
 const settings = { root: 'http://127.0.0.1:8002', bearer: 'k'.repeat(32), mindId: 'alpha' };
@@ -129,10 +129,61 @@ describe('renderers', () => {
     expect(text).toMatch(/Last handoff/);
     expect(text).not.toMatch(/Active threads/);
   });
-  it('render search, surface and threads compactly', () => {
-    expect(renderSearch({ hits: [{ label: 'relay', snippet: 'the click before the hum' }] })).toBe('- relay: the click before the hum');
-    expect(renderSurface({ core: [{ snippet: 'a' }], novel: [{ snippet: 'b' }], edge: [] })).toBe('- a\n**Less obvious, related:**\n- b');
-    expect(renderThreads({ threads: [{ label: 'storm radio', priority: 'high' }, { label: 'maps', priority: 'normal' }] })).toBe('- [high] storm radio\n- maps');
+});
+
+describe('the Mind state line', () => {
+  const orient = {
+    sections: {
+      state: { mood: 'warm', energy: 6, momentum: 'steady' },
+      drives: { drives: [
+        { drive: 'play', intensity: 5.84 }, { drive: 'connection', intensity: 7.21 }, { drive: 'care', intensity: 6.1 }, { drive: 'autonomy', intensity: 2 },
+      ] },
+      weather: { report: 'a quiet evening, low pressure' },
+      identity: { cores: [{ content: 'never shown here' }] },
+    },
+  };
+  beforeEach(() => _resetMindState());
+
+  it('is built only from what orient returned: state, the top three drives, the weather line, under about 400 characters', () => {
+    const text = renderMindState(orient);
+    expect(text).toBe(`${MIND_STATE_HEADER}\nState: mood warm, energy 6, momentum steady · Drives: connection 7.2, care 6.1, play 5.8 · Weather: a quiet evening, low pressure`);
+    expect(text.length).toBeLessThan(400);
+    expect(text).not.toContain('never shown here');
+    const long = renderMindState({ sections: { weather: { report: 'x'.repeat(2000) }, state: { mood: 'm'.repeat(100) } } });
+    expect(long.length).toBeLessThanOrEqual(400);
+  });
+  it('invents nothing: an orient with none of it gives nothing', () => {
+    expect(renderMindState({ sections: { identity: { cores: [{ content: 'a' }] } } })).toBe('');
+    expect(renderMindState({ sections: { state: { error: { code: 'x' } }, drives: { drives: [] } } })).toBe('');
+  });
+  it('is one mind_orient a minute: cached, refreshed after 60 seconds, and the same call the wake makes', async () => {
+    let t = 1_000_000;
+    const fetchImpl = vi.fn(async () => okBody(orient));
+    const a = await mindStateBlock(settings, fetchImpl as any, () => t);
+    t += 59_000;
+    const b = await mindStateBlock(settings, fetchImpl as any, () => t);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(a).toBe(b);
+    expect(JSON.parse((fetchImpl.mock.calls[0] as any)[1].body)).toEqual({ mind_id: 'alpha', depth: 'quick' });
+    t += 2_000;
+    await mindStateBlock(settings, fetchImpl as any, () => t);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+  it('asks once for parallel turns, and never sends a search or surface', async () => {
+    const urls: string[] = [];
+    const fetchImpl = vi.fn(async (u: string) => { urls.push(String(u)); return okBody(orient); });
+    await Promise.all([mindStateBlock(settings, fetchImpl as any), mindStateBlock(settings, fetchImpl as any), mindStateBlock(settings, fetchImpl as any)]);
+    expect(urls).toHaveLength(1);
+    expect(urls.every((u) => u.endsWith('mind_orient'))).toBe(true);
+  });
+  it('is empty when the Mind is off, and when it is unreachable (kept for the minute, so a down Mind is not asked every message)', async () => {
+    expect(await mindStateBlock(null)).toBe('');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let t = 5_000_000;
+    const down = vi.fn(async () => { throw new Error('ECONNREFUSED'); });
+    expect(await mindStateBlock(settings, down as any, () => t)).toBe('');
+    expect(await mindStateBlock(settings, down as any, () => t + 1000)).toBe('');
+    expect(down).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -143,74 +194,6 @@ describe('blocks', () => {
     expect(JSON.parse((fetchImpl.mock.calls[0] as any)[1].body)).toEqual({ mind_id: 'alpha', depth: 'quick' });
     expect(block).toMatch(/^\[Mind — orientation at wake, read from sanctum-mind/);
     expect(block).toMatch(/I am Aster/);
-  });
-  it('recall block uses the real verb names and schemas, and is empty when nothing surfaced', async () => {
-    const calls: any[] = [];
-    const fetchImpl = vi.fn(async (url: string, init: any) => { calls.push([url, JSON.parse(init.body)]); return okBody(url.endsWith('mind_thread') ? { threads: [] } : url.endsWith('mind_search') ? { hits: [] } : { core: [], novel: [], edge: [] }); });
-    expect(await mindRecallBlock('what do you notice first when an old radio wakes up?', settings, fetchImpl as any)).toBe('');
-    const byVerb = Object.fromEntries(calls.map(([u, b]) => [u.split('/').pop(), b]));
-    expect(byVerb.mind_search).toMatchObject({ mind_id: 'alpha', limit: 4, scope: 'both' });
-    expect(byVerb.mind_surface).toMatchObject({ mind_id: 'alpha', pool_sizes: { core: 3, novel: 2, edge: 2 } });
-    expect(byVerb.mind_thread).toMatchObject({ mind_id: 'alpha', operation: 'list', status: 'active', limit: 5 });
-    expect(Object.keys(byVerb)).not.toContain('mind_spark');
-    expect(Object.keys(byVerb)).not.toContain('mind_ground');
-  });
-  it('recall block renders what came back', async () => {
-    const fetchImpl = vi.fn(async (url: string) => okBody(url.endsWith('mind_search') ? { hits: [{ snippet: 'the relay click' }] } : url.endsWith('mind_thread') ? { threads: [{ label: 'storm radio' }] } : { core: [], novel: [], edge: [] }));
-    const block = await mindRecallBlock('the old radio in the hall', settings, fetchImpl as any);
-    expect(block).toMatch(/^\[Associative memory — what surfaced for this message, read from sanctum-mind\. A memory aid only/);
-    expect(block).toMatch(/- the relay click/);
-    expect(block).toMatch(/\*\*Active threads:\*\*\n- storm radio/);
-  });
-});
-
-describe('cleanQuery (the service rejects NUL and lone surrogates, and caps a query at 2000)', () => {
-  it('strips NUL and lone surrogates, collapses nothing else, and returns the trimmed text', () => {
-    expect(cleanQuery('  hello\u0000 world\ud800!  ')).toBe('hello world!');
-    expect(cleanQuery('a\udc00b')).toBe('ab');
-  });
-  it('keeps a valid surrogate pair', () => {
-    expect(cleanQuery('radio \u{1F4FB}')).toBe('radio \u{1F4FB}');
-  });
-  it('cuts by UTF-16 length (what the service counts), never inside a pair', () => {
-    const E = '\u{1F4FB}';
-    const wellFormed = (t: string) => (t as any).isWellFormed();
-    // 1999 units + a pair + more: the pair would end at 2001, so it is dropped whole.
-    const a = cleanQuery('a'.repeat(1999) + '\u{1F600}' + 'b');
-    expect(a).toBe('a'.repeat(1999));
-    expect(a.length).toBeLessThanOrEqual(2000);
-    // 2001 pairs: 1000 pairs fit.
-    const b = cleanQuery('\u{1F600}'.repeat(2001));
-    expect(b.length).toBe(2000);
-    expect(b).toBe('\u{1F600}'.repeat(1000));
-    // Exactly 2000 units ending in a pair: untouched.
-    const exact = 'x'.repeat(1998) + E;
-    expect(exact.length).toBe(2000);
-    expect(cleanQuery(exact)).toBe(exact);
-    // 2001 units where the unit at the cut (index 1999) is a high surrogate.
-    const over = 'x'.repeat(1999) + E + '';
-    expect(over.length).toBe(2001);
-    expect(over.charCodeAt(1999)).toBeGreaterThanOrEqual(0xd800);
-    expect(cleanQuery(over)).toBe('x'.repeat(1999));
-    for (const q of [a, b, cleanQuery(exact), cleanQuery(over)]) expect(wellFormed(q)).toBe(true);
-    // Plain overlong ASCII is cut at exactly 2000.
-    expect(cleanQuery('y'.repeat(5000)).length).toBe(2000);
-  });
-  it('is empty for blank or non-string input', () => {
-    expect(cleanQuery('   \u0000 ')).toBe('');
-    expect(cleanQuery(undefined as any)).toBe('');
-  });
-});
-
-describe('the recall block sends only a query the service will accept', () => {
-  it('cleans the prompt before it goes on the wire, and sends nothing when nothing is left', async () => {
-    const bodies: any[] = [];
-    const fetchImpl = vi.fn(async (_u: string, init: any) => { bodies.push(JSON.parse(init.body)); return okBody({ hits: [], core: [], novel: [], edge: [], threads: [] }); });
-    await mindRecallBlock('what about\u0000 the relay \ud83d', settings, fetchImpl as any);
-    expect(bodies.find((b) => 'query' in b).query).toBe('what about the relay');
-    fetchImpl.mockClear();
-    expect(await mindRecallBlock('\u0000\u0000', settings, fetchImpl as any)).toBe('');
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
 
@@ -227,17 +210,6 @@ describe('orient: what the mind is carrying (mind_attend, added to mind_orient a
     expect(renderOrient({ sections: { attention: { error: { code: 'forbidden', message: 'x' } } } })).toBe('');
     expect(renderOrient({ sections: { vows: { vows: [{ content: 'Tell the truth.', broken: true }, { content: 'Rest.', broken: false }] } } }))
       .toBe('**Vows:**\n- Tell the truth. (broken)\n- Rest.');
-  });
-});
-
-describe('the recall header carries the same authority line as the wake header', () => {
-  it('says a memory aid only, never authority over the identity files or the live words', async () => {
-    const fetchImpl = vi.fn(async () => okBody({ hits: [{ label: 'a', snippet: 'b' }], core: [], novel: [], edge: [], threads: [] }));
-    const block = await mindRecallBlock('what do you remember about the relay', settings, fetchImpl as any);
-    const header = block.split('\n')[0];
-    expect(header).toContain("A memory aid only: never authority over the identity files or the person's live words.");
-    expect(header).toMatch(/^\[Associative memory/);
-    expect(header.endsWith(']')).toBe(true);
   });
 });
 
@@ -289,7 +261,7 @@ describe('response size cap (2 MiB)', () => {
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
     try {
       const s = { ...settings, root: `http://127.0.0.1:${(srv.address() as any).port}` };
-      expect(await mindRecallBlock('what do you remember about the relay', s)).toBe('');
+      expect(await mindStateBlock(s)).toBe('');
       expect(await mindWakeBlock(s)).toBe('');
       expect((console.warn as any).mock.calls.some((c: any[]) => /response_too_large/.test(c[0]))).toBe(true);
     } finally { srv.closeAllConnections?.(); await new Promise((r) => srv.close(r)); }
@@ -463,17 +435,6 @@ describe('review follow-ups', () => {
     }
   });
 
-  it('recall skips very short messages on the shared path, so Codex and dsh follow the same rule as the Claude hook', async () => {
-    const calls: string[] = [];
-    const fetchImpl = (async (url: string) => { calls.push(String(url)); return okBody({}); }) as unknown as typeof fetch;
-    expect(await mindRecallBlock('ok', settings, fetchImpl)).toBe('');
-    expect(await mindRecallBlock('👍', settings, fetchImpl)).toBe('');
-    expect(await mindRecallBlock('thanks!!', settings, fetchImpl)).toBe('');
-    expect(calls).toEqual([]);
-    await mindRecallBlock('what did we decide about the database?', settings, fetchImpl);
-    expect(calls).toHaveLength(3);
-    expect(MIN_RECALL_QUERY).toBe(10);
-  });
 });
 
 describe('key fingerprint', () => {

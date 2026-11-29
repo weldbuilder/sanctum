@@ -1,7 +1,7 @@
 // The scratch pad: a small cache of what memory recently recalled, the degraded-mode fallback.
 //
-// Every line Sanctum puts into a prompt from Revien or the Mind is written here (capped, oldest pruned). When the memory the person
-// chose cannot answer (Revien does not respond or times out; the Mind is unreachable), the lines that match the query best are
+// Every line Sanctum puts into a prompt from Revien is written here (capped, oldest pruned). When the memory the person
+// chose cannot answer (Revien does not respond or times out), the lines that match the query best are
 // served instead, under a header that says plainly what they are. They are never served while the service answers, and a turn that
 // was archived (removed in the app) is taken out. Per tenant: it lives in the tenant's own database.
 // Every function is best-effort and never throws: a scratch pad that fails is simply empty.
@@ -9,7 +9,7 @@ import { getDb } from './db.js';
 import { SCRATCH_HEADER, inLiveWindow, liveWindowKey } from './memory-text.js';
 
 export const SCRATCH_CAP = 300;
-export type ScratchSource = 'revien' | 'mind';
+export type ScratchSource = 'revien';
 export interface ScratchLine { text: string; nodeId?: string }
 
 /** Remember lines that were injected. The same line from the same source is kept once (moved to newest). */

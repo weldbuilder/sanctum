@@ -22,7 +22,7 @@ vi.mock('./providers/index.js', async (orig) => ({
   },
 }));
 vi.mock('./revien.js', () => ({ MEMORY_HEADER: '[memory]', recallForPrompt: async () => 'RECALLED-X', ingestTurn: async () => { h.ingests++; } }));
-vi.mock('./mind-client.js', async (orig) => ({ ...(await orig<any>()), mindRecallBlock: async () => '', mindWakeBlock: async () => '', prefetchMind: async () => '' }));
+vi.mock('./mind-client.js', async (orig) => ({ ...(await orig<any>()), mindStateBlock: async () => '', mindWakeBlock: async () => '', prefetchMind: async () => '' }));
 process.env.INTERNAL_TOKEN = 'tok-e2e';
 process.env.E2E_FB_KEY = 'sk-e2e-key';
 

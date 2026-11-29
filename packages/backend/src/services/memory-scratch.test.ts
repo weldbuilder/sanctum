@@ -12,7 +12,6 @@ import { recallForPrompt, ingestTurn, _resetRevienWarning } from './revien.js';
 import { recordScratch, serveScratch, SCRATCH_CAP } from './memory-scratch.js';
 import { archiveTurnsForMessages } from './revien-turns.js';
 import { SCRATCH_HEADER } from './memory-text.js';
-import { mindRecallBlock } from './mind-client.js';
 import { initDb, getDb } from './db.js';
 import { resetInjected } from './memory-state.js';
 
@@ -113,13 +112,6 @@ describe('serving', () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
     expect(await recallForPrompt('the lighthouse door', 't1')).toBe('');
   });
-
-  it('the Mind\'s lines are kept apart: Revien down does not serve them', async () => {
-    recordScratch('mind', [{ text: 'the lighthouse keeper writes poems' }]);
-    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
-    expect(await recallForPrompt('lighthouse keeper', 't1')).toBe('');
-    expect(serveScratch('mind', 'lighthouse keeper', 3)).toContain('the lighthouse keeper writes poems');
-  });
 });
 
 describe('archived turns', () => {
@@ -132,29 +124,6 @@ describe('archived turns', () => {
     archiveTurnsForMessages(['u1']);
     expect(rows().map((r) => r.node_id)).toEqual(['n2']);
     expect(serveScratch('revien', 'lighthouse door', 3)).toBe('');
-  });
-});
-
-describe('the Mind', () => {
-  const settings = { root: 'http://127.0.0.1:8002', bearer: 'k'.repeat(32), mindId: 'alpha' };
-  const okBody = (projection: unknown) => new Response(JSON.stringify({ ok: true, receipt: { projection, warnings: [] } }), { status: 200 });
-  const query = 'what do you remember about the lighthouse keeper';
-
-  it('lines it gave are kept; when it cannot answer they are served under the scratch header, and only then', async () => {
-    const answering = vi.fn(async (url: string) => okBody(url.endsWith('mind_search') ? { hits: [{ label: 'keeper', snippet: 'the lighthouse keeper writes poems at night' }] } : url.endsWith('mind_thread') ? { threads: [] } : { core: [], novel: [], edge: [] }));
-    const block = await mindRecallBlock(query, settings, answering as any);
-    expect(block).toContain('- keeper: the lighthouse keeper writes poems at night');
-    expect(rows()).toEqual([{ source: 'mind', node_id: null, text: 'keeper: the lighthouse keeper writes poems at night' }]);
-    const empty = vi.fn(async (url: string) => okBody(url.endsWith('mind_thread') ? { threads: [] } : url.endsWith('mind_search') ? { hits: [] } : { core: [], novel: [], edge: [] }));
-    expect(await mindRecallBlock(query, settings, empty as any)).toBe(''); // answered with nothing: no scratch
-    const down = vi.fn(async () => { throw new Error('ECONNREFUSED'); });
-    expect(await mindRecallBlock(query, settings, down as any)).toBe(`${SCRATCH_HEADER}\n- keeper: the lighthouse keeper writes poems at night`);
-    expect(serveScratch('revien', 'lighthouse keeper', 3)).toBe(''); // Revien's own pad is separate
-  });
-
-  it('with nothing on the pad, a Mind that is down gives nothing', async () => {
-    const down = vi.fn(async () => { throw new Error('ECONNREFUSED'); });
-    expect(await mindRecallBlock(query, settings, down as any)).toBe('');
   });
 });
 

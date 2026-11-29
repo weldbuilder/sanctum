@@ -33,25 +33,24 @@ export function markInjected(threadId: string | undefined, nodeIds: string[]): v
 /** A thread's session reset (or, with no id, every thread's): what was injected is no longer in front of the model. */
 export function resetInjected(threadId?: string): void {
   try {
-    if (threadId === undefined) injected.get().clear();
-    else injected.get().delete(key(threadId));
+    if (threadId === undefined) { injected.get().clear(); sentState.get().clear(); }
+    else { injected.get().delete(key(threadId)); sentState.get().delete(key(threadId)); }
   } catch { /* no tenant to reset */ }
 }
 
-// What Revien put into the prompt of a thread's latest turn, for the Claude path where the Mind's block arrives later, from a hook.
-const RECALLED_TTL_MS = 60_000;
-const lastRecalled = tenantLocal(() => new Map<string, { text: string; at: number }>());
+// The Mind's state line, per thread: what was last sent in a session that keeps its own history (a resumed harness session).
+const sentState = tenantLocal(() => new Map<string, string>());
 
-export function setRecalledBlock(threadId: string | undefined, text: string): void {
-  const m = lastRecalled.get();
-  m.delete(key(threadId)); m.set(key(threadId), { text, at: Date.now() });
+/** The state line to put into this turn's prompt. `everyTurn`: the prompt is rebuilt each turn and the line is not in the history, so it
+ *  goes every time. Otherwise (a session that keeps its history) it goes only when its text changed since it was last sent in the session. */
+export function mindStateFor(threadId: string | undefined, text: string, everyTurn: boolean): string {
+  if (!text || everyTurn) return text;
+  const m = sentState.get();
+  const k = key(threadId);
+  if (m.get(k) === text) return '';
+  m.delete(k); m.set(k, text);
   while (m.size > MAX_THREADS) m.delete(m.keys().next().value as string);
-}
-
-/** The lines Revien put into this thread's latest prompt, while that turn is still the current one ('' otherwise). */
-export function recalledBlock(threadId: string | undefined): string {
-  const v = lastRecalled.get().get(key(threadId));
-  return v && Date.now() - v.at < RECALLED_TTL_MS ? v.text : '';
+  return text;
 }
 
 // What Revien last said about its own health, for the status endpoint and for logging each change once.

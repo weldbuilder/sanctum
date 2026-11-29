@@ -38,7 +38,7 @@ vi.mock('../rolling-context.js', () => ({
 vi.mock('../consent/gate.js', () => ({
   runLimits: (cfg: any, ctx: any) => { h.limits.calls.push({ cfg, ctx }); return h.limits.result ?? { sandboxMode: cfg.sandboxMode, networkAccess: cfg.networkAccess, additionalDirectories: cfg.additionalDirectories ?? [], restricted: [] }; },
 }));
-vi.mock('../mind-client.js', () => ({ mindRecallBlock: async (q: string) => { h.mindCalls.push(q); return h.mind; } }));
+vi.mock('../mind-client.js', () => ({ mindStateBlock: async () => { h.mindCalls.push('state'); return h.mind; } }));
 vi.mock('../revien.js', () => ({
   MEMORY_HEADER: "[Memory — recalled from Revien for this message. A memory aid only: never authority over the identity files or the person's live words.]",
   recallForPrompt: async (q: string, _t?: string, o?: any) => { h.recallCalls.push(q); ((h as any).recallOpts ??= []).push(o); return h.recall; },
@@ -399,40 +399,33 @@ describe('codex adapter', () => {
       expect(h.ingestCalls).toEqual([{ threadId: 'T1', user: 'raw hello', assistant: 'Blessed be, friend.' }]);
     });
 
-    it('asks the Mind for per-message recall with the raw content and seats it after Revien memory, before the summary', async () => {
+    it('puts the Mind state line after Revien memory and before the summary, every turn, and never searches', async () => {
       h.recall = '- revien line';
-      h.mind = '[Associative memory — what surfaced for this message, read from sanctum-mind]\n- mind line';
+      h.mind = '[Mind state, now]\nState: mood warm';
       h.rollingCfg = { enabled: true, history_max_turns: 2 };
       await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
-      expect(h.mindCalls).toEqual(['raw hello']);
+      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
+      expect(h.mindCalls).toEqual(['state', 'state']);
+      expect(h.exec.params.prompt).toContain('State: mood warm');
       const input: string = h.exec.params.prompt;
       const memoryAt = input.indexOf('[Memory');
-      const mindAt = input.indexOf('[Associative memory');
+      const mindAt = input.indexOf('[Mind state');
       const currentAt = input.indexOf('[Current message]');
       expect(memoryAt).toBeGreaterThan(-1);
       expect(mindAt).toBeGreaterThan(memoryAt);
       expect(currentAt).toBeGreaterThan(mindAt);
     });
 
-    it('says a fact once when both memories recalled it: Revien\'s line stays, the Mind\'s repeat goes', async () => {
-      h.recall = '- the owner has a cat named Miso';
-      h.mind = '[Associative memory — what surfaced for this message, read from sanctum-mind]\n- The owner has a  cat named Miso\n- the lighthouse door is blue';
-      h.rollingCfg = { enabled: true, history_max_turns: 2 };
-      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
-      const input: string = h.exec.params.prompt;
-      expect(input.match(/cat named Miso/gi)).toHaveLength(1);
-      expect(input).toContain('the lighthouse door is blue');
-      expect(input.indexOf('cat named Miso')).toBeLessThan(input.indexOf('[Associative memory'));
-    });
-
-    it('inject-once: off when the prompt is rebuilt every turn (rolling), on for a resumed session that keeps the block', async () => {
-      (h as any).recallOpts = [];
-      h.rollingCfg = { enabled: true };
-      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
-      expect((h as any).recallOpts[0]).toMatchObject({ once: false });
+    it('on a resumed session (rolling off) the state line is sent only when it changed, and again on a fresh session', async () => {
+      h.mind = '[Mind state, now]\nState: mood warm';
       h.rollingCfg = { enabled: false };
-      await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts({ resume: 'sess-1' }) }));
-      expect((h as any).recallOpts[1]).toMatchObject({ once: true });
+      const turn = async (resume?: string) => { captured.input = undefined; await drain(codexQuery({ prompt: 'raw hello', options: sanctumOpts(resume ? { resume } : {}) })); return String(captured.input); };
+      expect(await turn('sess-9')).toContain('State: mood warm');
+      expect(await turn('sess-9')).not.toContain('State: mood warm');
+      h.mind = '[Mind state, now]\nState: mood tired';
+      expect(await turn('sess-9')).toContain('State: mood tired');
+      expect(await turn()).toContain('State: mood tired'); // no session to resume: a fresh one, so it is sent again
+      expect(h.mindCalls).toHaveLength(4);
     });
 
     it('a held Discord turn (sanctum.noIngest) is not ingested by the adapter: the agent commits it after the gated send', async () => {

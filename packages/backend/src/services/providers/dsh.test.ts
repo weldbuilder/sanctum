@@ -38,7 +38,7 @@ vi.mock('../rolling-context.js', () => ({
 vi.mock('../consent/gate.js', () => ({
   runLimits: (cfg: any, ctx: any) => { h.limits.calls.push({ cfg, ctx }); return { sandboxMode: h.limits.sandbox ?? cfg.sandboxMode, networkAccess: cfg.networkAccess, additionalDirectories: [], restricted: [] }; },
 }));
-vi.mock('../mind-client.js', () => ({ mindRecallBlock: async (q: string) => { h.mindCalls.push(q); return h.mind; } }));
+vi.mock('../mind-client.js', () => ({ mindStateBlock: async () => { h.mindCalls.push('state'); return h.mind; } }));
 vi.mock('../revien.js', () => ({
   MEMORY_HEADER: '[Memory]',
   recallForPrompt: async (q: string) => { h.recallCalls.push(q); return h.recall; },
@@ -432,13 +432,15 @@ describe('dsh adapter', () => {
       expect(h.ingestCalls).toEqual([]);
     });
 
-    it('asks the Mind for per-message recall with the raw content, after Revien memory and before the summary', async () => {
-      h.mind = '[Associative memory — from sanctum-mind]\n- mind line';
+    it('puts the Mind state line in every turn (the prompt is rebuilt), after Revien memory and before the summary, and never searches', async () => {
+      h.mind = '[Mind state, now]\nState: mood warm';
       await drain(dshQuery({ prompt: 'ENRICHED raw hello', options: so() }));
-      expect(h.mindCalls).toEqual(['raw hello']);
+      await drain(dshQuery({ prompt: 'ENRICHED raw hello again', options: so() }));
+      expect(h.mindCalls).toEqual(['state', 'state']);
       const p: string = h.exec.params.prompt;
-      expect(p.indexOf('[Associative memory')).toBeGreaterThan(p.indexOf('[Memory]'));
-      expect(p.indexOf('ROLLING-BLOCK')).toBeGreaterThan(p.indexOf('[Associative memory'));
+      expect(p.indexOf('[Mind state')).toBeGreaterThan(p.indexOf('[Memory]'));
+      expect(p.indexOf('ROLLING-BLOCK')).toBeGreaterThan(p.indexOf('[Mind state'));
+      expect(p).toContain('State: mood warm');
     });
 
     it('autonomous wakes skip memory', async () => {

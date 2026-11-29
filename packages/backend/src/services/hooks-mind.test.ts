@@ -20,10 +20,9 @@ vi.mock('./db.js', () => ({
 vi.mock('./audit.js', () => ({ logToolUse: vi.fn() }));
 vi.mock('./files.js', () => ({ saveFile: vi.fn(), saveFileFromBase64: vi.fn(), saveFileInternal: vi.fn(), getContentTypeFromMime: vi.fn() }));
 
-const mind = vi.hoisted(() => ({ recall: [] as string[], wake: 0, block: 'BLOCK' }));
+const mind = vi.hoisted(() => ({ state: 0, wake: 0, block: 'BLOCK', searches: 0 }));
 vi.mock('./mind-client.js', () => ({
-  MIN_RECALL_QUERY: 10,
-  mindRecallBlock: async (q: string) => { mind.recall.push(q); return mind.block; },
+  mindStateBlock: async () => { mind.state++; return mind.block; },
   mindWakeBlock: async () => { mind.wake++; return mind.block; },
 }));
 
@@ -38,79 +37,44 @@ const submit = async (c: HookContext, prompt: string) => {
   return hooks.UserPromptSubmit[0].hooks[0]({ hook_event_name: 'UserPromptSubmit', prompt }, undefined, { signal: new AbortController().signal });
 };
 
-beforeEach(() => { mind.recall = []; mind.wake = 0; mind.block = 'BLOCK'; });
+beforeEach(async () => { mind.state = 0; mind.wake = 0; mind.block = 'STATE-LINE'; (await import('./memory-state.js')).resetInjected(); });
 
-describe('Mind recall in the UserPromptSubmit hook', () => {
-  it('adds the Mind client block for an ordinary message', async () => {
-    const out = await submit(ctx(), 'what do you remember about the relay?');
-    expect(mind.recall).toEqual(['what do you remember about the relay?']);
-    expect(out.hookSpecificOutput.additionalContext).toBe('BLOCK');
+describe('the Mind state line in the UserPromptSubmit hook', () => {
+  it('is added every turn when the prompt is rebuilt each turn (Claude rolling)', async () => {
+    const c = ctx({ rollingPrompt: true });
+    expect((await submit(c, 'what do you remember about the relay?')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
+    expect((await submit(c, 'and another thing entirely, please')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
   });
-  it('leaves out a line Revien already put into this thread\'s prompt', async () => {
-    const { setRecalledBlock } = await import('./memory-state.js');
-    setRecalledBlock('t', '- the owner has a cat named Miso');
-    mind.block = '[Associative memory]\n- The owner has a cat named Miso\n- the lighthouse door is blue';
-    const out = await submit(ctx(), 'what do you remember about the cat and the door?');
-    expect(out.hookSpecificOutput.additionalContext).toBe('[Associative memory]\n- the lighthouse door is blue');
-    setRecalledBlock('t', '');
+  it('on a session that keeps its history it is added only when its text changed', async () => {
+    const c = ctx({ rollingPrompt: false });
+    expect((await submit(c, 'first message here, long enough')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
+    expect(await submit(c, 'second message here, long enough')).toEqual({ continue: true });
+    mind.block = 'NEW-STATE-LINE';
+    expect((await submit(c, 'third message here, long enough')).hookSpecificOutput.additionalContext).toBe('NEW-STATE-LINE');
   });
-
-  it('asks nothing for an autonomous wake, a short prompt, or a turn with memory off (the public lane)', async () => {
+  it('is sent again after the session resets', async () => {
+    const c = ctx({ rollingPrompt: false });
+    await submit(c, 'first message here, long enough');
+    (await import('./memory-state.js')).resetInjected('t');
+    expect((await submit(c, 'second message here, long enough')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
+  });
+  it('is added for a short message too (the state does not depend on what was said), but never for a wake or the public lane', async () => {
+    expect((await submit(ctx({ rollingPrompt: true }), 'ok')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
+    mind.state = 0;
     await submit(ctx({ isAutonomous: true }), 'a long enough autonomous prompt');
-    await submit(ctx(), 'short');
     await submit(ctx({ noMemory: true }), 'a long enough public lane message');
-    expect(mind.recall).toEqual([]);
+    expect(mind.state).toBe(0);
   });
-  it('adds nothing when the Mind has nothing to say', async () => {
+  it('adds nothing when the Mind is off or unreachable', async () => {
     mind.block = '';
-    const out = await submit(ctx(), 'something else entirely, a new question');
+    const out = await submit(ctx({ rollingPrompt: true }), 'something else entirely, a new question');
     expect(out).toEqual({ continue: true });
   });
 });
 
 describe('prefetchMindContext', () => {
-  it('is the Mind client wake block', async () => {
-    expect(await prefetchMindContext()).toBe('BLOCK');
+  it('is the Mind client wake block, unchanged', async () => {
+    expect(await prefetchMindContext()).toBe('STATE-LINE'); // the mock's wake block
     expect(mind.wake).toBe(1);
-  });
-});
-
-describe('the recall query is the person message, not the enriched prompt', () => {
-  const orientation = '[Context]\n[Orientation: tools, skills, vault ...]\n\n[Wake]\nidentity cores...\n[/Context]';
-  it('first message with orientation: the raw message is the query', async () => {
-    const msg = 'first message: how is my sister doing?';
-    await submit(ctx({ userContent: msg }), `${orientation}\n\n${msg}`);
-    expect(mind.recall).toEqual([msg]);
-  });
-  it('a later message: the raw message is the query', async () => {
-    const msg = 'a later message about the garden plans';
-    await submit(ctx({ userContent: msg }), `[Context]\nnow: Tuesday\n[/Context]\n\n${msg}`);
-    expect(mind.recall).toEqual([msg]);
-  });
-  it('a 2-character message makes no call even though the enriched prompt is long', async () => {
-    await submit(ctx({ userContent: 'ok' }), `${orientation}\n\nok`);
-    expect(mind.recall).toEqual([]);
-  });
-  it('without the raw message, strips the [Context] block (and the rolling history framing)', async () => {
-    await submit(ctx(), `${orientation}\n\nfallback message with no raw value`);
-    await submit(ctx(), `[Context]\nx\n[/Context]\n\n[Conversation so far]\nA: hi\n\n[Current message]\nfallback rolling message here`);
-    expect(mind.recall).toEqual(['fallback message with no raw value', 'fallback rolling message here']);
-  });
-});
-
-describe('the 10 s recall cache never serves or is filled by a noMemory turn', () => {
-  it('a private turn cached recall is not served to a noMemory turn with the same text', async () => {
-    const msg = 'tell me what you remember about my sister please';
-    const priv = await submit(ctx({ userContent: msg }), msg);
-    expect(priv.hookSpecificOutput.additionalContext).toBe('BLOCK');
-    const pub = await submit(ctx({ noMemory: true, platform: 'discord', userContent: msg }), msg);
-    expect(pub).toEqual({ continue: true });
-    expect(mind.recall).toEqual([msg]);
-  });
-  it('a noMemory turn leaves nothing in the cache for the next private turn to hit', async () => {
-    const msg = 'a different long message for the cache check';
-    await submit(ctx({ noMemory: true, userContent: msg }), msg);
-    await submit(ctx({ userContent: msg }), msg);
-    expect(mind.recall).toEqual([msg]);
   });
 });

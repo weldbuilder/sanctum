@@ -36,9 +36,9 @@ import { runDshExec } from './dsh-exec.js';
 import { routeKeyVar } from './dsh-key.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
-import { wrapMemory, mindWithoutRepeats } from '../memory-text.js';
-import { resetInjected } from '../memory-state.js';
-import { mindRecallBlock } from '../mind-client.js';
+import { wrapMemory } from '../memory-text.js';
+import { resetInjected, mindStateFor } from '../memory-state.js';
+import { mindStateBlock } from '../mind-client.js';
 import { runLimits } from '../consent/gate.js';
 import { childRunBase } from '../../tenancy/child.js';
 
@@ -303,10 +303,12 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
       earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
       const [memory, mind] = await Promise.all([
         recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n'), once: !rollingOn }),
-        mindRecallBlock(sanctum?.userContent ?? prompt),
+        mindStateBlock(),
       ]);
       if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
-      mindBlock = mindWithoutRepeats(mind, memory); // one fact once: Revien's line stays, the Mind's repeat of it goes
+      // The Mind is deliberate (the companion calls it); only its state line rides along. Rolling: the prompt is rebuilt, so every turn.
+      // Not rolling: the resumed session keeps what was sent, so only when the line changed.
+      mindBlock = mindStateFor(sanctum?.threadId, mind, rollingOn);
     }
     const state: TranslateState = { lastText: '', completed: false, sessionId: resumeId ?? '' };
     const finish = () => {

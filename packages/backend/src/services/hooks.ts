@@ -36,9 +36,8 @@ import { expressionInstructions } from './tags/index.js';
 import './tags/builtin.js';
 import { pluginHelp } from './plugins.js';
 import { rollingEnabledForActiveProvider } from './rolling-context.js';
-import { mindWakeBlock, mindRecallBlock, MIN_RECALL_QUERY } from './mind-client.js';
-import { mindWithoutRepeats } from './memory-text.js';
-import { recalledBlock } from './memory-state.js';
+import { mindWakeBlock, mindStateBlock } from './mind-client.js';
+import { mindStateFor } from './memory-state.js';
 import { tenantLocal } from '../tenancy/context.js';
 import { ownReadDir, readOwn, readOwnText } from '../tenancy/own-files.js';
 import { OwnFileRefused } from '../../../../scripts/own-files-lib.mjs';
@@ -70,6 +69,8 @@ export interface HookContext {
   noMemory?: boolean;
   /** The person's own message for this turn (what Codex/dsh get as userContent). The recall query; hook.prompt is the enriched prompt. */
   userContent?: string;
+  /** The prompt is rebuilt from the thread every turn (Claude rolling), so nothing sent earlier is still in the model's context. */
+  rollingPrompt?: boolean;
   toolInsertions: ToolInsertion[];
   getTextLength: () => number;
 }
@@ -135,7 +136,6 @@ const TOOL_LOOP_MAX_SESSIONS = 50;
 // memory or life status can never be handed to another's prompt; one set for the process otherwise.
 const cache = tenantLocal(() => ({
   toolLoop: new Map<string, string[]>(),
-  memory: null as { query: string; result: string; fetchedAt: number } | null,
   lifeStatus: null as { text: string; fetchedAt: number } | null,
   moodHistory: null as { text: string; fetchedAt: number } | null,
   skillsStructured: null as { skills: SkillInfo[]; scannedAt: number } | null,
@@ -201,9 +201,6 @@ function capSection(name: string, text: string, max: number): string {
 export async function prefetchMindContext(): Promise<string> {
   return mindWakeBlock();
 }
-
-// Memory cache for UserPromptSubmit (prevents duplicate calls on retries/edits)
-const MEMORY_CACHE_MS = 10_000;
 
 // ---------------------------------------------------------------------------
 // Life API status — cached fetch for orientation context
@@ -1730,9 +1727,8 @@ function buildNotification(ctx: HookContext): HookCallback {
 }
 
 // ---------------------------------------------------------------------------
-// UserPromptSubmit — associative memory retrieval. Parallel Mind verbs
-// (mind-client.ts) → [Associative memory] additionalContext, with a 10s cache
-// for retries/edits.
+// UserPromptSubmit — the Mind's state line (mind-client.ts mindStateBlock, one mind_orient
+// a minute) as additionalContext. The Mind is deliberate: it is not searched per message.
 // Harvested from the reference app. Fires natively via the SDK options.hooks (V1
 // query() DOES fire UserPromptSubmit, unlike SessionStart).
 // ---------------------------------------------------------------------------
@@ -1749,53 +1745,25 @@ export function stripEnrichment(enriched: unknown): string {
 
 function buildUserPromptSubmit(ctx: HookContext): HookCallback {
   return safeHook('UserPromptSubmit', async (input: HookInput) => {
-    const hook = input as UserPromptSubmitHookInput;
-    // The query is what the person said. hook.prompt is the enriched prompt
-    // ([Context] block, orientation and wake on a first message, rolling
-    // history), so it is used only when the raw message did not travel.
-    const prompt = typeof ctx.userContent === 'string' ? ctx.userContent.trim() : stripEnrichment(hook.prompt);
+    void (input as UserPromptSubmitHookInput);
 
     // Skip for autonomous wakes — they have their own context paths.
     if (ctx.isAutonomous) {
       return { continue: true };
     }
 
-    // A turn with memory off (the public lane) never asks the Mind, and never
-    // reads or fills the cache: that check comes first.
+    // A turn with memory off (the public lane) never asks the Mind: that check comes first.
     if (ctx.noMemory) {
       return { continue: true };
     }
 
-    // Skip very short prompts (commands, reactions).
-    if (!prompt || prompt.length < MIN_RECALL_QUERY) {
-      return { continue: true };
-    }
-
-    // Cache (handles retries, rapid edits — same prompt within the window).
-    const memoryHit = cache().memory;
-    if (memoryHit &&
-        memoryHit.query === prompt &&
-        (Date.now() - memoryHit.fetchedAt) < MEMORY_CACHE_MS) {
-      return {
-        continue: true,
-        hookSpecificOutput: {
-          hookEventName: 'UserPromptSubmit' as const,
-          additionalContext: memoryHit.result,
-        },
-      };
-    }
-
-    // search + surface + active threads, in parallel; '' when the Mind is off,
-    // incomplete, failing or has nothing to say. Failures are logged once by
-    // the client, with the service's error code.
-    // One fact once: a line Revien's block already put into this turn's prompt is not said again here.
-    const context = mindWithoutRepeats(await mindRecallBlock(prompt), recalledBlock(ctx.threadId));
+    // The Mind is deliberate: the companion calls its verbs itself. What is kept fresh here is its STATE (mood, drives, weather), as a short
+    // line from one mind_orient a minute. Claude rolling: the prompt is rebuilt every turn, so every turn. A resumed Claude session keeps
+    // what it was sent, so only when the line changed. '' when the Mind is off or unreachable.
+    const context = mindStateFor(ctx.threadId, await mindStateBlock(), !!ctx.rollingPrompt);
     if (!context) {
       return { continue: true };
     }
-    cache().memory = { query: prompt, result: context, fetchedAt: Date.now() };
-
-    console.log(`[Memory] UserPromptSubmit: "${prompt.substring(0, 60)}..." → ${context.length} chars`);
 
     return {
       continue: true,

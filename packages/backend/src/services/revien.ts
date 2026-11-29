@@ -14,7 +14,7 @@ import { revienSettings as settings, revienPost as post, RevienHttpError } from 
 import { recordTurn, flushPendingArchives, resumeArchives } from './revien-turns.js';
 import { recordScratch, serveScratch } from './memory-scratch.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
-import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRecalledBlock, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
+import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
@@ -75,7 +75,6 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
   const q = String(query ?? '').trim().slice(0, 2000);
   if (!q) return '';
   if (!r) return localRecallSetting() === true ? localRecall(q, { threadId }) : '';
-  setRecalledBlock(threadId, ''); // a failed or empty recall must not leave the last turn's block for the Mind's dedup to compare against
   try {
     // Room for the nodes this thread already had, so skipping them does not leave the prompt short.
     const topN = opts.once ? r.recall_limit + Math.min(injectedCount(threadId), 20) : r.recall_limit;
@@ -94,7 +93,6 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
     }
     if (opts.once) markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
     const block = fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
-    setRecalledBlock(threadId, block);
     recordScratch('revien', fresh.map((f) => ({ nodeId: f.nodeId, text: f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text })), threadId);
     return block;
   } catch (err) {

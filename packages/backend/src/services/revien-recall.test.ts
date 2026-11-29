@@ -138,19 +138,6 @@ describe('revienStatus', () => {
   });
 });
 
-describe('a block left by an earlier turn', () => {
-  it('is not what the Mind is compared against after a failed recall', async () => {
-    const { recalledBlock } = await import('./memory-state.js');
-    answer([node('n1', 'fact one that is long enough')]);
-    await recallForPrompt('q', 't1');
-    expect(recalledBlock('t1')).toContain('fact one');
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
-    await recallForPrompt('q', 't1');
-    expect(recalledBlock('t1')).toBe('');
-  });
-});
-
 describe('a remote Revien that refuses for lack of a token (401/403)', () => {
   it('is degraded with its own note, logged once, not down and back every turn; the next accepted call logs the recovery', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
