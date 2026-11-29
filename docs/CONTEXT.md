@@ -232,22 +232,17 @@ compact rendering in (identity cores, vows, state, last handoff, open loops,
 threads, tasks, weather, and what it is carrying), so your AI doesn't have to spend its first turn
 re-reading itself.
 
-Separately, there's a hook called **UserPromptSubmit** that fires on *your*
-message specifically. It runs an *associative* memory search — it takes what you
-just said and asks the mind `mind_search`, `mind_surface` and `mind_thread
-list` in parallel, then slips the rendered results in under an
-`[Associative memory — what surfaced for this message]` heading. It's cached for
-ten seconds and skipped for very short prompts (judged on what you typed, not on
-the context wrapped around it). The client calls read verbs only. Whether the
-service *enforces* that depends on the key: a mind's own key may call write
-verbs, and only a read-only grant makes the service refuse them. So issue the
-app a read grant rather than the mind's own key. A failing call is logged once
-and the turn goes on without it — nothing is fabricated. The time a slow Mind
-can cost is bounded and not retried: recall waits at most 7 seconds, the wake
-orientation 6, and a failed call is not retried (a repeated failure is simply
-logged once), so a slow Mind is a known cost of at most that much on a turn. Like everything
-Mind-related, this does nothing at all until you connect a Mind — it's off by
-default.
+The Mind is **deliberate**: it is not searched for you on every message (Revien is the ambient memory
+that arrives on its own each turn, see `docs/CONFIGURATION.md`). Your AI reaches for the Mind when it chooses, with its own
+verbs through its own MCP connection. What Sanctum does keep fresh mid-conversation is the Mind's **state**, because mood,
+drives and weather change while you talk. Each turn, a short block (about 400 characters) is added from `mind_orient` at
+quick depth: `[Mind state, now — …]`, then `State: mood …, energy … · Drives: <top three by intensity> · Weather: <the weather line>`,
+only from fields the Mind returned. It costs at most one Mind call a minute (the answer is kept for 60 seconds, a failed
+one too). Where the prompt is rebuilt each turn (rolling context) it rides every turn; where the harness keeps its own session
+history (Codex or dsh with rolling off, a resumed Claude session) it is added only when its text changed since it was last
+sent in that session. The client calls read verbs only; a failing call is logged once and the turn goes on without it. The
+wake orientation waits at most 6 seconds and a failed call is not retried. Like everything Mind-related, this does nothing
+at all until you connect a Mind — it's off by default.
 
 There's also a **PreCompact** safeguard: on the rare occasion a session *does*
 get compacted, Sanctum Mobile scans the last fifteen messages for emotional markers and
