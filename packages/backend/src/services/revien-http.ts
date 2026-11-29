@@ -28,3 +28,10 @@ export async function revienPost(url: string, body: unknown, timeoutMs: number):
   if (!res.ok) throw new RevienHttpError(res.status);
   return res.json();
 }
+
+/** A read from Revien (GET). Same failure shape as revienPost. */
+export async function revienGet(url: string, timeoutMs: number): Promise<any> {
+  const res = await fetch(url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs) });
+  if (!res.ok) throw new RevienHttpError(res.status);
+  return res.json();
+}

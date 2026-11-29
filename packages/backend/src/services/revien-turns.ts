@@ -9,6 +9,7 @@ import { getDb } from './db.js';
 import { bindCurrentTenant, tenantLocal } from '../tenancy/context.js';
 import { revienSettings, revienPost, RevienHttpError } from './revien-http.js';
 import { forgetScratchForNodes } from './memory-scratch.js';
+import { runCascade, cascadeTuning, turnsAwaitingCascade } from './revien-cascade.js';
 
 const FLUSH_BATCH = 50;
 const RETRY_MS = 5 * 60_000;
@@ -78,6 +79,8 @@ function pendingCount(): number {
   try { return (getDb().prepare('SELECT COUNT(*) AS n FROM revien_turns WHERE archive_requested_at IS NOT NULL AND archived_at IS NULL').get() as { n: number }).n; } catch { return 0; }
 }
 
+function cascadePending(): boolean { return turnsAwaitingCascade(1).length > 0; }
+
 /** After Revien refused the app's request (401/403) archives stop until the status changes: a refusal is not going to pass by retrying. */
 export function resumeArchives(): void { state.get().blocked = false; void flushPendingArchives(); }
 
@@ -88,6 +91,7 @@ export async function flushPendingArchives(): Promise<void> {
   const r = revienSettings();
   if (!r || s.flushing || s.blocked) return;
   s.flushing = true;
+  let soon = false; // more cascade work than one run's budget
   try {
     const db = getDb();
     const done = db.prepare('UPDATE revien_turns SET archived_at = ? WHERE node_id = ?');
@@ -116,12 +120,18 @@ export async function flushPendingArchives(): Promise<void> {
         }
         if (stop) break;
       }
+      // The turns' own nodes are archived: now what Revien learned only from them (bounded per run; the rest continues later).
+      if (!stop) {
+        const c = await runCascade(r);
+        if (c.stop === 'blocked') { s.blocked = true; stop = true; } else if (c.stop) stop = true;
+        else if (c.more) soon = true;
+      }
     } while (s.again && !stop);
   } catch { /* the database is parked or gone: nothing to send */ } finally {
     s.flushing = false;
   }
-  if (!s.blocked && pendingCount() > 0 && !s.timer) {
-    s.timer = setTimeout(bindCurrentTenant(() => { s.timer = null; void flushPendingArchives(); }), RETRY_MS);
+  if (!s.blocked && (soon || pendingCount() > 0 || cascadePending()) && !s.timer) {
+    s.timer = setTimeout(bindCurrentTenant(() => { s.timer = null; void flushPendingArchives(); }), soon ? cascadeTuning.continueMs : RETRY_MS);
     s.timer.unref?.();
   }
 }

@@ -29,6 +29,7 @@ import router from './api.js';
 import { initDb, getDb, createThread, createMessage } from '../services/db.js';
 import { recordTurn, flushPendingArchives, _resetTurnState } from '../services/revien-turns.js';
 import { ingestTurn } from '../services/revien.js';
+import { cascadeTuning } from '../services/revien-cascade.js';
 
 let server: Server;
 let base = '';
@@ -45,11 +46,12 @@ beforeAll(async () => {
 });
 afterAll(async () => { await new Promise((r) => server.close(r)); });
 beforeEach(() => {
-  h.down = false; h.calls = []; processMessage.mockClear(); _resetTurnState();
+  h.down = false; h.calls = []; processMessage.mockClear(); _resetTurnState(); cascadeTuning.paceMs = 0;
   initDb(':memory:');
   vi.stubGlobal('fetch', async (url: any, init?: any) => {
     const u = String(url);
     if (!u.startsWith('http://revien.test')) return realFetch(url, init);
+    if ((init?.method ?? 'GET') === 'GET') return { ok: false, status: 404, json: async () => ({}) } as any; // the cascade's read: not counted here
     h.calls.push({ url: u, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : undefined });
     if (h.down) throw new Error('ECONNREFUSED');
     return { ok: true, status: 200, json: async () => ({ status: 'invalidated' }) } as any;
@@ -141,6 +143,7 @@ describe('a removal while the turn\'s ingest is still in flight', () => {
   const stubWithIngest = (g: Promise<void>, nodeId = 'late-node') => vi.stubGlobal('fetch', async (url: any, init?: any) => {
     const u = String(url);
     if (!u.startsWith('http://revien.test')) return realFetch(url, init);
+    if ((init?.method ?? 'GET') === 'GET') return { ok: false, status: 404, json: async () => ({}) } as any;
     h.calls.push({ url: u, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(init.body) : undefined });
     if (u.endsWith('/v1/ingest')) { await g; return { ok: true, status: 200, json: async () => ({ context_node_id: nodeId }) } as any; }
     return { ok: true, status: 200, json: async () => ({ status: 'invalidated' }) } as any;
@@ -186,8 +189,9 @@ describe('the archive queue', () => {
     seed();
     let release!: () => void;
     const slow = new Promise<void>((r) => { release = r; });
-    vi.stubGlobal('fetch', async (url: any) => {
+    vi.stubGlobal('fetch', async (url: any, init?: any) => {
       const u = String(url);
+      if ((init?.method ?? 'GET') === 'GET') return { ok: false, status: 404, json: async () => ({}) } as any;
       h.calls.push({ url: u, method: 'POST', body: undefined });
       if (u.includes('node-1')) await slow;
       return { ok: true, status: 200, json: async () => ({}) } as any;
@@ -204,7 +208,7 @@ describe('the archive queue', () => {
 
   it('one node Revien refuses does not hold up the ones behind it, and it stays pending', async () => {
     seed();
-    vi.stubGlobal('fetch', async (url: any) => String(url).includes('node-1') ? ({ ok: false, status: 500, json: async () => ({}) } as any) : ({ ok: true, status: 200, json: async () => ({}) } as any));
+    vi.stubGlobal('fetch', async (url: any, init?: any) => (init?.method ?? 'GET') === 'GET' ? ({ ok: false, status: 404, json: async () => ({}) } as any) : String(url).includes('node-1') ? ({ ok: false, status: 500, json: async () => ({}) } as any) : ({ ok: true, status: 200, json: async () => ({}) } as any));
     const { archiveTurnsForThread } = await import('../services/revien-turns.js');
     archiveTurnsForThread('t1');
     await tick(); await tick();
@@ -222,7 +226,7 @@ describe('the archive queue', () => {
     expect(calls).toBe(1);               // stopped at the refusal
     await flushPendingArchives();
     expect(calls).toBe(1);               // and stays stopped
-    vi.stubGlobal('fetch', async () => ({ ok: true, status: 200, json: async () => ({}) } as any));
+    vi.stubGlobal('fetch', async (_u: any, init?: any) => ((init?.method ?? 'GET') === 'GET' ? ({ ok: false, status: 404, json: async () => ({}) } as any) : ({ ok: true, status: 200, json: async () => ({}) } as any)));
     resumeArchives(); await tick(); await tick();
     expect(archived()).toEqual(['node-1', 'node-2']);
   });
