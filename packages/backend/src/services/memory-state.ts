@@ -70,3 +70,13 @@ export function setRevienHealth(state: RevienState, note: string): boolean {
 }
 
 export function resetRevienHealth(): void { health.set({ state: 'ok', note: '', at: '' }); }
+
+/** Revien answers but refuses this app's requests for lack of a token (401/403). Cleared only by an accepted write: an ingest or an archive. */
+export const REFUSED_NOTE = 'Revien refused the request; it needs a pairing token';
+
+/** An accepted write: if the status was "refused", it is not any more. True when it was (the caller logs and resumes archives). */
+export function clearRefused(): boolean {
+  if (health.get().note !== REFUSED_NOTE) return false;
+  health.set({ state: 'ok', note: '', at: new Date().toISOString() });
+  return true;
+}

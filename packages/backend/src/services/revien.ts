@@ -11,11 +11,11 @@
 import { getSanctumConfig } from '../config.js';
 import { localRecall } from './local-recall.js';
 import { revienSettings as settings, revienPost as post, RevienHttpError } from './revien-http.js';
-import { recordTurn, flushPendingArchives, resumeArchives } from './revien-turns.js';
+import { recordTurn, flushPendingArchives, resumeArchives, blockArchives } from './revien-turns.js';
 import { recordScratch, serveScratch } from './memory-scratch.js';
 import { buildRecallQuery } from './recall-query.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
-import { getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
+import { REFUSED_NOTE, clearRefused, getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
@@ -27,13 +27,15 @@ function localRecallSetting(): boolean | undefined {
   return typeof v === 'boolean' ? v : undefined;
 }
 
-const REFUSED_NOTE = 'Revien refused the request; it needs a pairing token';
-
 /** Revien could not be reached or refused: logged once when it goes down (not per turn), and the status says so. */
 function noteFailure(url: string, err: unknown): void {
   // A remote Revien that refuses for lack of a token is reachable, just not allowed: its own note, not a flip to down and back every turn.
   if (err instanceof RevienHttpError && (err.status === 401 || err.status === 403)) {
-    if (setRevienHealth('degraded', REFUSED_NOTE)) console.warn(`[revien] daemon at ${url} refused the request (HTTP ${err.status}); it needs a pairing token. Lines recalled earlier stand in from the scratch pad`);
+    // Archives would be refused the same way: not sent again until a write is accepted.
+    blockArchives();
+    const was = getRevienStatus().note;
+    setRevienHealth('degraded', REFUSED_NOTE);
+    if (was !== REFUSED_NOTE) console.warn(`[revien] daemon at ${url} refused the request (HTTP ${err.status}); it needs a pairing token. Lines recalled earlier stand in from the scratch pad`);
     return;
   }
   if (!setRevienHealth('down', 'Revien did not answer')) return;
@@ -43,6 +45,8 @@ function noteFailure(url: string, err: unknown): void {
 
 /** Revien answered a recall: healthy, or answering without its semantic search (degraded). Each change is logged once. */
 function noteAnswered(data: any): void {
+  // A recall that works does not prove writes are allowed: a refused state is cleared only by an accepted ingest or archive.
+  if (getRevienStatus().note === REFUSED_NOTE) return;
   const degraded = data?.semantic_active === false;
   const note = degraded ? String(data?.semantic_note || 'recall is running without its semantic index').slice(0, 200) : '';
   const before = getRevienStatus().state;
@@ -136,7 +140,7 @@ export async function ingestTurn(p: { threadId: string; user: string; assistant:
     if (nodeId && !res?.suppressed) recordTurn({ nodeId, threadId: p.threadId, userMessageId: p.userMessageId, companionMessageId: p.companionMessageId });
     const now = getRevienStatus();
     if (now.state === 'down' || now.note === REFUSED_NOTE) { // an accepted ingest: Revien is reachable and allowed again
-      setRevienHealth('ok', '');
+      if (!clearRefused()) setRevienHealth('ok', '');
       console.log('[revien] recall is back to normal');
       resumeArchives();
     } else void flushPendingArchives();

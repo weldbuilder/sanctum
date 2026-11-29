@@ -117,3 +117,39 @@ describe('a thread\'s session changing', () => {
     expect(wasInjected('th', 'n1')).toBe(false);
   });
 });
+
+describe('recall answers 200 while writes are refused (403)', () => {
+  it('five turns make one log line, one status change and no repeated archive attempt; an accepted ingest clears it', async () => {
+    const { recallForPrompt, revienStatus } = await import('./revien.js');
+    const { archiveTurnsForMessages, _resetTurnState } = await import('./revien-turns.js');
+    _resetTurnState();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({ context_node_id: 'node-1' }) });
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b', userMessageId: 'u1' });
+    archiveTurnsForMessages(['u1']);   // pending archive (the stub below answers 200 only to /recall, 403 to the rest)
+    await new Promise((r) => setTimeout(r, 10));
+    fetchMock.mockReset();
+    fetchMock.mockImplementation(async (url: string) => String(url).endsWith('/v1/recall') ? ({ ok: true, json: async () => ({ results: [], semantic_active: true }) }) : ({ ok: false, status: 403, json: async () => ({}) }));
+    const changes: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      await recallForPrompt(`question number ${i}`, 't1');
+      await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' });
+      changes.push(`${revienStatus().state}:${revienStatus().note}`);
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(new Set(changes).size).toBe(1);
+    expect(changes[0]).toBe('degraded:Revien refused the request; it needs a pairing token');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(log).not.toHaveBeenCalledWith('[revien] recall is back to normal');
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/invalidate'))).toHaveLength(1); // tried once, refused, never re-sent while refused
+    // an accepted ingest clears it, once, and the archive goes
+    fetchMock.mockReset();
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ context_node_id: 'node-2' }) });
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(revienStatus().state).toBe('ok');
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls.filter((c) => String(c[0]).includes('/node-1/invalidate'))).toHaveLength(1);
+  });
+});
