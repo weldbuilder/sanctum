@@ -22,7 +22,11 @@ function clip(text: string, max: number): string {
 function isCurrent(cur: string, stored: string): boolean {
   const t = stored.replace(/\s+/g, ' ').trim();
   if (!t) return false;
-  return t === cur || cur.endsWith(t) || (t.length >= 8 && cur.includes(t));
+  if (t === cur || cur.endsWith(t) || (t.length >= 8 && cur.includes(t))) return true;
+  // A Discord message is saved with raw mention tokens (<@123>, <@&9>, <#5>) and framed for the model with names (@Echo), so the two
+  // never match as written: compare what is left once the tokens are out.
+  const bare = t.replace(/<[@#][!&]?\d+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return bare !== t && bare.length > 0 && (cur.endsWith(bare) || (bare.length >= 8 && cur.includes(bare)));
 }
 
 /** The newest companion reply and the newest earlier user message of a thread, other than the message being answered. */

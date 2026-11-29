@@ -105,6 +105,10 @@ describe('what is sent to Revien', () => {
 });
 
 describe('when the turn\'s text differs from the saved message', () => {
+  it('a Discord mention saved raw and framed with a name is still the current message: first turn is the text alone', () => {
+    say('user', '<@123456> can you look at the lighthouse plan');
+    expect(buildRecallQuery('@Echo can you look at the lighthouse plan', 't1')).toBe('@Echo can you look at the lighthouse plan');
+  });
   it('a voice-tone line in front: the saved message is not added again, and the first turn is the text alone', () => {
     say('user', 'did the ferry leave yet');
     const turn = '[Voice tone — calm: 0.8]\ndid the ferry leave yet';
