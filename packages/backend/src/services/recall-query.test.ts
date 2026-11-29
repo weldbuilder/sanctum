@@ -103,3 +103,31 @@ describe('what is sent to Revien', () => {
     expect(sent().query).not.toContain('[Memory');
   });
 });
+
+describe('when the turn\'s text differs from the saved message', () => {
+  it('a voice-tone line in front: the saved message is not added again, and the first turn is the text alone', () => {
+    say('user', 'did the ferry leave yet');
+    const turn = '[Voice tone — calm: 0.8]\ndid the ferry leave yet';
+    expect(buildRecallQuery(turn, 't1')).toBe(turn);
+  });
+
+  it('a voice-tone line on a later turn: the previous exchange is added, the current message once', () => {
+    say('user', 'when does the ferry leave?');
+    say('companion', 'At nine.');
+    say('user', 'and the next one');
+    const turn = '[Voice tone — calm: 0.8]\nand the next one';
+    expect(buildRecallQuery(turn, 't1')).toBe(`${turn}\n\nAt nine.\n\nwhen does the ferry leave?`);
+  });
+
+  it('a Discord batch framed for the model (the saved text is inside the turn): nothing is repeated', () => {
+    say('user', 'first line of the batch\nsecond line of the batch');
+    const turn = '[Discord #general, 2 messages]\nfirst line of the batch\nsecond line of the batch';
+    expect(buildRecallQuery(turn, 't1')).toBe(turn);
+  });
+
+  it('a short earlier message is not mistaken for the current one just because the turn contains its letters', () => {
+    say('user', 'ok');
+    say('companion', 'Shall I book the ferry?');
+    expect(buildRecallQuery('looks good, book it', 't1')).toBe('looks good, book it\n\nShall I book the ferry?\n\nok');
+  });
+});

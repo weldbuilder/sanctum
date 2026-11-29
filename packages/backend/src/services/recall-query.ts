@@ -16,6 +16,15 @@ function clip(text: string, max: number): string {
   return t.length <= max ? t : t.slice(0, max).trimEnd();
 }
 
+/** Is this stored user message the one being answered? The turn's text can differ from what was saved (a voice-tone line in front of it, a
+ *  Discord batch framed for the model), so it also counts when the turn's text ends with the stored text, or holds a stored text long enough
+ *  (8 characters) that a short earlier message ("ok") cannot be mistaken for it. Only the newest user message is ever tested. */
+function isCurrent(cur: string, stored: string): boolean {
+  const t = stored.replace(/\s+/g, ' ').trim();
+  if (!t) return false;
+  return t === cur || cur.endsWith(t) || (t.length >= 8 && cur.includes(t));
+}
+
 /** The newest companion reply and the newest earlier user message of a thread, other than the message being answered. */
 export function previousExchange(threadId: string, current: string): { reply: string; user: string } {
   try {
@@ -29,7 +38,7 @@ export function previousExchange(threadId: string, current: string): { reply: st
     for (const r of rows) {
       const text = String(r.content ?? '').trim();
       if (!text) continue;
-      if (r.role === 'user' && !skippedCurrent && text.replace(/\s+/g, ' ') === cur) { skippedCurrent = true; continue; } // the message being answered, already saved
+      if (r.role === 'user' && !skippedCurrent && isCurrent(cur, text)) { skippedCurrent = true; continue; } // the message being answered, already saved
       if (r.role === 'companion' && !reply) reply = text;
       else if (r.role === 'user' && !user) user = text;
       if (reply && user) break;
