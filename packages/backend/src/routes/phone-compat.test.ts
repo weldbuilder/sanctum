@@ -15,6 +15,9 @@ vi.mock('../middleware/auth.js', async () => {
   return { ...actual, authMiddleware: (_req: unknown, res: any, next: () => void) => (h.authed ? next() : res.status(401).json({ error: 'unauthorized' })) };
 });
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, isSecretName, KEEP_NAMES, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
 import { initDb } from '../services/db.js';
 
@@ -115,9 +118,15 @@ describe('/api/app-settings', () => {
     expect(kept).toEqual({ theme: { id: 'tokyo-night' }, contacts: { echo: { name: 'Echo' } } });
   });
   it('keeps the wallpapers, custom emoji and own picture on the device: they are never stored, links and empty lists included', async () => {
-    await put('/app-settings', { settings: { theme: { id: 'nord', wallpapers: [], modeWallpapers: { dark: {} }, wallpaper: '/api/files/a' }, appSettings: { customEmojis: [], userAvatar: '/api/files/me', osName: 'Mine' } } });
+    await put('/app-settings', { settings: { theme: { id: 'nord', wallpapers: [], modeWallpapers: { dark: { wallpapers: ['/api/files/b'], slideshowEnabled: true } }, wallpaper: '/api/files/a' }, appSettings: { customEmojis: [], userAvatar: '/api/files/me', osName: 'Mine' } } });
     const stored = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
-    expect(stored).toEqual({ theme: { id: 'nord' }, appSettings: { osName: 'Mine' } });
+    expect(stored).toEqual({ theme: { id: 'nord', modeWallpapers: { dark: { slideshowEnabled: true } } }, appSettings: { osName: 'Mine' } }); // the per-mode slideshow switch is not a picture and syncs
+  });
+  it('the device-local names are only dropped where the settings keep them: the same name elsewhere is an ordinary setting', async () => {
+    await put('/app-settings', { settings: { theme: { id: 'nord' }, appSettings: { nested: { wallpaper: 'preset-1', userAvatar: 'x' }, wallpapers: ['keep'] }, contacts: { echo: { name: 'Echo', userAvatar: 'kept' } } } });
+    const stored = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
+    expect(stored.appSettings).toEqual({ nested: { wallpaper: 'preset-1', userAvatar: 'x' }, wallpapers: ['keep'] });
+    expect(stored.contacts.echo.userAvatar).toBe('kept');
   });
   it('still refuses a blob that is over the cap without a picture in it', async () => {
     const r = await put('/app-settings', { settings: { notes: 'x'.repeat(APP_SETTINGS_MAX_BYTES) } });
@@ -142,24 +151,69 @@ describe('statuses and the empty lists', () => {
 });
 
 describe('isSecretName: what is never stored', () => {
-  it('strips names that are secrets', () => {
-    for (const n of ['giphyApiKey', 'elevenLabsApiKey', 'api_key', 'privateKey', 'key', 'Authorization', 'authorization', 'Passwd', 'passwd', 'password', 'passwordHint', 'credential', 'credentials', 'bearer', 'Bearer', 'sessionCookie', 'session_cookie', 'authToken', 'token', 'clientSecret', 'auth', 'pwd', 'passphrase', 'secretKey', 'accessKey', 'openaiKey', 'anthropicKey', 'groqKey', 'elevenlabs_key', 'licenseKey', 'x-api-key', 'ssh_keys', 'authHeader', 'auth_header', 'jwt', 'JWT', 'webhookUrl', 'webhook_secret', 'webhook', 'tokenX', 'token_x', 'otp']) {
+  it('strips names that are secrets, in any spelling (camelCase, snake, dashed, one word, capitals)', () => {
+    for (const n of ['giphyApiKey', 'elevenLabsApiKey', 'api_key', 'apikey', 'APIKEY', 'ApiKey', 'privateKey', 'privatekey', 'PRIVATEKEY', 'secretkey', 'secretKey', 'accesskey', 'accessKey', 'accesstoken', 'accessToken', 'ACCESSTOKEN',
+      'OPENAIKEY', 'openAIKey', 'OpenAIKey', 'openaiKey', 'anthropicKey', 'groqKey', 'elevenlabs_key', 'licenseKey', 'x-api-key', 'ssh_keys', 'key', 'Key',
+      'Authorization', 'authorization', 'AUTHORIZATION', 'Passwd', 'passwd', 'password', 'passwordHint', 'credential', 'credentials', 'bearer', 'Bearer',
+      'sessionCookie', 'SESSIONCOOKIE', 'session_cookie', 'authToken', 'token', 'tokenX', 'token_x', 'TOKENX', 'clientSecret', 'CLIENTSECRET', 'auth', 'pwd', 'passphrase', 'otp', 'jwt', 'JWT',
+      'authHeader', 'auth_header', 'AUTHHEADER', 'webhook', 'webhookUrl', 'WEBHOOKURL', 'webhook_secret', 'discordWebhook', 'slackWebhookUrl']) {
       expect(isSecretName(n), n).toBe(true);
     }
   });
-  it('keeps names that only look like one', () => {
-    for (const n of ['keyboardHeight', 'hotkeys', 'monkey', 'mikey', 'tokensShown', 'keys-shown', 'headerHeight', 'headers', 'hooks', 'webhooked', 'author', 'oauthless', 'cookieBanner', 'authored', 'wallpaper', 'osName']) {
+  it('keeps the names the phone really stores, and names that only share a few letters', () => {
+    for (const n of ['wallpaper', 'osName', 'fontTitle', 'fontBody', 'userAvatar', 'userAvatarColor', 'quickReactions', 'slideshowEnabled', 'headerHeight', 'headers', 'hooks', 'author', 'oauthless', 'cookieBanner', 'authored', 'passage']) {
       expect(isSecretName(n), n).toBe(false);
     }
   });
-  it('a name on the keep-list is kept even though its last word is key', () => {
-    expect(KEEP_NAMES.has('fontKey')).toBe(true);
-    expect(isSecretName('fontKey')).toBe(false);
-    expect(isSecretName('titleFontKey')).toBe(true); // only the listed names, exactly
+});
+
+describe('what the rule is applied to', () => {
+  it('only setting names: the keys of contacts are people, and none of them is judged by its name', () => {
+    const contacts = Object.fromEntries(['echo', 'jordan-key', 'master-key', 'cookie', 'otp', 'token', 'key', 'secret', 'jwt', 'bearer', 'auth', 'pem'].map((slug) => [slug, { name: `Contact ${slug}`, bio: 'kept' }]));
+    const out = stripSecrets({ theme: { id: 'nord' }, contacts, appSettings: { osName: 'Mine' } }) as any;
+    expect(Object.keys(out.contacts).sort()).toEqual(Object.keys(contacts).sort());
+    for (const c of Object.values(out.contacts) as any[]) expect(c.bio).toBe('kept');
   });
-  it('keeps settings that carry such names, at any depth, and strips the real ones', () => {
-    const settings = { appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' }, 'master-key': { name: 'M' } }, headers: { Authorization: 'x', bearer: 'y' }, sessionCookie: 'z', credential: 'c', Passwd: 'p' };
-    expect(stripSecrets(settings)).toEqual({ appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' } }, headers: {} });
+  it('a secret FIELD inside a contact is still stripped, and the contact stays', () => {
+    const out = stripSecrets({ contacts: { 'jordan-key': { name: 'Jordan', apiKey: 'leak', nested: { sessionCookie: 'leak2', ok: 1 } } } }) as any;
+    expect(out).toEqual({ contacts: { 'jordan-key': { name: 'Jordan', nested: { ok: 1 } } } });
+  });
+  it('through the real PUT and GET, two contacts with names that look like secrets come back whole', async () => {
+    const settings = { theme: { id: 'nord' }, contacts: { 'jordan-key': { name: 'Jordan Key', bio: 'owner', apiKey: 'leak' }, cookie: { name: 'Cookie', voiceId: 'v1' }, echo: { name: 'Echo' } } };
+    expect((await put('/app-settings', { settings })).status).toBe(200);
+    const back = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
+    expect(back.contacts).toEqual({ 'jordan-key': { name: 'Jordan Key', bio: 'owner' }, cookie: { name: 'Cookie', voiceId: 'v1' }, echo: { name: 'Echo' } });
+    expect(JSON.stringify(back)).not.toContain('leak');
+  });
+});
+
+describe('the names the phone really stores', () => {
+  // The names come from the phone's own types: AppTheme, AppSettings and ContactProfile in types.ts, the theme colour tokens, and the localStorage keys it syncs.
+  // The rule is strict, so this fails when a NEW setting is given a name that looks like a secret: rename it, or put it on KEEP_NAMES with a reason.
+  const phoneSrc = fileURLToPath(new URL('../../../phone/src/', import.meta.url));
+  const members = (file: string, ifaces: string[]): string[] => {
+    const text = readFileSync(join(phoneSrc, file), 'utf8');
+    const out: string[] = [];
+    for (const name of ifaces) {
+      const m = new RegExp(`export interface ${name}\\b[^{]*\\{`).exec(text);
+      if (!m) throw new Error(`no interface ${name} in ${file}`);
+      let depth = 1, i = m.index + m[0].length, start = i;
+      for (; i < text.length && depth > 0; i++) { if (text[i] === '{') depth++; else if (text[i] === '}') depth--; }
+      for (const line of text.slice(start, i).split('\n')) { const mm = /^ {2}([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(line); if (mm) out.push(mm[1]); }
+    }
+    return out;
+  };
+  it('are found, and none is stripped but the two secret fields that are only types', () => {
+    const names = [...members('types.ts', ['AppTheme', 'AppSettings', 'ContactProfile'])];
+    const extras = /EXTRA_KEYS = \[([^\]]*)\]/.exec(readFileSync(join(phoneSrc, 'components/SetupSync.tsx'), 'utf8'))?.[1].match(/'([^']+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
+    names.push(...extras);
+    expect(names.length).toBeGreaterThan(100);
+    expect(names).toContain('wallpaper');
+    expect(names.filter((n) => isSecretName(n) && !KEEP_NAMES.has(n)).sort()).toEqual(['elevenLabsApiKey', 'giphyApiKey']);
+  });
+  it('the keep-list holds only names that are real settings', () => {
+    const names = new Set(members('types.ts', ['AppTheme', 'AppSettings', 'ContactProfile']));
+    for (const k of KEEP_NAMES) expect(names.has(k), k).toBe(true);
   });
 });
 
