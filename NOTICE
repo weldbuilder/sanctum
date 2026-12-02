@@ -31,3 +31,21 @@ at packages/backend/src/services/rolling/theora-rolling-context.ts (renamed to
 .ts, content otherwise unchanged). Its summary
 rules, cut rule and failure cooldown are adapted from claude-rolling-context
 (MIT License). The wiring around it is ported from Sanctum.
+
+---
+Includes code from Aerie (https://github.com/match-stik/Aerie), Copyright 2026 Aerie Systems, licensed under the Apache License 2.0 (LICENSE-APACHE-2.0; packages/phone/LICENSE).
+
+What was carried: the phone layout's front end, which lives in packages/phone:
+the phone shell (lock screen and clock faces, home screen and its widgets, app
+drawer, dock, back stack and edge swipe, app shell), Messages (input, bubbles,
+thread switcher, search), the client layer that talks to the server (api, socket,
+store, adapter, protocol), settings and look-and-feel (themes, palettes, fonts,
+bubble look), and the arcade's single-player games. Each carried file keeps
+Aerie's copyright line as its first line; a file changed for Sanctum has a second
+line saying so. The Aerie shared types the carried code reads are in
+packages/phone/src/aerie-shared/. The font families that ship with it, and their
+licences, are listed in THIRD-PARTY.md.
+
+packages/phone is offered under the Apache License 2.0 (see its package.json and
+LICENSE). The rest of Sanctum Mobile stays under the PolyForm Noncommercial
+License 1.0.0.
