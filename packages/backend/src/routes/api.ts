@@ -23,6 +23,7 @@ import {
   ensureDailyThread,
   createMessage,
   getMessages,
+  getMessagesAround,
   markMessagesRead,
   getMessage,
   archiveThread,
@@ -221,10 +222,11 @@ function companionAvatarPath(): string | null {
   return null;
 }
 
-router.get('/identity', (req, res) => {
+/** What GET /api/identity answers (the phone layout's /api/companions is built from the same names and picture). */
+export function identityPayload() {
   const config = getSanctumConfig();
   const avatar = companionAvatarPath();
-  res.json({
+  return {
     companion_name: config.identity.companion_name,
     user_name: config.identity.user_name,
     timezone: config.identity.timezone,
@@ -233,7 +235,11 @@ router.get('/identity', (req, res) => {
     avatar_url: companionPath(getStoredAvatarUrl() ?? (avatar ? `/api/identity/avatar?v=${Math.floor(ownStat(avatar).mtimeMs)}` : null) ?? ''  ) || null,
     // The room this companion lives in (a skin id such as "ember"); null = never set, the browser's own choice stands.
     skin: getSkin(),
-  });
+  };
+}
+
+router.get('/identity', (req, res) => {
+  res.json(identityPayload());
 });
 
 // Change the companion's picture and room. Body: {avatar_url?, skin?}; either may be null to clear. Person's session only.
@@ -2657,11 +2663,22 @@ router.post('/threads', (req, res) => {
 router.get('/threads/:id/messages', (req, res) => {
   try {
     const { id } = req.params;
-    const { before, limit } = req.query;
+    const { before, limit, around } = req.query;
 
     const thread = getThread(id);
     if (!thread) {
       res.status(404).json({ error: 'Thread not found' });
+      return;
+    }
+
+    // ?around=<message id>: the window of messages centred on it (the phone layout's search jump). Without it, nothing here changes.
+    if (typeof around === 'string' && around) {
+      const window = getMessagesAround(id, around, limit ? parseInt(limit as string, 10) : 50);
+      if (!window) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
+      }
+      res.json({ messages: window });
       return;
     }
 

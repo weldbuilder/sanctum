@@ -69,6 +69,7 @@ import { loadOperatorToken, operatorBypassesResolve, operatorRouter } from './te
 import { mountTenantRefusals, tenantMutationScan } from './tenancy/guard.js';
 import { tenantInfoRouter } from './tenancy/info.js';
 import { companionsRouter } from './tenancy/companions.js';
+import { phoneCompatRouter } from './routes/phone-compat.js';
 import { phoneMount } from './services/phone-mount.js';
 import { announceHouseSetupCode, houseSetupRouter } from './tenancy/house-setup.js';
 import { closeHouse, houseDataDir, householdMode } from './tenancy/house.js';
@@ -234,6 +235,9 @@ if (TENANT_MODE && householdMode()) app.use('/api/companions', companionsRouter)
 
 // The house's update routes (/api/house/update): unprefixed only, a session plus the password typed again; 404 under a companion's prefix.
 app.use('/api/house/update', houseUpdateRoutes);
+
+// The phone layout's own routes (single mode only; each needs a session). Ahead of the main router, which has no answer for them.
+if (!TENANT_MODE) app.use('/api', phoneCompatRouter);
 
 // All API routes — auth middleware is applied selectively inside the router
 app.use('/api', apiRoutes);
