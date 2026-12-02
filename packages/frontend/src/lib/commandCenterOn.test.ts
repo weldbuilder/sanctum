@@ -23,13 +23,19 @@ describe('commandCenterOn', () => {
     forgetCommandCenterAnswer();
     expect(await commandCenterOn('', (async () => { throw new Error('down'); }) as unknown as typeof fetch)).toBe(true);
   });
-  it('asks once for a burst of reads, and again after a few seconds', async () => {
+  it('asks once for a burst of reads, keeps the answer for half a minute, and asks again after a save', async () => {
     let asked = 0; let t = 1000;
     const fetcher = (async () => { asked++; return { ok: true, json: async () => ({ command_center: { enabled: false } }) }; }) as unknown as typeof fetch;
     await Promise.all([1, 2, 3, 4, 5, 6].map(() => commandCenterOn('', fetcher, () => t)));
     expect(asked).toBe(1);
     t += 6000;
     await commandCenterOn('', fetcher, () => t);
+    expect(asked).toBe(1);   // still fresh: the app asked when it opened, and the room opened later does not wait again
+    t += 40_000;
+    await commandCenterOn('', fetcher, () => t);
     expect(asked).toBe(2);
+    forgetCommandCenterAnswer();   // a save in Settings forgets it
+    await commandCenterOn('', fetcher, () => t);
+    expect(asked).toBe(3);
   });
 });

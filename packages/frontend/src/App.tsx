@@ -1,3 +1,4 @@
+import { commandCenterOn, forgetCommandCenterAnswer } from './lib/commandCenterOn';
 import React, { Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom';
 import { ChatView } from './components/ChatView';
@@ -15,7 +16,7 @@ import { useAuthStore } from './store/auth';
 import { useMindStore } from './store/mind';
 import { useThemeStore } from './store/theme';
 import { ConfirmProvider } from './components/ConfirmDialog';
-import { COMPANION_PREFIX } from './lib/base';
+import { BASE, COMPANION_PREFIX } from './lib/base';
 import { Hallway } from './components/Hallway';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { HiddenNote, SETUP_CSS, SetupDot, SetupNotice } from './components/SetupDot';
@@ -653,10 +654,10 @@ function AppShell() {
   // What is set up and what the person hid: read once when the app opens, again when the window comes back to the front (after a short stale time),
   // after any preferences save, and on leaving Settings. Never on every move between screens.
   useEffect(() => {
-    const refresh = (force: boolean) => { void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); void useLayout.getState().refresh(); };
+    const refresh = (force: boolean) => { void commandCenterOn(BASE); void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); void useLayout.getState().refresh(); };
     refresh(true);
     const onFocus = () => { if (document.visibilityState === 'visible') refresh(false); };
-    const onSaved = () => refresh(true);
+    const onSaved = () => { forgetCommandCenterAnswer(); refresh(true); };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
     window.addEventListener(PREFS_SAVED_EVENT, onSaved);

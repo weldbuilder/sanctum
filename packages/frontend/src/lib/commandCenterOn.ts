@@ -7,9 +7,9 @@ export function commandCenterOnIn(body: unknown): boolean {
 }
 
 let cached: { at: number; on: Promise<boolean> } | null = null;
-const FRESH_MS = 5000;
+const FRESH_MS = 30_000;
 
-/** The answer, kept for a few seconds so the room's six first reads ask once. */
+/** The answer, kept for half a minute so the room's six first reads ask once, and so the room opened after the app has opened does not wait for it at all (the app asks when it starts, and forgets it when preferences are saved). */
 export function commandCenterOn(base: string, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<boolean> {
   if (cached && now() - cached.at < FRESH_MS) return cached.on;
   const on = (async () => {
