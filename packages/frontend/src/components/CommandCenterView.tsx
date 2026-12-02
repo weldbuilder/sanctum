@@ -41,6 +41,7 @@ import { BASE } from '../lib/base';
 import { cronSummary } from './settings/cron';
 import { cronRunsToday } from './dayTimes';
 import { useIdentity } from '../store/identity';
+import { commandCenterOn } from '../lib/commandCenterOn';
 
 // ─── tolerant readers ─────────────────────────────────────────────────────────
 // Every shape read goes through these so a missing / renamed field degrades to
@@ -160,6 +161,8 @@ function minsLabel(mins: number): string {
 // ─── API helpers ──────────────────────────────────────────────────────────────
 
 async function apiGet(path: string): Promise<unknown | null> {
+  // With the Command Center off its routes are not there; the room shows its failed-read state without asking (no 404 in the console).
+  if (path.startsWith('/api/cc/') && !(await commandCenterOn(BASE))) return null;
   try {
     const res = await fetch(`${BASE}${path}`);
     if (!res.ok) return null;
