@@ -4,7 +4,8 @@
  */
 import React, { useState } from 'react';
 import type { UiLayout } from '@sanctum/shared';
-import { Eyebrow, Group, ToggleRow } from './primitives';
+import { Eyebrow } from './primitives';
+import { PREFS_CSS } from './prefsShared';
 import { useLayout } from '../../store/layout';
 import { BASE, COMPANION_PREFIX } from '../../lib/base';
 import { layoutChoiceOffered, PHONE_PATH } from '../../lib/layout';
@@ -32,13 +33,29 @@ export function LayoutSection() {
     }
   };
 
+  return <LayoutChoice layout={layout} error={error} onChoose={(next) => void choose(next)} />;
+}
+
+const OPTIONS: Array<{ value: UiLayout; label: string }> = [
+  { value: 'rooms', label: 'Rooms: the painted rooms' },
+  { value: 'phone', label: 'Phone: a lock screen, a home screen and apps' },
+];
+
+/** The two ways in, as a pick-one (radios, not two switches: pressing the one that is on would do nothing). The look is the shared preferences radio, which
+ *  reads only the skin's own tokens, so it follows every room (Hedgewitch has no --skin-trim and the radio never asks for one). */
+export function LayoutChoice({ layout, error, onChoose }: { layout: UiLayout; error: string | null; onChoose: (next: UiLayout) => void }) {
   return (
     <div className="layout-choice" data-testid="layout-choice">
+      <style>{PREFS_CSS}</style>
       <Eyebrow label="layout" sub="how Sanctum opens" />
-      <Group>
-        <ToggleRow label="Rooms: the painted rooms" checked={layout === 'rooms'} onChange={() => void choose('rooms')} />
-        <ToggleRow label="Phone: a lock screen, a home screen and apps" checked={layout === 'phone'} onChange={() => void choose('phone')} />
-      </Group>
+      <div className="prefs-radio" role="radiogroup" aria-label="Layout">
+        {OPTIONS.map((o) => (
+          <label key={o.value} className={`prefs-radio-opt${layout === o.value ? ' sel' : ''}`}>
+            <input type="radio" name="layout-choice" value={o.value} checked={layout === o.value} onChange={() => onChoose(o.value)} />
+            <span className="prefs-radio-text"><span className="prefs-radio-label">{o.label}</span></span>
+          </label>
+        ))}
+      </div>
       {error && <p className="appearance-lead" role="alert">{error}</p>}
     </div>
   );
