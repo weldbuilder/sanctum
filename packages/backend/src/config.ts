@@ -207,6 +207,11 @@ export interface SanctumConfig {
     /** Which layout the app opens in: 'rooms' (the painted rooms) or 'phone' (the phone layout at /p/). */
     layout: 'rooms' | 'phone';
   };
+  // Outside sites the page may talk to, added to the page's connect-src and to nothing else: `https://host` origins, no wildcards, at most 20. Read at boot.
+  // (The companion's own web access is a different thing and is not touched by this.)
+  security: {
+    connect_allow: string[];
+  };
   // Revien: local memory daemon. Recalled memories ride into each Codex turn; each finished turn is ingested.
   revien: {
     enabled: boolean;
@@ -606,6 +611,9 @@ const DEFAULTS: SanctumConfig = {
   ui: {
     hidden: [],
     layout: 'rooms',
+  },
+  security: {
+    connect_allow: [],
   },
   revien: {
     enabled: true,

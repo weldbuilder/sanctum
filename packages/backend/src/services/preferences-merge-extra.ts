@@ -2,7 +2,7 @@
 // Both mutate the parsed yaml in place and return an error string for a 400, else null. Values equal to what the panel was shown are
 // weeded out afterwards by settleWrittenKeys, so only a real change reaches the file.
 
-import { cleanHidden, cleanLayout } from '@sanctum/shared';
+import { cleanHidden, cleanLayout, cleanConnectAllow, CONNECT_ALLOW_MAX } from '@sanctum/shared';
 
 export const SUMMARIZER_PROVIDERS = ['', 'claude', 'codex', 'dsh', 'openai-compat'] as const;
 export const SUMMARIZER_STRING_FIELDS = ['model', 'base_url', 'api_key_env'] as const;
@@ -80,6 +80,19 @@ export function mergeUi(parsed: Record<string, any>, updates: Record<string, any
     if (!parsed.ui || typeof parsed.ui !== 'object') parsed.ui = {};
     if (parsed.ui.layout !== layout) parsed.ui.layout = layout;
   }
+  return null;
+}
+
+/** PUT { security: { connect_allow: ['https://host', ...] } }: https origins only, no wildcard, path or port, at most 20 (a bad one is a 400 that names it). */
+export function mergeSecurity(parsed: Record<string, any>, updates: Record<string, any>): string | null {
+  const s = updates.security;
+  if (s === undefined) return null;
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return 'security must be an object';
+  if (s.connect_allow === undefined) return null;
+  const clean = cleanConnectAllow(s.connect_allow);
+  if (!clean.ok) return clean.bad === 'a list' ? 'security.connect_allow must be a list of https://host origins' : `security.connect_allow: "${clean.bad}" is not an https://host origin (no wildcard, path or port; at most ${CONNECT_ALLOW_MAX})`;
+  if (!parsed.security || typeof parsed.security !== 'object') parsed.security = {};
+  parsed.security.connect_allow = clean.origins;
   return null;
 }
 

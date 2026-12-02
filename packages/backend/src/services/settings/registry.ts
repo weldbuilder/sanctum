@@ -133,6 +133,9 @@ export const REGISTRY: readonly KeyDef[] = [
   d({ key: 'ui.hidden', type: 'list', default: [], yaml: 'ui.hidden' }),
   d({ key: 'ui.layout', type: 'enum', values: ['rooms', 'phone'], default: 'rooms', yaml: 'ui.layout', note: 'Which layout the app opens in: rooms (the painted rooms) or phone (the phone layout at /p/). Single mode only; a tenant never inherits it.' }),
 
+  // --- outside sites the page may connect to (the CSP's connect-src, nothing else)
+  d({ key: 'security.connect_allow', type: 'list', default: [], yaml: 'security.connect_allow', note: 'https://host origins added to the page\'s connect-src. Read at boot: restart after changing it. The companion\'s own web access is a different thing and is not touched.' }),
+
   d({ key: 'command_center.enabled', type: 'bool', default: false, yaml: 'command_center.enabled' }),
   d({ key: 'orchestrator.enabled', type: 'bool', default: true, yaml: 'orchestrator.enabled' }),
   d({ key: 'orchestrator.wake_prompts_path', type: 'string', default: './prompts/wake.md', yaml: 'orchestrator.wake_prompts_path', merged: true }),
@@ -204,7 +207,7 @@ export const PREFERENCE_KEYS: readonly string[] = [
   'voice.enabled', 'voice.elevenlabs_voice_id',
   'discord.enabled', 'telegram.enabled', 'handoff.enabled',
   'integrations.browser_url', 'integrations.mind_cloud.enabled', 'integrations.mind_cloud.mcp_url', 'integrations.mind_cloud.mind_id',
-  'auth.password', 'ui.hidden', 'ui.layout',
+  'auth.password', 'ui.hidden', 'ui.layout', 'security.connect_allow',
 ];
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
