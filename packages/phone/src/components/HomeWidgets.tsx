@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: clock, day and companions widgets only.
+// Modified for Sanctum, 2026: three widgets only.
 // The home screen's widgets: they sit low in the empty middle so the
 // wallpaper keeps the top of the screen, on the same solid surface as the
 // dock, because every surface in the house is solid. lib/home-widgets.ts

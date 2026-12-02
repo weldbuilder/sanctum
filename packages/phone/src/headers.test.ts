@@ -1,0 +1,76 @@
+// Every file in packages/phone/src is either carried from Aerie or written for Sanctum (carried.json lists which).
+// A carried file keeps Aerie's first line exactly. One that differs from Aerie's copy says so on a second line ("Modified for Sanctum, 2026: ..."),
+// and one that does not differ has no such line. A file written for Sanctum carries no Aerie line. Aerie's licence is in the package.
+import { describe, it, expect } from 'vitest';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const pkg = fileURLToPath(new URL('..', import.meta.url));
+const srcDir = join(pkg, 'src');
+const manifest = JSON.parse(readFileSync(join(pkg, 'carried.json'), 'utf8')) as { carried: Record<string, string>; sanctumOnly: string[] };
+const AERIE = 'Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.';
+const MODIFIED = /^(?:\/\/|\/\*) Modified for Sanctum, 2026: \S+( \S+){1,4}\.?( \*\/)?$/;
+
+function files(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...files(p)); else out.push(p);
+  }
+  return out;
+}
+const all = files(srcDir).map((p) => relative(srcDir, p).split(sep).join('/')).sort();
+const firstLines = (rel: string): [string, string] => { const t = readFileSync(join(srcDir, rel), 'utf8').split('\n'); return [t[0] ?? '', t[1] ?? '']; };
+const wrap = (rel: string) => (rel.endsWith('.css') ? `/* ${AERIE} */` : `// ${AERIE}`);
+
+describe('headers of the carried Aerie files', () => {
+  it('every file is listed, as carried or as written for Sanctum, and nothing listed is missing', () => {
+    const listed = [...Object.keys(manifest.carried), ...manifest.sanctumOnly].sort();
+    expect(all).toEqual(listed);
+  });
+
+  it('the package holds the Apache-2.0 text', () => {
+    const text = readFileSync(join(pkg, 'LICENSE'), 'utf8');
+    expect(text).toContain('Apache License');
+    expect(text).toContain('Version 2.0, January 2004');
+  });
+
+  it('every carried file keeps Aerie\'s first line exactly', () => {
+    const wrong = Object.keys(manifest.carried).filter((rel) => firstLines(rel)[0] !== wrap(rel));
+    expect(wrong).toEqual([]);
+  });
+
+  it('a carried file that differs from Aerie\'s copy has the second line, and one that does not has none', () => {
+    const missing: string[] = [];
+    const extra: string[] = [];
+    for (const [rel, original] of Object.entries(manifest.carried)) {
+      const same = createHash('sha256').update(readFileSync(join(srcDir, rel))).digest('hex') === original;
+      const second = firstLines(rel)[1];
+      const says = /Modified for Sanctum, 2026:/.test(second);
+      if (!same && !MODIFIED.test(second)) missing.push(rel);
+      if (same && says) extra.push(rel);
+    }
+    expect(missing).toEqual([]);
+    expect(extra).toEqual([]);
+  });
+
+  it('a file written for Sanctum carries no Aerie line', () => {
+    const wrong = manifest.sanctumOnly.filter((rel) => firstLines(rel)[0].includes('Copyright 2026 Aerie'));
+    expect(wrong).toEqual([]);
+  });
+
+  it('the modified-line wording is a few words after the colon', () => {
+    expect(MODIFIED.test('// Modified for Sanctum, 2026: no voice or GIF.')).toBe(true);
+    expect(MODIFIED.test('// Modified for Sanctum, 2026: smaller app registry.')).toBe(true);
+    expect(MODIFIED.test('// Modified for Sanctum')).toBe(false);
+  });
+
+  it('the fonts carry their licence texts', () => {
+    const fonts = join(pkg, 'public', 'fonts');
+    expect(existsSync(join(fonts, 'licenses'))).toBe(true);
+    const lic = readdirSync(join(fonts, 'licenses'));
+    for (const family of ['Geist', 'Lora', 'Caveat', 'RobotoSlab', 'SpecialElite']) expect(lic.some((n) => n.startsWith(family)), family).toBe(true);
+  });
+});
