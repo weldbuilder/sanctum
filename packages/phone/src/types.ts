@@ -93,7 +93,7 @@ export interface AppTheme {
   savedThemeId?: string;
   stickyNoteColors?: string[];
   // The shape slider — overrides the theme's radius token when set. The token
-  // came across from the Byte-Light theme system with the control left upstream; this
+  // came across from an upstream theme system with the control left behind; this
   // is the handle, put back on. undefined = follow the theme.
   shapeRadius?: number;
   // The lock screen's clock: the face, and for the classic face where it

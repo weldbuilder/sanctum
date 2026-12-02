@@ -67,15 +67,26 @@ describe('headers of the carried Aerie files', () => {
     expect(MODIFIED.test('// Modified for Sanctum')).toBe(false);
   });
 
-  it('no contributor of the upstream projects is named in the package\'s code, comments or tests', () => {
-    // Held as hashes so this file names nobody. Words are matched as written, capital first.
-    const barred = new Set(['f3a38d6a63a8ad39', '0099a09fb38d515d', '58400d38dffb3014', '824264f7f73d6026', 'c4dffe13abf13a47', 'c2f07c689eb4f8c8', 'aebac53c46bbeff1', '7c6e1bf16286b2bc', '87ff2d3e9553ae41', '7a203ea1f2b17e5d']);
+  it('no contributor of the upstream projects, and no handle of theirs, is named in the package, the credits or the docs this branch touches', () => {
+    // Held as truncated hashes of the lowercase word, so this file names nobody. A word counts when it is a whole word, in any case, or one word of a camelCase or
+    // dashed name (a barred word inside a longer ordinary word is not a hit). The licence texts of the fonts are exempt: a licence has to name its holder.
+    // NOTICE keeps the credit to Resonant that was there before this branch, which names that project's two authors (three of the words above): those three are allowed in NOTICE only.
+    const barred = new Set(['cb93b9e2a8713d62', 'e560f6cb8384862b', '25b93b7b3bb6c1ed', '051945a27551270c', 'b1e3c2ec1a80a8cc', '4000f2014d95492e', '6915771be1c5aa0c', '0a5d17d3b19f82f8', 'aae5be5f6474904b', '8192ccdff1a650ff', '8b49bda2606fd82b', '12f06bc93647b0ab', '1dccadfba3d385c9', 'd9452a128549a4e2', 'ad8a106fb2bb5099', 'f111830d7a658384']);
+    const root = join(pkg, '..', '..');
+    const publicFiles = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (e.name === 'licenses' ? [] : publicFiles(join(dir, e.name))) : /\.(webmanifest|json|html|txt|md|svg)$/.test(e.name) ? [join(dir, e.name)] : []));
+    const targets = [
+      ...all.map((r) => join(srcDir, r)), join(pkg, 'package.json'), join(pkg, 'index.html'), join(pkg, 'carried.json'), ...publicFiles(join(pkg, 'public')),
+      ...['NOTICE', 'THIRD-PARTY.md', 'UPGRADE.md', 'README.md', 'docs/CONFIGURATION.md', 'docs/MULTI-TENANT.md'].map((f) => join(root, f)),
+    ];
+    const resonantAuthors = new Set(['6915771be1c5aa0c', '8192ccdff1a650ff', '0a5d17d3b19f82f8']);
     const hit: string[] = [];
-    for (const rel of [...all.map((r) => join('src', r)), 'package.json', 'index.html']) {
-      const text = readFileSync(join(pkg, rel), 'utf8');
-      for (const word of text.match(/[A-Za-z]+/g) ?? []) {
-        if (!/^[A-Z]/.test(word)) continue;
-        if (barred.has(createHash('sha256').update(word).digest('hex').slice(0, 16))) hit.push(`${rel}: ${createHash('sha256').update(word).digest('hex').slice(0, 4)}`);
+    for (const file of targets) {
+      for (const word of readFileSync(file, 'utf8').match(/[A-Za-z]+/g) ?? []) {
+        for (const part of [word, ...word.split(/(?<=[a-z])(?=[A-Z])/)]) {
+          const key = createHash('sha256').update(part.toLowerCase()).digest('hex').slice(0, 16);
+          if (file.endsWith(`${sep}NOTICE`) && resonantAuthors.has(key)) continue;
+          if (barred.has(key)) hit.push(`${relative(root, file).split(sep).join('/')}: ${createHash('sha256').update(part.toLowerCase()).digest('hex').slice(0, 4)}`);
+        }
       }
     }
     expect(hit).toEqual([]);
