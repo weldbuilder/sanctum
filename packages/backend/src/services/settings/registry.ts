@@ -131,6 +131,7 @@ export const REGISTRY: readonly KeyDef[] = [
 
   // --- what shows: the rooms and features the person has hidden (ids from @sanctum/shared HIDEABLE_ITEMS; nothing hides on its own)
   d({ key: 'ui.hidden', type: 'list', default: [], yaml: 'ui.hidden' }),
+  d({ key: 'ui.layout', type: 'enum', values: ['rooms', 'phone'], default: 'rooms', yaml: 'ui.layout', note: 'Which layout the app opens in: rooms (the painted rooms) or phone (the phone layout at /p/). Single mode only; a tenant never inherits it.' }),
 
   d({ key: 'command_center.enabled', type: 'bool', default: false, yaml: 'command_center.enabled' }),
   d({ key: 'orchestrator.enabled', type: 'bool', default: true, yaml: 'orchestrator.enabled' }),
@@ -203,7 +204,7 @@ export const PREFERENCE_KEYS: readonly string[] = [
   'voice.enabled', 'voice.elevenlabs_voice_id',
   'discord.enabled', 'telegram.enabled', 'handoff.enabled',
   'integrations.browser_url', 'integrations.mind_cloud.enabled', 'integrations.mind_cloud.mcp_url', 'integrations.mind_cloud.mind_id',
-  'auth.password', 'ui.hidden',
+  'auth.password', 'ui.hidden', 'ui.layout',
 ];
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

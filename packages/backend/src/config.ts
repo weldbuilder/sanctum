@@ -204,6 +204,8 @@ export interface SanctumConfig {
   // What the person has hidden from the app (Settings, Look, "What shows"): ids from @sanctum/shared HIDEABLE_ITEMS. Nothing hides on its own.
   ui: {
     hidden: string[];
+    /** Which layout the app opens in: 'rooms' (the painted rooms) or 'phone' (the phone layout at /p/). */
+    layout: 'rooms' | 'phone';
   };
   // Revien: local memory daemon. Recalled memories ride into each Codex turn; each finished turn is ingested.
   revien: {
@@ -603,6 +605,7 @@ const DEFAULTS: SanctumConfig = {
   },
   ui: {
     hidden: [],
+    layout: 'rooms',
   },
   revien: {
     enabled: true,

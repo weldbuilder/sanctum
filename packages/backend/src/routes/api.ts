@@ -128,7 +128,7 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
-import { knownHidden } from '@sanctum/shared';
+import { cleanLayout, knownHidden } from '@sanctum/shared';
 
 const warnedHidden = new Set<string>();
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
@@ -1910,6 +1910,8 @@ router.get('/preferences', (req, res) => {
           if (k.dropped.length && !warnedHidden.has(k.dropped.join())) { warnedHidden.add(k.dropped.join()); console.warn(`[config] ui.hidden: ignoring ${k.dropped.map((d) => JSON.stringify(d)).join(', ')} (not something that can be hidden)`); }
           return k.ids;
         })(),
+        // Which layout the app opens in. Anything but 'phone' is the rooms.
+        layout: cleanLayout(e['ui.layout']) ?? 'rooms',
       },
       // Which layer each registry key's effective value came from: 'default' | 'yaml' | 'env' | 'db' (| 'mcp_json' for the Mind URL, which the
       // companion's .mcp.json can supply). Keyed by the registry's canonical names (the yaml path where there is one), so the panel can say "from .env".

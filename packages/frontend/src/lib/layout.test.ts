@@ -1,0 +1,34 @@
+import { describe, it, expect } from 'vitest';
+import { layoutFromPreferences, shouldGoToPhone, layoutChoiceOffered, PHONE_PATH } from './layout';
+
+describe('the layout choice', () => {
+  it('reads ui.layout from the preferences, and anything else is the rooms', () => {
+    expect(layoutFromPreferences({ ui: { layout: 'phone' } })).toBe('phone');
+    expect(layoutFromPreferences({ ui: { layout: 'rooms' } })).toBe('rooms');
+    for (const bad of [null, {}, { ui: {} }, { ui: { layout: 'tablet' } }, { ui: { layout: 3 } }, 'phone']) expect(layoutFromPreferences(bad)).toBe('rooms');
+  });
+
+  it('goes to the phone layout only when the server confirmed phone, on a load that began at /, outside a household', () => {
+    const base = { layout: 'phone' as const, confirmed: true, enteredAtRoot: true, householdPrefix: '' };
+    expect(shouldGoToPhone(base)).toBe(true);
+    expect(shouldGoToPhone({ ...base, confirmed: false })).toBe(false);   // a hint is never enough
+    expect(shouldGoToPhone({ ...base, layout: 'rooms' })).toBe(false);
+    expect(shouldGoToPhone({ ...base, enteredAtRoot: false })).toBe(false); // a deep link is the person asking for that room
+    expect(shouldGoToPhone({ ...base, householdPrefix: '/c/ada' })).toBe(false);
+  });
+
+  it('cannot loop: rooms to phone to rooms leaves each side with nothing to do', () => {
+    // 1. Settings in the rooms app saves phone and opens /p/. The phone app has no redirect at all (packages/phone never reads ui.layout to move).
+    // 2. The phone app's "Use the rooms layout" saves rooms and opens /. Now the server says rooms, so the rooms app stays.
+    const afterSwitchBack = { layout: 'rooms' as const, confirmed: true, enteredAtRoot: true, householdPrefix: '' };
+    expect(shouldGoToPhone(afterSwitchBack)).toBe(false);
+    // 3. Even with phone chosen, a load that did not begin at / is left where it is, so a link to a room never bounces.
+    expect(shouldGoToPhone({ layout: 'phone', confirmed: true, enteredAtRoot: false, householdPrefix: '' })).toBe(false);
+  });
+
+  it('is offered only in single mode, and the phone layout lives at /p/', () => {
+    expect(layoutChoiceOffered('')).toBe(true);
+    expect(layoutChoiceOffered('/c/ada')).toBe(false);
+    expect(PHONE_PATH).toBe('/p/');
+  });
+});

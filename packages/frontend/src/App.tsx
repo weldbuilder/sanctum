@@ -21,6 +21,8 @@ import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { HiddenNote, SETUP_CSS, SetupDot, SetupNotice } from './components/SetupDot';
 import { useSetupStatus } from './store/setupStatus';
 import { useHidden } from './store/hidden';
+import { useLayout } from './store/layout';
+import { ENTERED_AT_ROOT, PHONE_PATH, shouldGoToPhone } from './lib/layout';
 import { markerLabel, roomMarker } from './lib/setupStatus';
 import { navShown, routeGate } from './lib/hidden';
 import { PREFS_SAVED_EVENT } from './lib/prefsEvents';
@@ -651,7 +653,7 @@ function AppShell() {
   // What is set up and what the person hid: read once when the app opens, again when the window comes back to the front (after a short stale time),
   // after any preferences save, and on leaving Settings. Never on every move between screens.
   useEffect(() => {
-    const refresh = (force: boolean) => { void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); };
+    const refresh = (force: boolean) => { void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); void useLayout.getState().refresh(); };
     refresh(true);
     const onFocus = () => { if (document.visibilityState === 'visible') refresh(false); };
     const onSaved = () => refresh(true);
@@ -660,6 +662,12 @@ function AppShell() {
     window.addEventListener(PREFS_SAVED_EVENT, onSaved);
     return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener(PREFS_SAVED_EVENT, onSaved); };
   }, []);
+  // The person chose the phone layout: a load that began at / goes to /p/, once the server has confirmed the choice (never a browser hint).
+  const layoutChoice = useLayout(s => s.layout);
+  const layoutConfirmed = useLayout(s => s.confirmed);
+  useEffect(() => {
+    if (shouldGoToPhone({ layout: layoutChoice, confirmed: layoutConfirmed, enteredAtRoot: ENTERED_AT_ROOT, householdPrefix: COMPANION_PREFIX })) window.location.replace(PHONE_PATH);
+  }, [layoutChoice, layoutConfirmed]);
   const wasInSettings = React.useRef(false);
   useEffect(() => {
     const inSettings = location.pathname.startsWith('/settings');

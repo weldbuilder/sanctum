@@ -34,3 +34,13 @@ export function knownHidden(value: unknown): { ids: string[]; dropped: string[] 
   const set = new Set(list.filter((v): v is string => typeof v === 'string'));
   return { ids: HIDEABLE_IDS.filter((id) => set.has(id)), dropped };
 }
+
+// ── which layout the app opens in: ui.layout ────────────────────────────────
+/** The two ways into the app: Sanctum's painted rooms, or the phone layout (a lock screen, a home screen and apps, served at /p/). */
+export const UI_LAYOUTS = ['rooms', 'phone'] as const;
+export type UiLayout = (typeof UI_LAYOUTS)[number];
+
+/** `value` as a layout, or null when it is not one of the two. */
+export function cleanLayout(value: unknown): UiLayout | null {
+  return typeof value === 'string' && (UI_LAYOUTS as readonly string[]).includes(value) ? (value as UiLayout) : null;
+}

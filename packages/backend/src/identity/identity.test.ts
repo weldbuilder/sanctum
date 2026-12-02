@@ -59,7 +59,7 @@ function makeConfig(overrides: Partial<SanctumConfig> = {}): SanctumConfig {
       currency_symbol: '$',
     },
     cors: { origins: [] },
-    ui: { hidden: [] },
+    ui: { hidden: [], layout: 'rooms' },
     revien: { enabled: false, url: 'http://127.0.0.1:7437', recall_limit: 6, timeout_ms: 2500 },
     updates: { check: false, repo: '', branch: 'main' },
   };
