@@ -67,6 +67,20 @@ describe('headers of the carried Aerie files', () => {
     expect(MODIFIED.test('// Modified for Sanctum')).toBe(false);
   });
 
+  it('no contributor of the upstream projects is named in the package\'s code, comments or tests', () => {
+    // Held as hashes so this file names nobody. Words are matched as written, capital first.
+    const barred = new Set(['f3a38d6a63a8ad39', '0099a09fb38d515d', '58400d38dffb3014', '824264f7f73d6026', 'c4dffe13abf13a47', 'c2f07c689eb4f8c8', 'aebac53c46bbeff1', '7c6e1bf16286b2bc', '87ff2d3e9553ae41', '7a203ea1f2b17e5d']);
+    const hit: string[] = [];
+    for (const rel of [...all.map((r) => join('src', r)), 'package.json', 'index.html']) {
+      const text = readFileSync(join(pkg, rel), 'utf8');
+      for (const word of text.match(/[A-Za-z]+/g) ?? []) {
+        if (!/^[A-Z]/.test(word)) continue;
+        if (barred.has(createHash('sha256').update(word).digest('hex').slice(0, 16))) hit.push(`${rel}: ${createHash('sha256').update(word).digest('hex').slice(0, 4)}`);
+      }
+    }
+    expect(hit).toEqual([]);
+  });
+
   it('the fonts carry their licence texts', () => {
     const fonts = join(pkg, 'public', 'fonts');
     expect(existsSync(join(fonts, 'licenses'))).toBe(true);
