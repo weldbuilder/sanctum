@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: button names.
 import { themeInk } from '../lib/theme-ink';
 import React, { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -308,7 +309,7 @@ export function ThreadSwitcher({ isOpen, onClose, themeConfig, themeMode, compan
               </p>
             )}
           </div>
-          <button
+          <button aria-label="Thread options"
             onClick={(e) => {
               e.stopPropagation();
               setMenuThreadId(menuThreadId === thread.id ? null : thread.id);
@@ -416,7 +417,7 @@ export function ThreadSwitcher({ isOpen, onClose, themeConfig, themeMode, compan
           >
             <div className="flex items-center justify-between px-4 pb-2" style={{ paddingTop: 'calc(var(--sat) + 0.75rem)' }}>
               <h2 className={cn('text-base font-semibold', colors.textMain)}>Threads</h2>
-              <button onClick={onClose} className={cn('rounded-full p-1.5 hover:bg-black/10 dark:hover:bg-white/10', colors.textMuted)}>
+              <button aria-label="Close threads" onClick={onClose} className={cn('rounded-full p-1.5 hover:bg-black/10 dark:hover:bg-white/10', colors.textMuted)}>
                 <X size={18} />
               </button>
             </div>
@@ -432,7 +433,7 @@ export function ThreadSwitcher({ isOpen, onClose, themeConfig, themeMode, compan
                   className={cn('w-full bg-transparent text-sm outline-none', colors.textMain)}
                 />
                 {filterQuery && (
-                  <button onClick={() => setFilterQuery('')} className={colors.textMuted}>
+                  <button aria-label="Clear filter" onClick={() => setFilterQuery('')} className={colors.textMuted}>
                     <X size={14} />
                   </button>
                 )}

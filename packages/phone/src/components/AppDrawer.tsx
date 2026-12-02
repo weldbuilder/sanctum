@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: button names.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useIsPresent } from 'motion/react';
 import { X, Pencil, Search, ChevronLeft } from 'lucide-react';
@@ -237,7 +238,7 @@ export function AppDrawer({ onClose, onOpenApp, themeConfig, themeMode, columns 
               className={cn('flex-1 bg-transparent border-none outline-none text-sm', colors.textMain)}
             />
             {query && (
-              <button onClick={() => setQuery('')} className={cn('opacity-60 hover:opacity-100', colors.textMuted)}>
+              <button aria-label="Clear search" onClick={() => setQuery('')} className={cn('opacity-60 hover:opacity-100', colors.textMuted)}>
                 <X size={14} />
               </button>
             )}

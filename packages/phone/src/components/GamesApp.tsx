@@ -113,7 +113,7 @@ function MemoryGame({ colors, rawColors, onExit }: { colors: any, rawColors: any
 
       <div className="grid grid-cols-4 gap-2 w-full max-w-[320px] aspect-square mb-6 rounded-[var(--shape-control)] border p-2 backdrop-blur-md" style={{ backgroundColor: rawColors.panelBg, borderColor: rawColors.panelBorder }}>
         {cards.map((card, i) => (
-          <button
+          <button aria-label={card.isFlipped || card.isMatched ? 'Card, face up' : 'Card, face down'}
             key={card.id}
             onClick={() => handleCardClick(i)}
             className={cn(

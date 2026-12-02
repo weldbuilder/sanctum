@@ -1379,7 +1379,8 @@ export default function App() {
           wide screen; on the phone, and tucked away, the screen it always was. */}
       <div className="aerie-side">
       {/* Messages App (Always rendered but hidden if not active to preserve state) */}
-      <div className={cn(
+      {/* inert while it is not the screen: hidden, it is not reachable by Tab or a screen reader either. */}
+      <div inert={!chatOn} className={cn(
         "absolute inset-0 flex flex-col z-10 transition-opacity duration-300",
         chatOn ? "opacity-100 pointer-events-auto" : "opacity-0 pointer-events-none"
       )}>
@@ -1397,7 +1398,7 @@ export default function App() {
           <div className="flex flex-col px-4 sm:px-6 py-3 sm:py-4 gap-2 sm:gap-3">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-1 sm:gap-2">
-                <button
+                <button aria-label="Back"
                   onClick={() => { setOsState(messagesReturnTo); setMessagesReturnTo('home'); }}
                   className={cn(
                     "p-2 -ml-2 rounded-full transition-colors hover:bg-black/10 dark:hover:bg-white/10",
@@ -1506,7 +1507,7 @@ export default function App() {
                     onChange={(e) => setSearchQuery(e.target.value)}
                     className={cn("bg-transparent border-none outline-none text-sm w-40 sm:w-64 font-medium", colors.textMain)}
                   />
-                  <button onClick={() => { setIsSearching(false); setSearchQuery(''); }}>
+                  <button aria-label="Clear search" onClick={() => { setIsSearching(false); setSearchQuery(''); }}>
                     <X size={16} className={cn("hover:opacity-100 transition-colors opacity-60", colors.textMain)} />
                   </button>
                 </motion.div>

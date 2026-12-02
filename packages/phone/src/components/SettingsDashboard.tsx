@@ -46,7 +46,7 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = (props) => {
                 <h3 className={cn("text-[10px] font-bold uppercase tracking-widest", colors.textMuted)}>
                   Position Image
                 </h3>
-                <button
+                <button aria-label="Close"
                   onClick={() => setCropImageSrc(null)}
                   className={cn("p-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10", colors.textMain)}
                 >

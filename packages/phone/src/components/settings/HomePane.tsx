@@ -190,7 +190,7 @@ export function HomePane({ s }: { s: SettingsState }) {
                         />
                         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity gap-2">
                           <Upload size={16} className="text-white" />
-                          <button
+                          <button aria-label="Remove picture"
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();

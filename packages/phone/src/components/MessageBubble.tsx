@@ -499,6 +499,14 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
               setShowActions(!showActions);
             }}
             data-user={isUser ? 'true' : 'false'}
+            // Reachable by keyboard: Tab to the bubble, Enter or Space opens and closes its tray, as a tap does.
+            role="group"
+            aria-label={isSystem ? 'Notice' : isUser ? 'Your message' : 'Message'}
+            tabIndex={isSystem ? undefined : 0}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget || isEditing || isSystem) return;
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowActions(!showActions); }
+            }}
             className={cn(
               "aerie-message-bubble overflow-hidden transition-all duration-500 cursor-pointer rounded-[var(--shape-bubble)]",
               swoopSide && SKINNED,
@@ -1069,7 +1077,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 {/* Preset row */}
                 <div className="flex items-center justify-around px-4 pb-3">
                   {quickFive.map((emoji, i) => (
-                    <button
+                    <button aria-label={`React with ${emoji}`}
                       key={`${i}-${emoji}`}
                       onClick={() => {
                         onReact?.(emoji);

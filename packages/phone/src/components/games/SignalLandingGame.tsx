@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: button names.
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { RotateCcw, ChevronLeft, ChevronRight, ArrowUp } from 'lucide-react';
@@ -389,7 +390,7 @@ export function SignalLandingGame({ colors, rawColors, onExit }: { colors: any, 
 
       {/* Controls */}
       <div className="w-full max-w-[340px] flex gap-2 mt-4">
-        <button
+        <button aria-label="Steer left"
           className="flex-1 py-4 rounded-[var(--shape-chip)] border flex justify-center items-center active:scale-95 transition-transform touch-none"
           style={{ backgroundColor: rawColors.panelBg, borderColor: rawColors.panelBorder, color: rawColors.textMain }}
           onPointerDown={() => { if(!isPlaying && !gameOver) initGame(); state.current.isThrustingLeft = true; }}
@@ -398,7 +399,7 @@ export function SignalLandingGame({ colors, rawColors, onExit }: { colors: any, 
         >
           <ChevronLeft size={24} />
         </button>
-        <button
+        <button aria-label="Thrust"
           className="flex-[2] py-4 rounded-[var(--shape-chip)] border flex justify-center items-center active:scale-95 transition-transform touch-none"
           style={{ backgroundColor: rawColors.panelBg, borderColor: rawColors.panelBorder, color: rawColors.accent }}
           onPointerDown={() => { if(!isPlaying && !gameOver) initGame(); state.current.isThrusting = true; }}
@@ -407,7 +408,7 @@ export function SignalLandingGame({ colors, rawColors, onExit }: { colors: any, 
         >
           <ArrowUp size={24} />
         </button>
-        <button
+        <button aria-label="Steer right"
           className="flex-1 py-4 rounded-[var(--shape-chip)] border flex justify-center items-center active:scale-95 transition-transform touch-none"
           style={{ backgroundColor: rawColors.panelBg, borderColor: rawColors.panelBorder, color: rawColors.textMain }}
           onPointerDown={() => { if(!isPlaying && !gameOver) initGame(); state.current.isThrustingRight = true; }}

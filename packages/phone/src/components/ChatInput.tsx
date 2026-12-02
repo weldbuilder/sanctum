@@ -1090,7 +1090,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
               disabled={disabled}
               maxLength={50000}
             />
-            <button
+            <button aria-label="Send"
               onClick={handleSend}
               disabled={!canSend}
               className={cn(
