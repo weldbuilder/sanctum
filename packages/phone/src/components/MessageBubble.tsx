@@ -507,6 +507,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget || isEditing || isSystem) return;
               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowActions(!showActions); }
+              else if (e.key === 'Escape' && showActions) { e.stopPropagation(); setShowActions(false); }
             }}
             className={cn(
               "aerie-message-bubble overflow-hidden transition-all duration-500 cursor-pointer rounded-[var(--shape-bubble)]",
@@ -922,8 +923,16 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
             colors.panelBg,
             colors.panelBorder,
             isUser ? "right-0 top-full mt-1" : "left-0 top-full mt-1",
-            showActions ? "opacity-100 scale-100" : "opacity-0 scale-90 pointer-events-none group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto"
-          )}>
+            // Closed it is `invisible`, so none of its buttons is a Tab stop (a hover still shows it).
+            showActions ? "opacity-100 scale-100" : "invisible opacity-0 scale-90 pointer-events-none group-hover:visible group-hover:opacity-100 group-hover:scale-100 group-hover:pointer-events-auto"
+          )}
+          // Escape closes the tray, and focus goes back to the bubble it belongs to.
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            setShowActions(false); setShowReactions(false); setShowCustomReactions(false); setShowDeleteConfirm(false); setShowRerollConfirm(false);
+            swoopBubbleRef.current?.focus();
+          }}>
             {!showDeleteConfirm && !showRerollConfirm ? (
               <>
                 {!isUser && (

@@ -200,6 +200,7 @@
   "aerie/gif-message.test.ts",
   "aerie/speaker.test.ts",
   "components/lock-unlock.test.tsx",
+  "components/message-tray.test.tsx",
   "components/settings/LayoutPane.tsx",
   "headers.test.ts",
   "icon-buttons.test.ts",
