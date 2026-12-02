@@ -197,6 +197,7 @@
   "ui/index.ts": "e2f955cb80b1fd78baba7d650c354dd454edd4bbe4cacffbe86647bee05637a3"
  },
  "sanctumOnly": [
+  "aerie/gif-message.test.ts",
   "aerie/speaker.test.ts",
   "components/settings/LayoutPane.tsx",
   "headers.test.ts",

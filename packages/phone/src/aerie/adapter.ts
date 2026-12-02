@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: single-companion speaker.
+// Modified for Sanctum, 2026: single-companion speaker, gifs.
 // Bridges the Aerie message model to the phone's Message shape.
 // Phase 2: synthesize the phone's inline content sentinels so the existing
 // MessageBubble renders unchanged. A structured-segment refactor comes later.
@@ -29,6 +29,11 @@ function synthesizeContent(km: AerieMessage): string {
     case 'file': {
       const name = (km.metadata as { filename?: string } | null)?.filename || 'file';
       return km.content.startsWith('[FILE:') ? km.content : `[FILE:${name}]: ${km.content}`;
+    }
+    case 'gif': {
+      // A gif the companion sends has no text; its address is in the metadata. Only an https address is shown.
+      const url = (km.metadata as { gif_url?: unknown } | null)?.gif_url;
+      return typeof url === 'string' && /^https:\/\//i.test(url) ? `${km.content} [IMG]:${url}`.trim() : km.content;
     }
     default:
       return km.content;
