@@ -16,23 +16,28 @@ import { identityPayload } from './api.js';
 export const APP_SETTINGS_MAX_BYTES = 256 * 1024;
 const APP_SETTINGS_KEY = 'phone.app_settings';
 
-/** Words that make a name a secret wherever they stand in it (passwordHint, clientSecret), and words that do only as its LAST word (authToken, sessionCookie):
- *  `tokensShown` is not a token and `keyboardHeight` is not a key. The same last-word idea as scripts/setup-inherit.mjs (`isSecretKeyName`), which also strips
- *  any name ending in `key`: that would take `fontKey` here, so a plain `...Key` is a secret only when it is a bare `key` or one of the key kinds listed. */
-const SECRET_ANYWHERE = new Set(['password', 'passwords', 'passwd', 'pwd', 'passphrase', 'credential', 'credentials', 'bearer', 'authorization', 'secret', 'secrets']);
+/** What makes a settings key's NAME a secret. Case, `_`, `-` and camelCase boundaries do not matter (`openaiKey`, `elevenlabs_key` and `x-api-key` are the same shape).
+ *   - a word that is one wherever it stands in the name: password, passwd, pwd, passphrase, credential(s), bearer, authorization, secret(s), jwt, otp (`passwordHint`);
+ *   - a name that starts with `token` (`tokenX`) or `webhook` (`webhookUrl`: the address is the secret), or that is a header about auth (`authHeader`);
+ *   - a name whose LAST word is key, keys, token(s), pem, cookie(s) or auth: every vendor key (`groqKey`, `licenseKey`) goes, unless the name is on KEEP_NAMES.
+ *  `tokensShown` and `keyboardHeight` are not secrets; the word has to be the name's first or last. Stricter than scripts/setup-inherit.mjs (`isSecretKeyName`), which it follows. */
+const SECRET_ANYWHERE = new Set(['password', 'passwords', 'passwd', 'pwd', 'passphrase', 'credential', 'credentials', 'bearer', 'authorization', 'secret', 'secrets', 'jwt', 'otp']);
 const SECRET_LAST = new Set(['token', 'tokens', 'pem', 'cookie', 'cookies', 'auth', 'key', 'keys']);
-const SECRET_KEY_KINDS = ['api_key', 'apikey', 'private_key', 'privatekey', 'secret_key', 'secretkey', 'access_key', 'accesskey', 'auth_key', 'session_key', 'signing_key', 'encryption_key'];
+const SECRET_FIRST = new Set(['token', 'webhook']);
+/** Names the phone's own settings may use although their last word is `key`. No setting uses one today; a name is added here only when a setting does. Exactly these names. */
+export const KEEP_NAMES: ReadonlySet<string> = new Set(['fontKey']);
 
-/** True when a settings key's NAME looks like a secret. Case, `_`, `-` and camelCase boundaries do not matter. */
+/** True when a settings key's NAME looks like a secret. */
 export function isSecretName(name: string): boolean {
   const raw = String(name);
+  if (KEEP_NAMES.has(raw)) return false;
   const snake = raw.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
   const words = snake.split(/[_\s]+/).filter(Boolean);
+  if (words.length === 0) return false;
   if (words.some((w) => SECRET_ANYWHERE.has(w))) return true;
-  if (SECRET_KEY_KINDS.some((k) => snake.includes(k) || raw.toLowerCase().includes(k))) return true;
-  const last = words[words.length - 1];
-  if (last === undefined || !SECRET_LAST.has(last)) return false;
-  return last === 'key' || last === 'keys' ? words.length === 1 : true;
+  if (SECRET_FIRST.has(words[0])) return true;
+  if (words.includes('header') && words.some((w) => w === 'auth' || w === 'token' || w === 'key')) return true;
+  return SECRET_LAST.has(words[words.length - 1]);
 }
 
 /** Inline pictures (data:image URLs) are not stored: the house keeps one small blob per install, and a wallpaper alone can be over its cap. The phone keeps them on

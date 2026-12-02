@@ -15,7 +15,7 @@ vi.mock('../middleware/auth.js', async () => {
   return { ...actual, authMiddleware: (_req: unknown, res: any, next: () => void) => (h.authed ? next() : res.status(401).json({ error: 'unauthorized' })) };
 });
 
-import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, isSecretName, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
+import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, isSecretName, KEEP_NAMES, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
 import { initDb } from '../services/db.js';
 
 let server: Server;
@@ -143,24 +143,29 @@ describe('statuses and the empty lists', () => {
 
 describe('isSecretName: what is never stored', () => {
   it('strips names that are secrets', () => {
-    for (const n of ['giphyApiKey', 'elevenLabsApiKey', 'api_key', 'privateKey', 'key', 'Authorization', 'authorization', 'Passwd', 'passwd', 'password', 'passwordHint', 'credential', 'credentials', 'bearer', 'Bearer', 'sessionCookie', 'session_cookie', 'authToken', 'token', 'clientSecret', 'auth', 'pwd', 'passphrase', 'secretKey', 'accessKey']) {
+    for (const n of ['giphyApiKey', 'elevenLabsApiKey', 'api_key', 'privateKey', 'key', 'Authorization', 'authorization', 'Passwd', 'passwd', 'password', 'passwordHint', 'credential', 'credentials', 'bearer', 'Bearer', 'sessionCookie', 'session_cookie', 'authToken', 'token', 'clientSecret', 'auth', 'pwd', 'passphrase', 'secretKey', 'accessKey', 'openaiKey', 'anthropicKey', 'groqKey', 'elevenlabs_key', 'licenseKey', 'x-api-key', 'ssh_keys', 'authHeader', 'auth_header', 'jwt', 'JWT', 'webhookUrl', 'webhook_secret', 'webhook', 'tokenX', 'token_x', 'otp']) {
       expect(isSecretName(n), n).toBe(true);
     }
   });
   it('keeps names that only look like one', () => {
-    for (const n of ['keyboardHeight', 'fontKey', 'hotkeys', 'monkey', 'mikey', 'tokensShown', 'key-master', 'master-key', 'keys-shown', 'author', 'oauthless', 'cookieBanner', 'authored', 'wallpaper', 'osName']) {
+    for (const n of ['keyboardHeight', 'hotkeys', 'monkey', 'mikey', 'tokensShown', 'keys-shown', 'headerHeight', 'headers', 'hooks', 'webhooked', 'author', 'oauthless', 'cookieBanner', 'authored', 'wallpaper', 'osName']) {
       expect(isSecretName(n), n).toBe(false);
     }
   });
+  it('a name on the keep-list is kept even though its last word is key', () => {
+    expect(KEEP_NAMES.has('fontKey')).toBe(true);
+    expect(isSecretName('fontKey')).toBe(false);
+    expect(isSecretName('titleFontKey')).toBe(true); // only the listed names, exactly
+  });
   it('keeps settings that carry such names, at any depth, and strips the real ones', () => {
-    const settings = { appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' } }, headers: { Authorization: 'x', bearer: 'y' }, sessionCookie: 'z', credential: 'c', Passwd: 'p' };
+    const settings = { appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' }, 'master-key': { name: 'M' } }, headers: { Authorization: 'x', bearer: 'y' }, sessionCookie: 'z', credential: 'c', Passwd: 'p' };
     expect(stripSecrets(settings)).toEqual({ appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' } }, headers: {} });
   });
 });
 
 describe('stripSecrets', () => {
   it('does not change its input, and keeps arrays and scalars', () => {
-    const input = { a: [1, { authToken: 2, b: 3 }], key: 1, n: null };
+    const input = { a: [1, { tokenX: 2, b: 3 }], key: 1, n: null };
     const out = stripSecrets(input);
     expect(out).toEqual({ a: [1, { b: 3 }], n: null });
     expect(input.key).toBe(1);
