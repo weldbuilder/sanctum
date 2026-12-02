@@ -23,6 +23,16 @@ describe('security.connect_allow', () => {
       expect(cleanConnectOrigin(bad), String(bad)).toBeNull();
     }
   });
+  it('refuses anything a browser would read as an IP address: numbers, hex, octal, and a number as the last label', () => {
+    for (const bad of ['https://0x7f.0.0.1', 'https://0X7F.0.0.1', 'https://127.1', 'https://2130706433', 'https://0177.0.0.1', 'https://example.123', 'https://example.0x7f',
+      'https://a.b.0x1', 'https://example.0x', 'https://1.example.1', 'https://0x7f000001.example.4294967295']) {
+      expect(cleanConnectOrigin(bad), bad).toBeNull();
+    }
+    // A number inside a name, or as an earlier label, is a name.
+    for (const good of ['https://123.example.com', 'https://a1.example.com', 'https://example.x1', 'https://0x7f.example.com', 'https://xn--bcher-kva.example']) {
+      expect(cleanConnectOrigin(good), good).toBe(good);
+    }
+  });
   it('a list is clean when every entry is, de-duplicated, at most 20, in the order given', () => {
     expect(cleanConnectAllow([])).toEqual({ ok: true, origins: [] });
     expect(cleanConnectAllow(['https://b.example.com', 'https://a.example.com', 'https://B.example.com'])).toEqual({ ok: true, origins: ['https://b.example.com', 'https://a.example.com'] });

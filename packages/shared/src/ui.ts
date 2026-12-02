@@ -60,6 +60,9 @@ export function cleanConnectOrigin(value: unknown): string | null {
   if (labels.length < 2 || host.length > 253) return null;
   for (const l of labels) if (!/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(l)) return null;
   if (/^[0-9.]+$/.test(host)) return null; // an IPv4 address
+  // Anything the URL standard reads as an IPv4 address: its last label is only digits, or 0x and hex digits (0x7f.0.0.1, 127.1, 2130706433, example.123).
+  const last = labels[labels.length - 1];
+  if (/^[0-9]+$/.test(last) || /^0x[0-9a-f]*$/.test(last)) return null;
   if (host === 'localhost' || host.endsWith('.localhost')) return null;
   return `https://${host}`;
 }
