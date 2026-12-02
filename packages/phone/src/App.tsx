@@ -23,6 +23,7 @@ import { AppDrawer } from './components/AppDrawer';
 import { APPS, DOCK_APPS, drawerColumnsOf, migrateAppIds, type AppDef } from './lib/apps';
 import { isNativePlatform } from './lib/native';
 import { BRAND } from './lib/brand';
+import { signedInFrom } from './lib/signed-in';
 import { THEMES, liveTheme, PALETTE_TILES, contrastTextColor, onAccentInk, resolveThemeColors, themeRadiusPx, shapeVarsFor, setLivePalette, paletteVars, flattenOver, selectedFill, fitForWhite, nightUserStops } from './lib/theme';
 import { PALETTES } from './lib/palettes';
 import { DEFAULT_THEME, readSavedTheme, useCustomThemeStyles, useThemeFrame } from './lib/use-app-theme';
@@ -209,7 +210,8 @@ export default function App() {
   const statuses = useStatuses();
   const statusNow = useMinuteClock();
   const sharedStatus = liveStatus(statuses.shared, statusNow);
-  useEffect(() => { void refreshStatuses(); }, []);
+  const signedIn = useAerie((s) => signedInFrom(s.auth));
+  useEffect(() => { if (signedIn) void refreshStatuses(); }, [signedIn]);
   const ksConnection = useConnectionState();
   const ksLoadingThread = useLoadingThread();
   const ksThreads = useThreads();
@@ -299,6 +301,7 @@ export default function App() {
   // name next to ours read it from the server instead of carrying one inside.
   const [ownerName, setOwnerName] = useState('You');
   useEffect(() => {
+    if (!signedIn) return; // before sign-in the house would only answer 401
     apiFetch('/api/companions')
       .then(res => res.ok ? res.json() : null)
       .then(async data => {
@@ -312,7 +315,7 @@ export default function App() {
         if (owner?.name) setOwnerName(owner.name);
       })
       .catch(() => {});
-  }, []);
+  }, [signedIn]);
 
   // Companions assigned to the active thread — the chat header shows only
   // these avatars. Threads with no explicit assignments fall back to all

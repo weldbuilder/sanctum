@@ -208,6 +208,8 @@
   "lib/local-pictures.ts",
   "lib/native.ts",
   "lib/no-discord-images.test.ts",
+  "lib/signed-in.test.ts",
+  "lib/signed-in.ts",
   "lib/single-companion.ts",
   "lib/sync-notice.ts"
  ]

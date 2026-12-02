@@ -1,8 +1,10 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: nothing before sign-in.
 // Sticker pack cache shared by the chat composer's picker and the
 // MessageBubble inline-ref renderer. The backend persists packs +
 // stickers — we just mirror them client-side.
 
+import { isSignedIn } from '../lib/signed-in';
 import { useEffect, useState } from 'react';
 import { apiFetch } from './api';
 
@@ -55,6 +57,7 @@ function rebuildIndex() {
 }
 
 export async function loadStickers(force = false): Promise<BackendStickerPack[]> {
+  if (!isSignedIn()) return cachedPacks; // before sign-in the house would only answer 401
   if (loaded && !force && cachedPacks.length > 0) return cachedPacks;
   if (inflight) return inflight;
   inflight = (async () => {
