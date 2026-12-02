@@ -1,5 +1,6 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
 // Modified for Sanctum, 2026: no voice, rerun, Discord pictures.
+import { GLYPH_CELL, TEXT_CELL, reactionCellKind } from '../lib/reaction-cell';
 import React, { useState, useRef } from 'react';
 import { DEFAULT_LOOK, actionColor, nameColor, type BubbleLook } from '../lib/bubble-look';
 import { createPortal } from 'react-dom';
@@ -1139,7 +1140,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 // same size on the same line (their person's catch, Oct 26 2026: some looked
                 // smaller and didn't line up; the pictures were 14px boxes pinned
                 // to the top beside 18px lines of text).
-                const cell = "inline-flex h-4 w-4 items-center justify-center shrink-0";
+                const cell = GLYPH_CELL;
                 // Used by more than one person: once, with how many beside it.
                 const withCount = (key: number, n: number, glyph: React.ReactNode) => (
                   <span key={key} className="inline-flex items-center gap-[2px]">
@@ -1152,7 +1153,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 const discordEmote = /^<(a?):(\w+):(\d+)>$/.exec(r);
                 if (discordEmote) {
                   const [, , name] = discordEmote;
-                  return withCount(i, count, <span className={cell} title={`:${name}:`}>{`:${name}:`}</span>);
+                  return withCount(i, count, <span className={TEXT_CELL} title={`:${name}:`}>{`:${name}:`}</span>);
                 }
                 // Custom-emote reactions ride as :shortcode: strings — look
                 // them up in the loaded customEmojis and render the image
@@ -1174,6 +1175,8 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                     );
                   }
                 }
+                // A reaction that is text (a :shortcode: nobody has a picture for) gets a pill that fits it; an emoji keeps the square.
+                if (reactionCellKind(r) === 'text') return withCount(i, count, <span className={TEXT_CELL} title={r}>{r}</span>);
                 return withCount(i, count,
                   <span className={cn(cell, "text-[14px] leading-none")}>{r}</span>,
                 );

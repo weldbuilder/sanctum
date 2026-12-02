@@ -211,6 +211,8 @@
   "lib/local-pictures.ts",
   "lib/native.ts",
   "lib/no-discord-images.test.ts",
+  "lib/reaction-cell.test.ts",
+  "lib/reaction-cell.ts",
   "lib/signed-in.test.ts",
   "lib/signed-in.ts",
   "lib/single-companion.ts",
