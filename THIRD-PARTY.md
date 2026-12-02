@@ -34,6 +34,6 @@ licence text is in `packages/phone/public/fonts/licenses/`.
 
 Apache License 2.0, Copyright 2026 the Byte-Light project. It arrived through
 Aerie and is credited in [NOTICE](NOTICE): the slash-command UI
-(`packages/phone/src/components/CommandPalette.tsx`) and the WebSocket
-stability work (`packages/phone/src/aerie/socket.ts`). The licence text is in
-[LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).
+(`packages/phone/src/components/CommandPalette.tsx`), and the WebSocket
+stability work, which is inside the carried Aerie phone client (Aerie names no
+single file for it). The licence text is in [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).
