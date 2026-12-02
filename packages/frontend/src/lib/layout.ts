@@ -20,9 +20,12 @@ export function layoutOfferedFromPreferences(body: unknown): boolean {
 /** Whether the rooms app should send this load to the phone layout. Only when the SERVER has confirmed the choice is phone (never a browser hint),
  *  only on a load that began at `/` (a deep link such as /files is the person asking for that room), and never under a household prefix (the phone layout is single mode).
  *  The phone layout never redirects anywhere, so rooms to phone to rooms cannot loop. */
-export function shouldGoToPhone(input: { layout: UiLayout; confirmed: boolean; enteredAtRoot: boolean; householdPrefix: string }): boolean {
-  return input.confirmed && input.layout === 'phone' && input.enteredAtRoot && input.householdPrefix === '';
+export function shouldGoToPhone(input: { layout: UiLayout; confirmed: boolean; enteredAtRoot: boolean; householdPrefix: string; currentPath: string }): boolean {
+  return input.confirmed && input.layout === 'phone' && input.enteredAtRoot && input.householdPrefix === '' && LANDING_PATHS.includes(input.currentPath);
 }
+
+/** Where a load that began at `/` stands before the person has gone anywhere: `/` itself, and `/home` that it opens on. Once they click into another room a slow answer moves nobody. */
+export const LANDING_PATHS: readonly string[] = ['/', '/home'];
 
 /** The choice is offered only in single mode: under a household prefix, or on a tenant host (the server says so), there is no phone layout. */
 export const layoutChoiceOffered = (householdPrefix: string, serverOffers = true): boolean => householdPrefix === '' && serverOffers;
@@ -30,7 +33,9 @@ export const layoutChoiceOffered = (householdPrefix: string, serverOffers = true
 /** Where this page was entered. Read once when the page loads, so moving between rooms never counts as "a load at /". */
 export const ENTERED_AT_ROOT = typeof location === 'undefined' ? false : location.pathname === '/';
 
-/** The layout that counts for "where to go when this page loads": the first answer the server gave, and never a later one (a pick in Settings is not a load). */
-export function decideAtLoad(first: UiLayout | null, answer: UiLayout): UiLayout {
-  return first ?? answer;
+/** What this page load goes by, after one read of the preferences. Only the load's OWN first read decides (a read that answers, or one that fails, which leaves the rooms): a read made later,
+ *  after the first failed or while it was slow, never does, so nobody is moved from a room they have been using. `previous` is what was already decided. */
+export function atLoadAfter(previous: UiLayout | null, isFirstRead: boolean, answer: UiLayout | null): UiLayout | null {
+  if (previous !== null) return previous;
+  return isFirstRead ? (answer ?? 'rooms') : null;
 }

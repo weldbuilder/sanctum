@@ -667,7 +667,7 @@ function AppShell() {
   const layoutChoice = useLayout(s => s.atLoad) ?? 'rooms';
   const layoutConfirmed = useLayout(s => s.atLoad !== null);
   useEffect(() => {
-    if (shouldGoToPhone({ layout: layoutChoice, confirmed: layoutConfirmed, enteredAtRoot: ENTERED_AT_ROOT, householdPrefix: COMPANION_PREFIX })) window.location.replace(PHONE_PATH);
+    if (shouldGoToPhone({ layout: layoutChoice, confirmed: layoutConfirmed, enteredAtRoot: ENTERED_AT_ROOT, householdPrefix: COMPANION_PREFIX, currentPath: window.location.pathname })) window.location.replace(PHONE_PATH);
   }, [layoutChoice, layoutConfirmed]);
   const wasInSettings = React.useRef(false);
   useEffect(() => {
