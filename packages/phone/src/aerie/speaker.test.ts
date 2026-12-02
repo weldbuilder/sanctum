@@ -14,10 +14,10 @@ afterEach(() => setSingleCompanionSlug(null));
 
 describe('speakerSlug', () => {
   it('uses the slug in the message metadata first', () => {
-    expect(speakerSlug(row({ metadata: { companionSlug: 'sam' } as any }), 'echo')).toBe('sam');
+    expect(speakerSlug(row({ metadata: { companionSlug: 'second' } as any }), 'echo')).toBe('second');
   });
   it('then a usable companion_id', () => {
-    expect(speakerSlug(row({ companion_id: 'sam' } as any), 'echo')).toBe('sam');
+    expect(speakerSlug(row({ companion_id: 'second' } as any), 'echo')).toBe('second');
   });
   it('then the single companion\'s slug, for a companion message only', () => {
     expect(speakerSlug(row(), 'echo')).toBe('echo');
@@ -35,7 +35,7 @@ describe('the phone message', () => {
     setSingleCompanionSlug('echo');
     expect(getSingleCompanionSlug()).toBe('echo');
     expect(toPhoneMessage(row()).companionSlug).toBe('echo');
-    expect(toPhoneMessage(row({ metadata: { companionSlug: 'sam' } as any })).companionSlug).toBe('sam');
+    expect(toPhoneMessage(row({ metadata: { companionSlug: 'second' } as any })).companionSlug).toBe('second');
     expect(toPhoneMessage(row({ role: 'user' })).companionSlug).toBeUndefined();
   });
   it('an empty or missing slug clears it', () => {

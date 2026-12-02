@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: sample is Echo.
 import React from "react";
 import { AppTheme } from "../../types";
 import { QuickReactionsSetting } from "../QuickReactionsSetting";
@@ -15,7 +16,7 @@ import type { SettingsState } from './use-settings-state';
 
 // A stand-in companion for the bubble preview: a neutral name and color, not
 // any real companion in the house.
-const SAMPLE_COMPANION = { slug: "cedar", name: "Cedar", color: "#0d9488" };
+const SAMPLE_COMPANION = { slug: "echo", name: "Echo", color: "#0d9488" };
 
 export function LookPane({ s }: { s: SettingsState }) {
   const { oursPreviewRef, minePreviewRef, activeTheme, colors, zoom, theme, appSettings, onThemeChange, onSettingsChange, ownerName, emojiPacks } = s;

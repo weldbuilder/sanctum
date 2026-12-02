@@ -102,6 +102,16 @@ describe('headers of the carried Aerie files', () => {
     expect(shown).toEqual([]);
   });
 
+  it('no demo companion of Aerie is drawn to the person: the sample companion is Echo', () => {
+    const shown: string[] = [];
+    for (const rel of all.filter((r) => /\.tsx?$/.test(r) && !/\.test\./.test(r))) {
+      const text = readFileSync(join(srcDir, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((line) => !/^\s*\/\//.test(line) && !/console\./.test(line)).join('\n');
+      const hit = /["'`>][^"'`<\n]*\b(Cedar|Birch|Willow|Juniper|Ivy)\b|\b(cedar|birch|willow|juniper|ivy)["']/.exec(text);
+      if (hit) shown.push(`${rel}: ${hit[0].trim().slice(0, 50)}`);
+    }
+    expect(shown).toEqual([]);
+  });
+
   it('the fonts carry their licence texts', () => {
     const fonts = join(pkg, 'public', 'fonts');
     expect(existsSync(join(fonts, 'licenses'))).toBe(true);
