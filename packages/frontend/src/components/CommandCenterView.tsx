@@ -41,7 +41,7 @@ import { BASE } from '../lib/base';
 import { cronSummary } from './settings/cron';
 import { cronRunsToday } from './dayTimes';
 import { useIdentity } from '../store/identity';
-import { commandCenterOn } from '../lib/commandCenterOn';
+import { commandCenterOn, showFallbackLine } from '../lib/commandCenterOn';
 
 // ─── tolerant readers ─────────────────────────────────────────────────────────
 // Every shape read goes through these so a missing / renamed field degrades to
@@ -2318,6 +2318,9 @@ export function CommandCenterView() {
   // the field may not exist yet; absent = plain tooltip.
   const [companionRoom, setCompanionRoom] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // Whether the Command Center is on (null until the app's own read of the preferences answers); only the /api/cc reads wait for it, never the header.
+  const [ccOn, setCcOn] = useState<boolean | null>(null);
+  useEffect(() => { void commandCenterOn(BASE).then(setCcOn); }, []);
   const [outlook, setOutlook] = useState<Rec | null>(null);
   const auto = useAutomations();
   const reloadAutomations = auto.reload;
@@ -2503,7 +2506,7 @@ export function CommandCenterView() {
           words={words}
           ask={ask}
           dateLine={dateLine}
-          fallback={loaded ? fallback : null}
+          fallback={showFallbackLine({ loaded, ccOn }) ? fallback : null}
           manage={<ManageSections sections={sections} onToggle={(k, v) => void toggleSection(k, v)} />}
         />
 

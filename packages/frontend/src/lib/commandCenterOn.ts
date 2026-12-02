@@ -24,3 +24,9 @@ export function commandCenterOn(base: string, fetcher: typeof fetch = fetch, now
 
 /** For tests. */
 export function forgetCommandCenterAnswer(): void { cached = null; }
+
+/** Whether the Command room's header shows its fallback line (what is next, or "Nothing pressing"). It is held back only while the room is really reading the Command Center (on, not yet loaded);
+ *  waiting for the answer to "is it on" never hides it, so a direct load shows the line as fast as a build that never asked. */
+export function showFallbackLine(input: { loaded: boolean; ccOn: boolean | null }): boolean {
+  return input.loaded || input.ccOn !== true;
+}
