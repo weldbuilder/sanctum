@@ -1009,6 +1009,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                   Yes
                 </button>
                 <button 
+                  autoFocus
                   onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(false); }}
                   className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors", colors.textMuted)}
                 >
@@ -1035,6 +1036,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                   Yes
                 </button>
                 <button
+                  autoFocus
                   onClick={(e) => { e.stopPropagation(); setShowRerollConfirm(false); }}
                   className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors", colors.textMuted)}
                 >
@@ -1071,7 +1073,25 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                   colors.textMain,
                 )}
                 style={{ paddingBottom: 'var(--sab, 0px)' }}
+                role="dialog"
+                aria-modal="true"
+                aria-label="React"
                 onClick={(e) => e.stopPropagation()}
+                // A sheet over the page: focus starts on the first preset, Tab stays inside it, and Escape closes it and returns to the bubble.
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setShowReactions(false); setShowCustomReactions(false);
+                    swoopBubbleRef.current?.focus();
+                    return;
+                  }
+                  if (e.key !== 'Tab') return;
+                  const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button, [href], input, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.hasAttribute('disabled'));
+                  if (items.length === 0) return;
+                  const first = items[0], last = items[items.length - 1];
+                  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+                  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+                }}
               >
                 <div className="flex items-center justify-between px-4 pt-3 pb-2">
                   <span className={cn('text-sm font-semibold', colors.textMain)}>React</span>
@@ -1089,10 +1109,12 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                   {quickFive.map((emoji, i) => (
                     <button aria-label={`React with ${emoji}`}
                       key={`${i}-${emoji}`}
-                      onClick={() => {
+                      autoFocus={i === 0}
+                      onClick={(e) => {
                         onReact?.(emoji);
                         setShowReactions(false);
                         setShowCustomReactions(false);
+                        if (e.detail === 0) swoopBubbleRef.current?.focus(); // chosen from the keyboard: back to the bubble
                       }}
                       className="hover:scale-125 transition-transform text-2xl leading-none"
                     >
@@ -1138,7 +1160,8 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
           {/* Displayed Reactions */}
           {message.reactions && message.reactions.length > 0 && isGroupLast && (
             <div className={cn(
-              "absolute -bottom-3 flex items-center gap-0.5 border rounded-[var(--shape-control)] px-1.5 py-0.5 z-10",
+              // Wraps (several long :shortcodes: must not run off the screen) and grows downward from just under the bubble's edge.
+              "absolute top-full -mt-4 flex flex-wrap items-center gap-x-0.5 gap-y-0.5 max-w-[min(20rem,calc(100vw-3rem))] border rounded-[var(--shape-control)] px-1.5 py-0.5 z-10",
               colors.panelBg,
               colors.panelBorder,
               isUser ? "right-2" : "left-2"
