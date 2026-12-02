@@ -1,4 +1,6 @@
 // Every file in packages/phone/src is either carried from Aerie or written for Sanctum (carried.json lists which).
+// NOTE on the name test below: a few of the barred words are ordinary English words as well as names (a bird, a valley, a grain). The test cannot tell which was meant, and it prints only the file
+// and line of a hit. If you meant the ordinary word, reword the line (another word, or "valley" and so on); do not weaken the test. If it really is a person or a handle, remove it.
 // A carried file keeps Aerie's first line exactly. One that differs from Aerie's copy says so on a second line ("Modified for Sanctum, 2026: ..."),
 // and one that does not differ has no such line. A file written for Sanctum carries no Aerie line. Aerie's licence is in the package.
 import { describe, it, expect } from 'vitest';
@@ -81,13 +83,16 @@ describe('headers of the carried Aerie files', () => {
     const resonantAuthors = new Set(['6915771be1c5aa0c', '8192ccdff1a650ff', '0a5d17d3b19f82f8']);
     const hit: string[] = [];
     for (const file of targets) {
-      for (const word of readFileSync(file, 'utf8').match(/[A-Za-z]+/g) ?? []) {
-        for (const part of [word, ...word.split(/(?<=[a-z])(?=[A-Z])/)]) {
-          const key = createHash('sha256').update(part.toLowerCase()).digest('hex').slice(0, 16);
-          if (file.endsWith(`${sep}NOTICE`) && resonantAuthors.has(key)) continue;
-          if (barred.has(key)) hit.push(`${relative(root, file).split(sep).join('/')}: ${createHash('sha256').update(part.toLowerCase()).digest('hex').slice(0, 4)}`);
+      readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        for (const word of line.match(/[A-Za-z]+/g) ?? []) {
+          for (const part of new Set([word, ...word.split(/(?<=[a-z])(?=[A-Z])/)])) {
+            const key = createHash('sha256').update(part.toLowerCase()).digest('hex').slice(0, 16);
+            if (file.endsWith(`${sep}NOTICE`) && resonantAuthors.has(key)) continue;
+            // The file and the line only: never the word, so this test names nobody even when it fails.
+            if (barred.has(key)) hit.push(`${relative(root, file).split(sep).join('/')}:${i + 1}`);
+          }
         }
-      }
+      });
     }
     expect(hit).toEqual([]);
   });
