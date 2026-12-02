@@ -69,6 +69,7 @@ import { loadOperatorToken, operatorBypassesResolve, operatorRouter } from './te
 import { mountTenantRefusals, tenantMutationScan } from './tenancy/guard.js';
 import { tenantInfoRouter } from './tenancy/info.js';
 import { companionsRouter } from './tenancy/companions.js';
+import { phoneMount } from './services/phone-mount.js';
 import { announceHouseSetupCode, houseSetupRouter } from './tenancy/house-setup.js';
 import { closeHouse, houseDataDir, householdMode } from './tenancy/house.js';
 import type { TenantRuntime } from './tenancy/context.js';
@@ -298,6 +299,9 @@ const frontendBuildPath = frontendPaths.find(p => existsSync(p));
   };
   console.log(`Frontend build id: ${buildId}`);
 }
+
+// The phone layout, served at /p/ ahead of the rooms catch-all. (Single mode; household mode answers one line.)
+app.use('/p', phoneMount({ buildPaths: [join(__dirname, '../../phone/build'), join(__dirname, '../../../packages/phone/build')], tenantMode: TENANT_MODE }));
 
 if (frontendBuildPath) {
   console.log(`Serving frontend from: ${frontendBuildPath}`);

@@ -37,6 +37,8 @@ const run = (cmd) => execSync(cmd, { stdio: 'inherit', cwd: root, env });
 run('npm run build --workspace=packages/shared');
 run('npm run build --workspace=packages/backend');
 run('npm run build --workspace=packages/frontend');
+// The phone layout (packages/phone, served at /p/), built with the same BUILD_ID in the environment.
+run('npm run build --workspace=packages/phone');
 run('node scripts/write-build-id.mjs');
 
 console.log(`[build] stamped frontend bundle with BUILD_ID=${buildId}`);

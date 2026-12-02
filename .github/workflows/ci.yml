@@ -29,6 +29,9 @@ jobs:
       - name: Build
         run: npm run build
 
+      - name: The phone layout was built
+        run: node -e "require('fs').accessSync('packages/phone/build/index.html')"
+
       - name: Typecheck (all workspaces)
         run: npm run check
 

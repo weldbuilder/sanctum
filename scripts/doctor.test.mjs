@@ -23,6 +23,7 @@ function app(extraYaml = '') {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'doctor-')));
   put(path.join(root, 'package.json'), JSON.stringify({ name: 'x', engines: { node: '>=20.0.0 <25.0.0' } }), 0o644);
   put(path.join(root, 'packages', 'frontend', 'build', '.build-id'), 'abc1234\n', 0o644);
+  put(path.join(root, 'packages', 'phone', 'build', 'index.html'), '<!doctype html>\n', 0o644);
   for (const f of ['dsh-base-prompt.md', 'codex-base-prompt.md', 'codex-summarizer-prompt.md', 'summarizer-own-voice.md', 'companion-claude.md', 'wake.md']) put(path.join(root, 'prompts', f), 'x\n', 0o644);
   fs.mkdirSync(path.join(root, 'prompts', 'wakes'), { recursive: true });
   put(path.join(root, 'CLAUDE.md'), 'x\n', 0o644);
@@ -380,6 +381,20 @@ describe('doctor: pictures and summaries', () => {
         expect(formatReport(report)).toMatch(/\n {2}INFO {2}imagegen: image generation off; see UPGRADE\.md/);
       } finally { cleanup(root); }
     }
+  });
+
+  it('a missing phone layout build is one INFO line, never a warning or a failure', () => {
+    const root = app();
+    try {
+      fs.rmSync(path.join(root, 'packages', 'phone', 'build'), { recursive: true });
+      const report = go(root);
+      const [c] = find(report, 'phone layout');
+      expect(c.status).toBe('INFO');
+      expect(c.message).toContain('packages/phone/build');
+      expect(lines(report, 'WARN')).toEqual([]);
+      expect(lines(report, 'FAIL')).toEqual([]);
+      expect(report.exitCode).toBe(0);
+    } finally { cleanup(root); }
   });
 
   it('a provider with its key is OK (the key from .env or the environment); the key is never printed', () => {
