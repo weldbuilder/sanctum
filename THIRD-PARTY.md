@@ -29,3 +29,11 @@ licence text is in `packages/phone/public/fonts/licenses/`.
 | Roboto Slab | Apache License 2.0 | `RobotoSlab-Apache-2.0.txt` |
 | Source Serif 4 | SIL Open Font License 1.1 | `SourceSerif4-OFL.txt` |
 | Special Elite | Apache License 2.0 | `SpecialElite-Apache-2.0.txt` |
+
+## Code in the phone layout that Aerie took from Byte-Light
+
+Apache License 2.0, Copyright 2026 the Byte-Light project. It arrived through
+Aerie and is credited in [NOTICE](NOTICE): the slash-command UI
+(`packages/phone/src/components/CommandPalette.tsx`) and the WebSocket
+stability work (`packages/phone/src/aerie/socket.ts`). The licence text is in
+[LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).

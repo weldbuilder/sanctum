@@ -46,6 +46,8 @@ line saying so. The Aerie shared types the carried code reads are in
 packages/phone/src/aerie-shared/. The font families that ship with it, and their
 licences, are listed in THIRD-PARTY.md.
 
+Includes work from Byte-Light, Copyright 2026 the Byte-Light project, licensed under the Apache License 2.0 (LICENSE-APACHE-2.0), by way of Aerie, whose NOTICE credits it. What is carried here: the slash-command UI, now the phone's command palette (packages/phone/src/components/CommandPalette.tsx), and the WebSocket stability work in the phone's socket client (packages/phone/src/aerie/socket.ts). Both reached Sanctum through the Aerie files above and carry Aerie's header as their first line.
+
 packages/phone is offered under the Apache License 2.0 (see its package.json and
 LICENSE). The rest of Sanctum Mobile stays under the PolyForm Noncommercial
 License 1.0.0.
