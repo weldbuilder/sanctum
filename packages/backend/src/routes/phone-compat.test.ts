@@ -15,7 +15,7 @@ vi.mock('../middleware/auth.js', async () => {
   return { ...actual, authMiddleware: (_req: unknown, res: any, next: () => void) => (h.authed ? next() : res.status(401).json({ error: 'unauthorized' })) };
 });
 
-import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
+import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, isSecretName, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
 import { initDb } from '../services/db.js';
 
 let server: Server;
@@ -99,6 +99,25 @@ describe('/api/app-settings', () => {
     expect(r.status).toBe(413);
     expect(((await (await fetch(`${base}/app-settings`)).json()) as any).settings).toEqual({ keep: 'me' });
   });
+  it('leaves inline pictures out of the stored copy, so a big wallpaper does not stop later changes reaching it', async () => {
+    const wallpaper = `data:image/jpeg;base64,${'A'.repeat(444 * 1024)}`;
+    // A client that still sends the picture is not refused: the picture stays on the device, the rest is stored.
+    const first = await put('/app-settings', { settings: { theme: { id: 'tokyo-night', wallpaper, wallpapers: [wallpaper], modeWallpapers: { dark: { wallpaper } } }, contacts: { echo: { name: 'Echo', avatar: wallpaper } } } });
+    expect(first.status).toBe(200);
+    // Then a palette change reaches the house.
+    expect((await put('/app-settings', { settings: { theme: { id: 'nord' } } })).status).toBe(200);
+    const stored = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
+    expect(stored.theme.id).toBe('nord');
+    const again = await put('/app-settings', { settings: { theme: { id: 'tokyo-night', wallpaper, lockScreenWallpaper: '/api/files/abc' }, contacts: { echo: { name: 'Echo', avatar: wallpaper } } } });
+    expect(again.status).toBe(200);
+    const kept = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
+    expect(JSON.stringify(kept)).not.toContain('data:image');
+    expect(kept).toEqual({ theme: { id: 'tokyo-night', lockScreenWallpaper: '/api/files/abc' }, contacts: { echo: { name: 'Echo' } } });
+  });
+  it('still refuses a blob that is over the cap without a picture in it', async () => {
+    const r = await put('/app-settings', { settings: { notes: 'x'.repeat(APP_SETTINGS_MAX_BYTES) } });
+    expect(r.status).toBe(413);
+  });
   it('wants an object', async () => {
     for (const bad of [null, [], 'x', 3, undefined]) expect((await put('/app-settings', { settings: bad })).status).toBe(400);
     expect((await put('/app-settings', {})).status).toBe(400);
@@ -117,9 +136,26 @@ describe('statuses and the empty lists', () => {
   });
 });
 
+describe('isSecretName: what is never stored', () => {
+  it('strips names that are secrets', () => {
+    for (const n of ['giphyApiKey', 'elevenLabsApiKey', 'api_key', 'privateKey', 'key', 'Authorization', 'authorization', 'Passwd', 'passwd', 'password', 'passwordHint', 'credential', 'credentials', 'bearer', 'Bearer', 'sessionCookie', 'session_cookie', 'authToken', 'token', 'clientSecret', 'auth', 'pwd', 'passphrase', 'secretKey', 'accessKey']) {
+      expect(isSecretName(n), n).toBe(true);
+    }
+  });
+  it('keeps names that only look like one', () => {
+    for (const n of ['keyboardHeight', 'fontKey', 'hotkeys', 'monkey', 'mikey', 'tokensShown', 'key-master', 'master-key', 'keys-shown', 'author', 'oauthless', 'cookieBanner', 'authored', 'wallpaper', 'osName']) {
+      expect(isSecretName(n), n).toBe(false);
+    }
+  });
+  it('keeps settings that carry such names, at any depth, and strips the real ones', () => {
+    const settings = { appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' } }, headers: { Authorization: 'x', bearer: 'y' }, sessionCookie: 'z', credential: 'c', Passwd: 'p' };
+    expect(stripSecrets(settings)).toEqual({ appSettings: { keyboardHeight: 300, fontKey: 'lora', hotkeys: { send: 'Enter' } }, contacts: { mikey: { name: 'Mikey' }, 'key-master': { name: 'K' } }, headers: {} });
+  });
+});
+
 describe('stripSecrets', () => {
   it('does not change its input, and keeps arrays and scalars', () => {
-    const input = { a: [1, { tokenX: 2, b: 3 }], key: 1, n: null };
+    const input = { a: [1, { authToken: 2, b: 3 }], key: 1, n: null };
     const out = stripSecrets(input);
     expect(out).toEqual({ a: [1, { b: 3 }], n: null });
     expect(input.key).toBe(1);

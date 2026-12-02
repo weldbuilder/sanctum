@@ -4,7 +4,7 @@
 //   GET  /api/companions               the one companion, from the identity, with the owner
 //   GET  /api/threads/:id/companions   the same list
 //   GET  /api/threads/:id/is-treehouse { isTreehouse: false }
-//   GET/PUT /api/app-settings          the phone's theme and settings blob (JSON in the config KV, capped, secrets stripped)
+//   GET/PUT /api/app-settings          the phone's theme and settings blob (JSON in the config KV, capped, secrets and inline pictures left out)
 //   GET/PUT /api/statuses              nothing yet
 //   GET  /api/emojis, /api/emojis/packs, /api/stickers/packs-with-stickers   empty lists
 import { Router, type Request, type Response } from 'express';
@@ -15,8 +15,48 @@ import { identityPayload } from './api.js';
 /** The most the stored settings blob may be (after secrets are stripped). */
 export const APP_SETTINGS_MAX_BYTES = 256 * 1024;
 const APP_SETTINGS_KEY = 'phone.app_settings';
-/** A key whose name looks like a secret is never stored: giphyApiKey, elevenLabsApiKey, a token, a password, and so on, at any depth. */
-export const SECRET_LIKE = /key|token|secret|password/i;
+
+/** Words that make a name a secret wherever they stand in it (passwordHint, clientSecret), and words that do only as its LAST word (authToken, sessionCookie):
+ *  `tokensShown` is not a token and `keyboardHeight` is not a key. The same last-word idea as scripts/setup-inherit.mjs (`isSecretKeyName`), which also strips
+ *  any name ending in `key`: that would take `fontKey` here, so a plain `...Key` is a secret only when it is a bare `key` or one of the key kinds listed. */
+const SECRET_ANYWHERE = new Set(['password', 'passwords', 'passwd', 'pwd', 'passphrase', 'credential', 'credentials', 'bearer', 'authorization', 'secret', 'secrets']);
+const SECRET_LAST = new Set(['token', 'tokens', 'pem', 'cookie', 'cookies', 'auth', 'key', 'keys']);
+const SECRET_KEY_KINDS = ['api_key', 'apikey', 'private_key', 'privatekey', 'secret_key', 'secretkey', 'access_key', 'accesskey', 'auth_key', 'session_key', 'signing_key', 'encryption_key'];
+
+/** True when a settings key's NAME looks like a secret. Case, `_`, `-` and camelCase boundaries do not matter. */
+export function isSecretName(name: string): boolean {
+  const raw = String(name);
+  const snake = raw.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/-/g, '_').toLowerCase();
+  const words = snake.split(/[_\s]+/).filter(Boolean);
+  if (words.some((w) => SECRET_ANYWHERE.has(w))) return true;
+  if (SECRET_KEY_KINDS.some((k) => snake.includes(k) || raw.toLowerCase().includes(k))) return true;
+  const last = words[words.length - 1];
+  if (last === undefined || !SECRET_LAST.has(last)) return false;
+  return last === 'key' || last === 'keys' ? words.length === 1 : true;
+}
+
+/** Inline pictures (data:image URLs) are not stored: the house keeps one small blob per install, and a wallpaper alone can be over its cap. The phone keeps them on
+ *  the device that chose them. A list holding one is left out whole, and an object emptied by this goes too. */
+const INLINE_PICTURE = /^data:image\//i;
+function holdsPicture(v: unknown): boolean {
+  if (typeof v === 'string') return INLINE_PICTURE.test(v);
+  if (Array.isArray(v)) return v.some(holdsPicture);
+  if (v && typeof v === 'object') return Object.values(v as Record<string, unknown>).some(holdsPicture);
+  return false;
+}
+export function leaveOutPictures(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(leaveOutPictures);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v === 'string' && INLINE_PICTURE.test(v)) continue;
+    if (Array.isArray(v) && v.some(holdsPicture)) continue;
+    const kept = leaveOutPictures(v);
+    if (kept && typeof kept === 'object' && !Array.isArray(kept) && Object.keys(kept).length === 0 && holdsPicture(v)) continue;
+    out[k] = kept;
+  }
+  return out;
+}
 
 /** A stable slug for a companion from its name: lowercase letters and digits joined by one dash. A name with none is `companion`. */
 export function companionSlug(name: string): string {
@@ -35,7 +75,7 @@ export function stripSecrets(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stripSecrets);
   if (value && typeof value === 'object') {
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (!SECRET_LIKE.test(k)) out[k] = stripSecrets(v);
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) if (!isSecretName(k)) out[k] = stripSecrets(v);
     return out;
   }
   return value;
@@ -78,7 +118,7 @@ phoneCompatRouter.get('/app-settings', authMiddleware, (_req: Request, res: Resp
     const raw = getConfig(APP_SETTINGS_KEY);
     if (raw) settings = JSON.parse(raw);
   } catch { settings = null; }
-  // Wallpapers stay inline in the blob: the house does not promise to keep files a setting links to.
+  // Pictures stay on the device that chose them (they are left out of the blob), and the house does not promise to keep files a setting links to.
   res.json({ settings, keepsLinkedFiles: false });
 });
 
@@ -88,7 +128,7 @@ phoneCompatRouter.put('/app-settings', authMiddleware, (req: Request, res: Respo
     res.status(400).json({ error: 'settings must be an object' });
     return;
   }
-  const clean = JSON.stringify(stripSecrets(settings));
+  const clean = JSON.stringify(leaveOutPictures(stripSecrets(settings)));
   if (Buffer.byteLength(clean, 'utf8') > APP_SETTINGS_MAX_BYTES) {
     res.status(413).json({ error: 'settings too large' });
     return;
