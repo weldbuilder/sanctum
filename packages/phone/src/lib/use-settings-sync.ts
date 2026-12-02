@@ -88,8 +88,8 @@ export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSet
         const blob = await fetchServerSettings();
         if (cancelled) return;
         if (blob) {
-          if (blob.theme) setTheme((prev) => guardTheme({ ...prev, ...keepLocalPictures(blob.theme!, prev) }, KNOWN_THEME_IDS));
-          if (blob.contacts) setContacts((prev) => ({ ...prev, ...keepLocalPictures(blob.contacts!, prev) }));
+          if (blob.theme) setTheme((prev) => guardTheme({ ...prev, ...keepLocalPictures(blob.theme!, prev, ['theme']) }, KNOWN_THEME_IDS));
+          if (blob.contacts) setContacts((prev) => ({ ...prev, ...keepLocalPictures(blob.contacts!, prev, ['contacts']) }));
           if (blob.appSettings) {
             const serverAppSettings = {
               ...blob.appSettings,
@@ -97,7 +97,7 @@ export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSet
                 ? { dockAppIds: migrateAppIds(blob.appSettings.dockAppIds) }
                 : {}),
             };
-            setAppSettings((prev) => ({ ...prev, ...keepLocalPictures(serverAppSettings, prev) }));
+            setAppSettings((prev) => ({ ...prev, ...keepLocalPictures(serverAppSettings, prev, ['appSettings']) }));
           }
         }
         // Only mark hydration complete when the fetch SUCCEEDED. A null
