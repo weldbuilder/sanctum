@@ -81,6 +81,16 @@ describe('headers of the carried Aerie files', () => {
     expect(hit).toEqual([]);
   });
 
+  it('shows nobody the name Aerie: it appears in licence and credit text and code names only', () => {
+    const shown: string[] = [];
+    for (const rel of all.filter((r) => /\.(tsx?|css)$/.test(r) && !/\.test\./.test(r))) {
+      const text = readFileSync(join(srcDir, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').split('\n')
+        .filter((line) => !/^\s*\/\//.test(line) && !/console\.|^import |from '/.test(line)).join('\n');
+      if (/\bAerie\b/.test(text)) shown.push(rel);
+    }
+    expect(shown).toEqual([]);
+  });
+
   it('the fonts carry their licence texts', () => {
     const fonts = join(pkg, 'public', 'fonts');
     expect(existsSync(join(fonts, 'licenses'))).toBe(true);

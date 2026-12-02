@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: Sanctum wording.
 // Auth gate — overlays the whole app when Aerie has a password configured
 // and the user is not yet authenticated. Renders nothing otherwise.
 
@@ -6,6 +7,7 @@ import { useState, type FormEvent } from 'react';
 import { Lock, Loader2 } from 'lucide-react';
 import { login } from './api';
 import { useAuth } from './hooks';
+import { BRAND } from '../lib/brand';
 
 export function AerieLoginGate() {
   const auth = useAuth();
@@ -38,14 +40,14 @@ export function AerieLoginGate() {
         </div>
         <div className="text-center">
           <h1 className="text-lg font-medium text-white">Locked</h1>
-          <p className="mt-1 text-xs text-white/50">Enter your Aerie passcode to continue.</p>
+          <p className="mt-1 text-xs text-white/50">Enter your {BRAND} password to continue.</p>
         </div>
         <input
           type="password"
           autoFocus
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Passcode"
+          placeholder="Password"
           className="w-full rounded-xl border border-white/15 bg-white/5 px-4 py-3 text-center text-sm text-white outline-none placeholder:text-white/30 focus:border-white/40"
         />
         {error && <p className="text-xs" style={{ color: 'var(--scrollbar-thumb)' }}>{error}</p>}
