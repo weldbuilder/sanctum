@@ -6,8 +6,15 @@ export const ROOMS_PATH = '/';
 
 /** The layout a preferences answer names; anything else is the rooms. */
 export function layoutFromPreferences(body: unknown): UiLayout {
-  const raw = (body as { ui?: { layout?: unknown } } | null)?.ui?.layout;
-  return cleanLayout(raw) ?? 'rooms';
+  const ui = (body as { ui?: { layout?: unknown; layout_choice?: unknown } } | null)?.ui;
+  if (ui?.layout_choice === false) return 'rooms'; // a tenant host has no phone layout, whatever its file says
+  return cleanLayout(ui?.layout) ?? 'rooms';
+}
+
+/** Whether the server offers the choice at all: a tenant host says `layout_choice: false`. Nothing answered, nothing offered. */
+export function layoutOfferedFromPreferences(body: unknown): boolean {
+  const ui = (body as { ui?: { layout_choice?: unknown } } | null)?.ui;
+  return body !== null && typeof body === 'object' && ui?.layout_choice !== false;
 }
 
 /** Whether the rooms app should send this load to the phone layout. Only when the SERVER has confirmed the choice is phone (never a browser hint),
@@ -17,8 +24,8 @@ export function shouldGoToPhone(input: { layout: UiLayout; confirmed: boolean; e
   return input.confirmed && input.layout === 'phone' && input.enteredAtRoot && input.householdPrefix === '';
 }
 
-/** The choice is offered only in single mode: under a household prefix there is no phone layout. */
-export const layoutChoiceOffered = (householdPrefix: string): boolean => householdPrefix === '';
+/** The choice is offered only in single mode: under a household prefix, or on a tenant host (the server says so), there is no phone layout. */
+export const layoutChoiceOffered = (householdPrefix: string, serverOffers = true): boolean => householdPrefix === '' && serverOffers;
 
 /** Where this page was entered. Read once when the page loads, so moving between rooms never counts as "a load at /". */
 export const ENTERED_AT_ROOT = typeof location === 'undefined' ? false : location.pathname === '/';

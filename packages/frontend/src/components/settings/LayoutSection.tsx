@@ -1,6 +1,6 @@
 /**
  * Settings, Look, "Layout": the way into Sanctum, rooms or phone. Kept as `ui.layout` in the preferences, so it follows the person across devices.
- * Choosing Phone saves and opens the phone layout at /p/. Not offered under a household prefix (the phone layout is for one companion).
+ * Choosing Phone saves and opens the phone layout at /p/. Not offered under a household prefix or on a tenant host (the server says so): the phone layout is for one companion.
  */
 import React, { useState } from 'react';
 import type { UiLayout } from '@sanctum/shared';
@@ -12,8 +12,9 @@ import { announcePrefsSaved } from '../../lib/prefsEvents';
 
 export function LayoutSection() {
   const layout = useLayout(s => s.layout);
+  const offered = useLayout(s => s.offered);
   const [error, setError] = useState<string | null>(null);
-  if (!layoutChoiceOffered(COMPANION_PREFIX)) return null;
+  if (!layoutChoiceOffered(COMPANION_PREFIX, offered)) return null;
 
   const choose = async (next: UiLayout) => {
     if (next === layout) return;

@@ -1911,11 +1911,13 @@ router.get('/preferences', (req, res) => {
           return k.ids;
         })(),
         // Which layout the app opens in. Anything but 'phone' is the rooms.
-        layout: cleanLayout(e['ui.layout']) ?? 'rooms',
+        // A tenant host has no phone layout: it always reads the rooms, whatever its file says, and the choice is not offered.
+        layout: tenancyEnabled() ? 'rooms' : (cleanLayout(e['ui.layout']) ?? 'rooms'),
+        ...(tenancyEnabled() ? { layout_choice: false } : {}),
       },
       // The outside sites the page may connect to (read at boot). A bad entry in a hand-edited file is dropped.
       security: {
-        connect_allow: knownConnectAllow(e['security.connect_allow']).origins,
+        connect_allow: tenancyEnabled() ? [] : knownConnectAllow(e['security.connect_allow']).origins,
       },
       // Which layer each registry key's effective value came from: 'default' | 'yaml' | 'env' | 'db' (| 'mcp_json' for the Mind URL, which the
       // companion's .mcp.json can supply). Keyed by the registry's canonical names (the yaml path where there is one), so the panel can say "from .env".
@@ -2045,9 +2047,9 @@ router.put('/preferences', (req, res) => {
     if (imagegenErr) { res.status(400).json({ error: imagegenErr }); return; }
     const memoryErr = mergeMemory(parsed, updates);
     if (memoryErr) { res.status(400).json({ error: memoryErr }); return; }
-    const uiErr = mergeUi(parsed, updates);
+    const uiErr = mergeUi(parsed, updates, tenancyEnabled());
     if (uiErr) { res.status(400).json({ error: uiErr }); return; }
-    const securityErr = mergeSecurity(parsed, updates);
+    const securityErr = mergeSecurity(parsed, updates, tenancyEnabled());
     if (securityErr) { res.status(400).json({ error: securityErr }); return; }
     if (updates.command_center && typeof updates.command_center.enabled === 'boolean') {
       if (!parsed.command_center) parsed.command_center = {};

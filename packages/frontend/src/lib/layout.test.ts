@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutFromPreferences, shouldGoToPhone, layoutChoiceOffered, PHONE_PATH } from './layout';
+import { layoutFromPreferences, layoutOfferedFromPreferences, shouldGoToPhone, layoutChoiceOffered, PHONE_PATH } from './layout';
 
 describe('the layout choice', () => {
   it('reads ui.layout from the preferences, and anything else is the rooms', () => {
@@ -30,5 +30,17 @@ describe('the layout choice', () => {
     expect(layoutChoiceOffered('')).toBe(true);
     expect(layoutChoiceOffered('/c/ada')).toBe(false);
     expect(PHONE_PATH).toBe('/p/');
+  });
+
+  it('a tenant host is never offered the choice and never sent to the phone, whatever the file said before', () => {
+    // The server answers rooms and layout_choice:false there; even a body that still says phone is read as rooms.
+    const tenantBody = { ui: { layout: 'rooms', layout_choice: false } };
+    expect(layoutOfferedFromPreferences(tenantBody)).toBe(false);
+    expect(layoutFromPreferences({ ui: { layout: 'phone', layout_choice: false } })).toBe('rooms');
+    expect(layoutOfferedFromPreferences({ ui: { layout: 'rooms' } })).toBe(true);
+    expect(layoutOfferedFromPreferences(null)).toBe(false);
+    expect(layoutChoiceOffered('', false)).toBe(false);
+    expect(layoutChoiceOffered('', true)).toBe(true);
+    expect(shouldGoToPhone({ layout: layoutFromPreferences({ ui: { layout: 'phone', layout_choice: false } }), confirmed: true, enteredAtRoot: true, householdPrefix: '' })).toBe(false);
   });
 });

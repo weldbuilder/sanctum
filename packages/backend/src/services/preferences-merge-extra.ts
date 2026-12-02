@@ -64,7 +64,7 @@ export function mergeImagegen(parsed: Record<string, any>, updates: Record<strin
 // ── what shows: ui.hidden, and which layout: ui.layout ──────────────────────
 /** PUT { ui: { hidden: [ids], layout: 'rooms' | 'phone' } }: known ids only (an unknown one is a 400), kept in the list's own order so an echo of what was shown changes nothing.
  *  A layout other than the two is a 400. Both are written only when they change what the file says. */
-export function mergeUi(parsed: Record<string, any>, updates: Record<string, any>): string | null {
+export function mergeUi(parsed: Record<string, any>, updates: Record<string, any>, tenant = false): string | null {
   const u = updates.ui;
   if (u === undefined) return null;
   if (!u || typeof u !== 'object' || Array.isArray(u)) return 'ui must be an object';
@@ -77,6 +77,8 @@ export function mergeUi(parsed: Record<string, any>, updates: Record<string, any
   if (u.layout !== undefined) {
     const layout = cleanLayout(u.layout);
     if (layout === null) return 'ui.layout must be "rooms" or "phone"';
+    // A tenant has no phone layout: the rooms are the only answer, so an echo of that is a no-op and anything else is refused.
+    if (tenant) { if (layout !== 'rooms') return 'ui.layout: the phone layout is not available on a tenant host'; return null; }
     if (!parsed.ui || typeof parsed.ui !== 'object') parsed.ui = {};
     if (parsed.ui.layout !== layout) parsed.ui.layout = layout;
   }
@@ -84,11 +86,13 @@ export function mergeUi(parsed: Record<string, any>, updates: Record<string, any
 }
 
 /** PUT { security: { connect_allow: ['https://host', ...] } }: https origins only, no wildcard, path or port, at most 20 (a bad one is a 400 that names it). */
-export function mergeSecurity(parsed: Record<string, any>, updates: Record<string, any>): string | null {
+export function mergeSecurity(parsed: Record<string, any>, updates: Record<string, any>, tenant = false): string | null {
   const s = updates.security;
   if (s === undefined) return null;
   if (!s || typeof s !== 'object' || Array.isArray(s)) return 'security must be an object';
   if (s.connect_allow === undefined) return null;
+  // The connect list belongs to the operator's own file (the page's policy is one for the whole server): a tenant's is never applied, so it is never saved.
+  if (tenant) return Array.isArray(s.connect_allow) && s.connect_allow.length === 0 ? null : 'security.connect_allow is set by the operator, not on a tenant host';
   const clean = cleanConnectAllow(s.connect_allow);
   if (!clean.ok) return clean.bad === 'a list' ? 'security.connect_allow must be a list of https://host origins' : `security.connect_allow: "${clean.bad}" is not an https://host origin (no wildcard, path or port; at most ${CONNECT_ALLOW_MAX})`;
   if (!parsed.security || typeof parsed.security !== 'object') parsed.security = {};
