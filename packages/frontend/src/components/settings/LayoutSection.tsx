@@ -1,10 +1,10 @@
 /**
  * Settings, Look, "Layout": the way into Sanctum, rooms or phone. Kept as `ui.layout` in the preferences, so it follows the person across devices.
- * Choosing Phone saves and opens the phone layout at /p/. Not offered under a household prefix or on a tenant host (the server says so): the phone layout is for one companion.
+ * Choosing Phone only saves the choice (an arrow key on the radio must not take anyone away): the phone layout opens from the "Open the phone layout" button that shows once Phone is saved. Not offered under a household prefix or on a tenant host (the server says so): the phone layout is for one companion.
  */
 import React, { useState } from 'react';
 import type { UiLayout } from '@sanctum/shared';
-import { Eyebrow } from './primitives';
+import { Btn, Eyebrow } from './primitives';
 import { PREFS_CSS } from './prefsShared';
 import { useLayout } from '../../store/layout';
 import { BASE, COMPANION_PREFIX } from '../../lib/base';
@@ -15,6 +15,7 @@ export function LayoutSection() {
   const layout = useLayout(s => s.layout);
   const offered = useLayout(s => s.offered);
   const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   if (!layoutChoiceOffered(COMPANION_PREFIX, offered)) return null;
 
   const choose = async (next: UiLayout) => {
@@ -22,18 +23,20 @@ export function LayoutSection() {
     const before = layout;
     useLayout.getState().set(next);
     setError(null);
+    setSaving(true);
     try {
       const res = await fetch(`${BASE}/api/preferences`, { method: 'PUT', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ui: { layout: next } }) });
       if (!res.ok) throw new Error(String(res.status));
       announcePrefsSaved();
-      if (next === 'phone') window.location.assign(PHONE_PATH);
     } catch {
       useLayout.getState().set(before);
       setError('That did not save. Nothing changed.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  return <LayoutChoice layout={layout} error={error} onChoose={(next) => void choose(next)} />;
+  return <LayoutChoice layout={layout} saving={saving} error={error} onChoose={(next) => void choose(next)} onOpen={() => window.location.assign(PHONE_PATH)} />;
 }
 
 const OPTIONS: Array<{ value: UiLayout; label: string }> = [
@@ -43,7 +46,7 @@ const OPTIONS: Array<{ value: UiLayout; label: string }> = [
 
 /** The two ways in, as a pick-one (radios, not two switches: pressing the one that is on would do nothing). The look is the shared preferences radio, which
  *  reads only the skin's own tokens, so it follows every room (Hedgewitch has no --skin-trim and the radio never asks for one). */
-export function LayoutChoice({ layout, error, onChoose }: { layout: UiLayout; error: string | null; onChoose: (next: UiLayout) => void }) {
+export function LayoutChoice({ layout, saving, error, onChoose, onOpen }: { layout: UiLayout; saving: boolean; error: string | null; onChoose: (next: UiLayout) => void; onOpen: () => void }) {
   return (
     <div className="layout-choice" data-testid="layout-choice">
       <style>{PREFS_CSS}</style>
@@ -56,6 +59,9 @@ export function LayoutChoice({ layout, error, onChoose }: { layout: UiLayout; er
           </label>
         ))}
       </div>
+      {layout === 'phone' && !saving && (
+        <Btn variant="primary" onClick={onOpen}>Open the phone layout</Btn>
+      )}
       {error && <p className="appearance-lead" role="alert">{error}</p>}
     </div>
   );

@@ -29,3 +29,8 @@ export const layoutChoiceOffered = (householdPrefix: string, serverOffers = true
 
 /** Where this page was entered. Read once when the page loads, so moving between rooms never counts as "a load at /". */
 export const ENTERED_AT_ROOT = typeof location === 'undefined' ? false : location.pathname === '/';
+
+/** The layout that counts for "where to go when this page loads": the first answer the server gave, and never a later one (a pick in Settings is not a load). */
+export function decideAtLoad(first: UiLayout | null, answer: UiLayout): UiLayout {
+  return first ?? answer;
+}

@@ -195,6 +195,9 @@ export const PREFS_CSS = `
 }
 .prefs-radio-opt.sel { border-color: var(--field-border-focus, var(--amber)); background: var(--bg-active); }
 .prefs-radio-opt input { accent-color: var(--amber); margin-top: 0.25rem; width: 1.125rem; height: 1.125rem; flex-shrink: 0; }
+/* Hedgewitch is a light colour scheme on dark plates, so a native unchecked radio is drawn as a bright white disc that reads as selected. Drawn for the dark plate it is clearly empty.
+   Scoped to Hedgewitch alone: no other skin's radio changes. */
+:root[data-material="hedgewitch"] .prefs-radio-opt input, :root:not([data-material]) .prefs-radio-opt input { color-scheme: dark; }
 .prefs-radio-text { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .prefs-radio-label { font-size: 0.9375rem; color: var(--text-primary); }
 .prefs-radio-hint { font-size: 0.8125rem; color: var(--text-secondary); line-height: 1.45; }

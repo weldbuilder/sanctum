@@ -664,8 +664,8 @@ function AppShell() {
     return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener(PREFS_SAVED_EVENT, onSaved); };
   }, []);
   // The person chose the phone layout: a load that began at / goes to /p/, once the server has confirmed the choice (never a browser hint).
-  const layoutChoice = useLayout(s => s.layout);
-  const layoutConfirmed = useLayout(s => s.confirmed);
+  const layoutChoice = useLayout(s => s.atLoad) ?? 'rooms';
+  const layoutConfirmed = useLayout(s => s.atLoad !== null);
   useEffect(() => {
     if (shouldGoToPhone({ layout: layoutChoice, confirmed: layoutConfirmed, enteredAtRoot: ENTERED_AT_ROOT, householdPrefix: COMPANION_PREFIX })) window.location.replace(PHONE_PATH);
   }, [layoutChoice, layoutConfirmed]);

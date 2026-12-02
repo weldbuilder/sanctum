@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { layoutFromPreferences, layoutOfferedFromPreferences, shouldGoToPhone, layoutChoiceOffered, PHONE_PATH } from './layout';
+import { decideAtLoad, layoutFromPreferences, layoutOfferedFromPreferences, shouldGoToPhone, layoutChoiceOffered, PHONE_PATH } from './layout';
 
 describe('the layout choice', () => {
   it('reads ui.layout from the preferences, and anything else is the rooms', () => {
@@ -42,5 +42,11 @@ describe('the layout choice', () => {
     expect(layoutChoiceOffered('', false)).toBe(false);
     expect(layoutChoiceOffered('', true)).toBe(true);
     expect(shouldGoToPhone({ layout: layoutFromPreferences({ ui: { layout: 'phone', layout_choice: false } }), confirmed: true, enteredAtRoot: true, householdPrefix: '' })).toBe(false);
+  });
+
+  it('only the answer the page was loaded with can send it to the phone: picking Phone later in the session never does', () => {
+    expect(decideAtLoad(null, 'phone')).toBe('phone');    // the first answer is the one that counts
+    expect(decideAtLoad('rooms', 'phone')).toBe('rooms'); // a later answer (after a pick in Settings) does not change it
+    expect(decideAtLoad('phone', 'rooms')).toBe('phone');
   });
 });
