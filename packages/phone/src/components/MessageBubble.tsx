@@ -1161,7 +1161,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
           {message.reactions && message.reactions.length > 0 && isGroupLast && (
             <div className={cn(
               // Wraps (several long :shortcodes: must not run off the screen) and grows downward from just under the bubble's edge.
-              "absolute top-full -mt-4 flex flex-wrap items-center gap-x-0.5 gap-y-0.5 max-w-[min(20rem,calc(100vw-3rem))] border rounded-[var(--shape-control)] px-1.5 py-0.5 z-10",
+              "absolute top-full -mt-2.5 flex flex-wrap items-center gap-x-0.5 gap-y-0.5 max-w-[min(20rem,calc(100vw-3rem))] border rounded-[var(--shape-control)] px-1.5 py-0.5 z-10",
               colors.panelBg,
               colors.panelBorder,
               isUser ? "right-2" : "left-2"

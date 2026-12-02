@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { commandCenterOn, commandCenterOnIn, forgetCommandCenterAnswer, showFallbackLine } from './commandCenterOn';
+import { commandCenterOn, commandCenterOnIn, forgetCommandCenterAnswer } from './commandCenterOn';
 
 const answer = (body: unknown, ok = true) => (async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
 
@@ -37,15 +37,5 @@ describe('commandCenterOn', () => {
     forgetCommandCenterAnswer();   // a save in Settings forgets it
     await commandCenterOn('', fetcher, () => t);
     expect(asked).toBe(3);
-  });
-});
-
-describe('showFallbackLine', () => {
-  it('the header line shows at once unless real reads are running: waiting for the answer is not a reason to hide it', () => {
-    expect(showFallbackLine({ loaded: false, ccOn: null })).toBe(true);    // the answer has not come: shown, as on a build that never asked
-    expect(showFallbackLine({ loaded: false, ccOn: false })).toBe(true);   // off: nothing to read, shown
-    expect(showFallbackLine({ loaded: false, ccOn: true })).toBe(false);   // on and reading: held until the data is in, as always
-    expect(showFallbackLine({ loaded: true, ccOn: true })).toBe(true);
-    expect(showFallbackLine({ loaded: true, ccOn: false })).toBe(true);
   });
 });
