@@ -25,3 +25,9 @@ export async function loadTenantInfo(base: string, fetcher: typeof fetch = fetch
     return parseTenant(await res.json());
   } catch { return null; }
 }
+
+/** Whether to ask GET /api/tenant at all: only where the preferences say this is a tenant host (`ui.layout_choice: false`). On a single install the route is not
+ *  mounted, so asking would be a 404 in the console for nothing. */
+export function askForTenantInfo(prefs: { ui?: { layout_choice?: boolean; [k: string]: unknown } } | null | undefined): boolean {
+  return prefs?.ui?.layout_choice === false;
+}

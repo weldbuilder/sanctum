@@ -47,6 +47,9 @@ export interface Preferences {
   handoff?: { enabled: boolean };
   integrations?: { browser_url?: string };
   command_center?: { enabled?: boolean };
+  /** What shows (`hidden`) and the layout choice; `layout_choice: false` is how a tenant host says the choice is not offered. */
+  ui?: { hidden?: string[]; layout?: string; layout_choice?: boolean };
+  security?: { connect_allow?: string[] };
   auth: { has_password: boolean };
   /** One memory system at a time; the server writes revien.enabled, agent.harness_memory and agent.local_recall together. */
   memory?: MemoryChoice;
