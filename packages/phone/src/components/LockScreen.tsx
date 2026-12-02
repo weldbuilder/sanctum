@@ -162,15 +162,15 @@ export function LockScreen({ onUnlock, wallpaper, face, position, size, shortcut
         onDragEnd={handleDragEnd}
         animate={controls}
       >
-        {/* A real button as well as the swipe, so a keyboard (Enter, Space) or a tap unlocks it too. */}
-        <button type="button" onClick={onUnlock} aria-label="Unlock" className="flex flex-col items-center rounded-xl px-6 pb-2 outline-offset-4">
+        {/* A real button as well as the swipe (the bar still drags up), so a keyboard (Enter, Space) or a tap unlocks it too. */}
+        <button type="button" onClick={onUnlock} className="flex flex-col items-center rounded-xl px-6 pb-2 outline-offset-4">
           <motion.div 
             className="mb-4 h-1 w-12 rounded-full bg-white/30"
             animate={{ y: [0, -10, 0] }}
             transition={{ repeat: Infinity, duration: 2, ease: "easeInOut" }}
           />
           <p className="text-sm font-medium tracking-widest text-white/50 uppercase">
-            Swipe up to unlock
+            Unlock
           </p>
         </button>
       </motion.div>

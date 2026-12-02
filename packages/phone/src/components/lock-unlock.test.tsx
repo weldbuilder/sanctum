@@ -12,8 +12,8 @@ const markup = () => renderToStaticMarkup(
 describe('the lock screen', () => {
   it('has an Unlock button a keyboard can reach (a real button, so Enter and Space press it)', () => {
     const html = markup();
-    expect(html).toMatch(/<button[^>]*type="button"[^>]*>[^]*Swipe up to unlock[^]*<\/button>/);
-    expect(html).toMatch(/<button[^>]*aria-label="Unlock"/);
-    expect(html).not.toMatch(/tabindex="-1"[^>]*>[^]*Swipe up to unlock/);
+    expect(html).toMatch(/<button[^>]*type="button"[^>]*>[^]*>Unlock<\/p>[^]*<\/button>/);
+    expect(html).not.toContain('Swipe up');
+    expect(html).not.toMatch(/tabindex="-1"[^>]*>[^]*>Unlock</);
   });
 });
