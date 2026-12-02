@@ -304,6 +304,9 @@ const frontendBuildPath = frontendPaths.find(p => existsSync(p));
   console.log(`Frontend build id: ${buildId}`);
 }
 
+// An /api request nothing above answered is not a page: JSON 404, never the rooms app's index.html with a 200.
+app.use('/api', (_req, res) => { res.status(404).json({ error: 'not_found' }); });
+
 // The phone layout, served at /p/ ahead of the rooms catch-all. (Single mode; household mode answers one line.)
 app.use('/p', phoneMount({ buildPaths: [join(__dirname, '../../phone/build'), join(__dirname, '../../../packages/phone/build')], tenantMode: TENANT_MODE }));
 
