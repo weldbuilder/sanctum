@@ -766,8 +766,11 @@ Saving a `mind.*` setting while a check is running queues exactly one more check
 | Key | Default | Meaning |
 |---|---|---|
 | `hidden` | `[]` | Rooms and features you have hidden, by id. Nothing hides on its own: every room shows until you switch it off. |
+| `layout` | `rooms` | Which way into Sanctum opens: `rooms` (the painted rooms) or `phone` (the phone layout: a lock screen, a home screen and apps, served at `/p/`). Anything else is refused when saved. |
 
 You rarely edit this by hand: Settings, Look, "What shows" has one switch per item and writes this list for you (so it follows you across devices). The ids are `chat`, `notes`, `files`, `browser`, `command`, `mind`, `observatory`, and inside Files `files.generated`, `files.stickers`, `files.references` and `files.generate` (the Generate button). Home and Settings cannot be hidden. An id that is not on this list is refused when saved. A hidden room leaves the menu, its address goes to Home with a one-line note, and it shows no setup marker.
+
+**Layout.** Settings, Look, "Layout" has two choices, "Rooms: the painted rooms" and "Phone: a lock screen, a home screen and apps". Choosing Phone saves `ui.layout: phone` and opens `/p/`; from then on a visit to `/` goes to `/p/` once the server has confirmed the choice (a link straight to a room, such as `/files`, is left alone). In the phone layout, Settings, Layout has "Use the rooms layout", which saves `rooms` and returns to `/`. The two layouts share your messages and your companion; their settings are separate (the phone layout keeps its theme and look in the app settings blob, `GET/PUT /api/app-settings`, up to 256 KB, with anything named like a key, token, secret or password removed before it is stored). The phone layout is built with the rest (`npm run build` makes `packages/phone/build`); without a build `/p/` says so in one line, and `npm run doctor` shows an INFO line. It is for one companion: with `tenants:` set, the choice is not offered and `/p/` says the phone layout is not available for households yet. `ui.layout` is not inherited by tenants.
 
 ### Setup markers: `GET /api/setup-status`
 
@@ -798,6 +801,14 @@ See [PLUGINS.md](PLUGINS.md), including "Where to put the house".
 | Key | Default | Meaning |
 |---|---|---|
 | `origins` | `[]` | Any origin a browser opens the app from. The live connection is refused silently (the header shows *Disconnected*) when the browser's origin is missing; the raw Tailscale IP and the `.ts.net` name are two different origins. Loopback, and `http://<server.host>:<port>` when `server.host` is not loopback, are always allowed. |
+
+### `security` — outside sites the page may talk to
+
+| Key | Default | Meaning |
+|---|---|---|
+| `connect_allow` | `[]` | A list of `https://host` origins added to the page's `connect-src` (what the page's own code may fetch or open a connection to), and to nothing else: not the scripts, images, fonts or frames. Each entry is `https://` and a host, with no wildcard, path, port or login, and not an IP address or `localhost`; at most 20. |
+
+It is empty, and nothing in Sanctum uses it yet: it exists so that a later feature of the page (or you) can be allowed to reach one named site without loosening the policy for everything. It is read when the server starts, so restart after changing it (Settings does not show it). A bad entry in a hand-edited file is dropped alone, with one line in the log; saving one through the preferences route is refused and names it. This is the page's own policy: your companion's web access (its browser, its tools) is a different thing and is not touched by it. `security` is process-wide and is not inherited by tenants.
 
 ### `updates` — the newer-version notice and the in-app update
 
