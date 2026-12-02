@@ -394,6 +394,10 @@ export default function App() {
       setError(message);
       setTimeout(() => setError(null), 5000);
     },
+    onSyncFailed: (message) => {
+      setError(message);
+      setTimeout(() => setError(null), 9000);
+    },
   });
 
   // Local metadata for reactions and bookmarks (persisted in localStorage)

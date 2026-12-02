@@ -203,7 +203,10 @@
   "lib/brand.ts",
   "lib/layout-switch.test.ts",
   "lib/layout-switch.ts",
+  "lib/local-pictures.test.ts",
+  "lib/local-pictures.ts",
   "lib/native.ts",
-  "lib/single-companion.ts"
+  "lib/single-companion.ts",
+  "lib/sync-notice.ts"
  ]
 }

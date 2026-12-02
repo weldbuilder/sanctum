@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: pictures stay local.
 // Where their theme, contacts and settings live: loaded from this phone first,
 // reconciled with the house, then written to both on every change. The one rule
 // that matters is at the top of the reconciling effect: nothing is pushed to the
@@ -13,9 +14,11 @@ import { migrateAppIds } from './apps';
 import { KNOWN_THEME_IDS } from './use-app-theme';
 import { guardTheme } from './theme-guard';
 import { inlineWallpapers, swapWallpapers } from './wallpaper-files';
+import { keepLocalPictures, leaveOutInlinePictures } from './local-pictures';
+import { makeSyncNotifier } from './sync-notice';
 import type { AppSettings, AppTheme, ContactProfile } from '../types';
 
-export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSettings, setAppSettings, authenticated, onContactSaveFailed }: {
+export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSettings, setAppSettings, authenticated, onContactSaveFailed, onSyncFailed }: {
   theme: AppTheme;
   setTheme: Dispatch<SetStateAction<AppTheme>>;
   contacts: Record<string, ContactProfile>;
@@ -24,7 +27,10 @@ export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSet
   setAppSettings: Dispatch<SetStateAction<AppSettings>>;
   authenticated: boolean;
   onContactSaveFailed: (message: string) => void;
+  /** The house did not take the settings (they are still kept on this phone). Called once per run of failures. */
+  onSyncFailed: (message: string) => void;
 }) {
+  const syncNotifier = useRef(makeSyncNotifier((message) => onSyncFailed(message)));
   const [isLoaded, setIsLoaded] = useState(false);
   // Goes true once we've reconciled local state with whatever the server
   // had stored. Until then, we don't push changes back — would race the
@@ -82,8 +88,8 @@ export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSet
         const blob = await fetchServerSettings();
         if (cancelled) return;
         if (blob) {
-          if (blob.theme) setTheme((prev) => guardTheme({ ...prev, ...blob.theme! }, KNOWN_THEME_IDS));
-          if (blob.contacts) setContacts((prev) => ({ ...prev, ...blob.contacts! }));
+          if (blob.theme) setTheme((prev) => guardTheme({ ...prev, ...keepLocalPictures(blob.theme!, prev) }, KNOWN_THEME_IDS));
+          if (blob.contacts) setContacts((prev) => ({ ...prev, ...keepLocalPictures(blob.contacts!, prev) }));
           if (blob.appSettings) {
             const serverAppSettings = {
               ...blob.appSettings,
@@ -91,7 +97,7 @@ export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSet
                 ? { dockAppIds: migrateAppIds(blob.appSettings.dockAppIds) }
                 : {}),
             };
-            setAppSettings((prev) => ({ ...prev, ...serverAppSettings }));
+            setAppSettings((prev) => ({ ...prev, ...keepLocalPictures(serverAppSettings, prev) }));
           }
         }
         // Only mark hydration complete when the fetch SUCCEEDED. A null
@@ -165,7 +171,8 @@ export function useSettingsSync({ theme, setTheme, contacts, setContacts, appSet
     if (!isLoaded || !authenticated) return;
     if (!serverSettingsHydrated.current) return;
     const t = setTimeout(() => {
-      void pushServerSettings({ theme, contacts, appSettings, extras: collectLocalExtras() });
+      // Pictures stay on this phone (a wallpaper alone can be over what the house keeps); the rest goes, and a save that fails is said plainly.
+      void pushServerSettings(leaveOutInlinePictures({ theme, contacts, appSettings, extras: collectLocalExtras() })).then((saved) => syncNotifier.current(saved));
     }, 1000);
     return () => clearTimeout(t);
   }, [theme, contacts, appSettings, isLoaded, authenticated]);
