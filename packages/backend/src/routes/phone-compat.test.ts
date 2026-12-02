@@ -108,11 +108,16 @@ describe('/api/app-settings', () => {
     expect((await put('/app-settings', { settings: { theme: { id: 'nord' } } })).status).toBe(200);
     const stored = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
     expect(stored.theme.id).toBe('nord');
-    const again = await put('/app-settings', { settings: { theme: { id: 'tokyo-night', wallpaper, lockScreenWallpaper: '/api/files/abc' }, contacts: { echo: { name: 'Echo', avatar: wallpaper } } } });
+    const again = await put('/app-settings', { settings: { theme: { id: 'tokyo-night', wallpaper, lockScreenWallpaper: '/api/files/abc', wallpapers: [] }, contacts: { echo: { name: 'Echo', avatar: wallpaper } } } });
     expect(again.status).toBe(200);
     const kept = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
     expect(JSON.stringify(kept)).not.toContain('data:image');
-    expect(kept).toEqual({ theme: { id: 'tokyo-night', lockScreenWallpaper: '/api/files/abc' }, contacts: { echo: { name: 'Echo' } } });
+    expect(kept).toEqual({ theme: { id: 'tokyo-night' }, contacts: { echo: { name: 'Echo' } } });
+  });
+  it('keeps the wallpapers, custom emoji and own picture on the device: they are never stored, links and empty lists included', async () => {
+    await put('/app-settings', { settings: { theme: { id: 'nord', wallpapers: [], modeWallpapers: { dark: {} }, wallpaper: '/api/files/a' }, appSettings: { customEmojis: [], userAvatar: '/api/files/me', osName: 'Mine' } } });
+    const stored = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
+    expect(stored).toEqual({ theme: { id: 'nord' }, appSettings: { osName: 'Mine' } });
   });
   it('still refuses a blob that is over the cap without a picture in it', async () => {
     const r = await put('/app-settings', { settings: { notes: 'x'.repeat(APP_SETTINGS_MAX_BYTES) } });

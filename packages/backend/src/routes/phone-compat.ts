@@ -38,6 +38,8 @@ export function isSecretName(name: string): boolean {
 /** Inline pictures (data:image URLs) are not stored: the house keeps one small blob per install, and a wallpaper alone can be over its cap. The phone keeps them on
  *  the device that chose them. A list holding one is left out whole, and an object emptied by this goes too. */
 const INLINE_PICTURE = /^data:image\//i;
+/** The same keys the phone keeps on the device that chose them (packages/phone/src/lib/local-pictures.ts DEVICE_LOCAL_KEYS): never stored here, so a second device cannot clear them. */
+const DEVICE_LOCAL = new Set(['wallpaper', 'lockScreenWallpaper', 'wallpapers', 'modeWallpapers', 'userAvatar', 'customEmojis']);
 function holdsPicture(v: unknown): boolean {
   if (typeof v === 'string') return INLINE_PICTURE.test(v);
   if (Array.isArray(v)) return v.some(holdsPicture);
@@ -49,6 +51,7 @@ export function leaveOutPictures(value: unknown): unknown {
   if (!value || typeof value !== 'object') return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (DEVICE_LOCAL.has(k)) continue;
     if (typeof v === 'string' && INLINE_PICTURE.test(v)) continue;
     if (Array.isArray(v) && v.some(holdsPicture)) continue;
     const kept = leaveOutPictures(v);

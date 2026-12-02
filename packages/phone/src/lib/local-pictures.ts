@@ -2,6 +2,10 @@
 // keeps one small settings blob per install (capped), so one wallpaper used to stop every later change from reaching it. These two helpers keep the pictures
 // on the device that chose them: they are left out of what is sent, and put back when the house's copy is read, so this phone still shows them.
 
+/** Kept on the device that chose them, in both directions, whatever is in them (a picture or a link to one): never sent to the house, and a house copy that lacks them, or
+ *  carries an empty list for them, never replaces the device's own. A second device that cleared its slideshow cannot clear this one's. For now they do not follow the person. */
+export const DEVICE_LOCAL_KEYS: ReadonlySet<string> = new Set(['wallpaper', 'lockScreenWallpaper', 'wallpapers', 'modeWallpapers', 'userAvatar', 'customEmojis']);
+
 const INLINE_PICTURE = /^data:image\//i;
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -22,6 +26,7 @@ export function leaveOutInlinePictures<T>(value: T): T {
   if (!isPlain(value)) return value;
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value)) {
+    if (DEVICE_LOCAL_KEYS.has(k)) continue;
     if (isInlinePicture(v)) continue;
     if (Array.isArray(v) && v.some(holdsPicture)) continue;
     if (isPlain(v)) {
@@ -35,11 +40,12 @@ export function leaveOutInlinePictures<T>(value: T): T {
   return out as T;
 }
 
-/** The house's copy with this device's own pictures put back where the house has none. The house wins for everything else, and a picture it does hold is kept. */
+/** The house's copy with this device's own pictures put back where the house has none. The house wins for everything else, and a picture it does hold is kept. The device-local keys always keep the device's own value. */
 export function keepLocalPictures<T>(fromHouse: T, local: unknown): T {
   if (!isPlain(fromHouse) || !isPlain(local)) return fromHouse;
   const out: Record<string, unknown> = { ...fromHouse };
   for (const [k, lv] of Object.entries(local)) {
+    if (DEVICE_LOCAL_KEYS.has(k)) { out[k] = lv; continue; } // the device's own wins, even over an empty list
     if (!holdsPicture(lv)) continue;
     const hv = out[k];
     if (hv === undefined) out[k] = lv;
