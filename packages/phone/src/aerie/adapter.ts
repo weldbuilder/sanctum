@@ -21,7 +21,8 @@ export function reactionsToEmojiList(metadata: Record<string, unknown> | null): 
 
 // Synthesize the phone's inline content sentinels from Aerie's content_type.
 function synthesizeContent(km: AerieMessage): string {
-  switch (km.content_type) {
+  // Sanctum also has 'gif' rows, which the carried type does not list.
+  switch (km.content_type as string) {
     case 'image':
       return km.content.startsWith('[IMG]:') ? km.content : `[IMG]: ${km.content}`;
     case 'audio':

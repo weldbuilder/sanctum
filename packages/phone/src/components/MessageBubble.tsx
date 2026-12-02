@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: no voice or rerun.
+// Modified for Sanctum, 2026: no voice, rerun, Discord pictures.
 import React, { useState, useRef } from 'react';
 import { DEFAULT_LOOK, actionColor, nameColor, type BubbleLook } from '../lib/bubble-look';
 import { createPortal } from 'react-dom';
@@ -1139,22 +1139,12 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                     {n > 1 && <span className={cn("text-[10px] leading-none tabular-nums font-semibold mr-[3px]", colors.textMuted)}>{n}</span>}
                   </span>
                 );
-                // A server emote somebody reacted with on Discord rides as
-                // Discord writes it, <:name:id> or <a:name:id> when it moves
-                // (reaction-bridge.ts), and is drawn off Discord's own CDN.
+                // A server emote somebody reacted with on Discord rides as Discord writes it, <:name:id> or <a:name:id> when it moves
+                // (reaction-bridge.ts). It is shown by its name: no picture is fetched from Discord.
                 const discordEmote = /^<(a?):(\w+):(\d+)>$/.exec(r);
                 if (discordEmote) {
-                  const [, animated, name, id] = discordEmote;
-                  return withCount(i, count,
-                    <span className={cell} title={`:${name}:`}>
-                      <img
-                        src={`https://cdn.discordapp.com/emojis/${id}.${animated ? 'gif' : 'png'}?size=48`}
-                        alt={`:${name}:`}
-                        className="h-full w-full object-contain"
-                        referrerPolicy="no-referrer"
-                      />
-                    </span>,
-                  );
+                  const [, , name] = discordEmote;
+                  return withCount(i, count, <span className={cell} title={`:${name}:`}>{`:${name}:`}</span>);
                 }
                 // Custom-emote reactions ride as :shortcode: strings — look
                 // them up in the loaded customEmojis and render the image

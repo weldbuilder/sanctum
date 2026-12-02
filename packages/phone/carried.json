@@ -207,6 +207,7 @@
   "lib/local-pictures.test.ts",
   "lib/local-pictures.ts",
   "lib/native.ts",
+  "lib/no-discord-images.test.ts",
   "lib/single-companion.ts",
   "lib/sync-notice.ts"
  ]

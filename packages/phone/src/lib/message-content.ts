@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: no Discord pictures.
 // What a message's raw content turns into before a bubble draws it: the sentinels
 // the adapter wraps attachments in, Discord's raw syntax, stickers and emoji as
 // markdown images. No React and no store, so it can be tested on its own.
@@ -51,19 +52,16 @@ export function parseMessageContent(
   // Discord raw-syntax cleanup for bridged messages (render-time, so it's
   // retroactive across history): mention tokens like <@id> render as noise —
   // drop user/role/channel refs, and turn custom emotes <a:name:id> into
-  // inline images straight off the Discord CDN (gif when animated, png
-  // otherwise; the demoji: branch of the img renderer sizes them like
-  // emotes). New ingests also resolve mentions server-side via cleanContent.
+  // their :name: text (no picture is fetched from Discord). New ingests also resolve mentions server-side via cleanContent.
   // Emote tokens are drawn on every message, ours included: our Discord
   // replies carry them too, sometimes on a '# ' line (lib/discord-emotes.ts).
   textContent = discordEmotesToMarkdown(textContent);
   if (message.via && textContent.includes('<')) {
     textContent = textContent
       // Bridged Discord stickers — the gateway appends <dsticker:name:id.ext>
-      // tokens (stickers aren't message content on Discord's side); unfold
-      // them into the same sticker: img form house stickers use.
-      .replace(/<dsticker:([^:>]*):(\d+\.(?:png|gif))>/g, (_m, name, file) =>
-        `![sticker:${name}](https://media.discordapp.net/stickers/${file}?size=160)`)
+      // tokens (stickers aren't message content on Discord's side); shown by
+      // name, since no picture is fetched from Discord.
+      .replace(/<dsticker:([^:>]*):(\d+\.(?:png|gif))>/g, (_m, name) => `[sticker: ${name}]`)
       .replace(/<@[!&]?\d+>/g, '')
       .replace(/<#\d+>/g, '')
       .replace(/[ \t]{2,}/g, ' ')
