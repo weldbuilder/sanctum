@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NOT_SET_UP_TEXT, PrefsPending, readPrefsReply } from './prefsShared';
+import { NOT_SET_UP_TEXT, PrefsPending, readPrefsReply, bodyForSaveAll } from './prefsShared';
 
 describe('readPrefsReply', () => {
   it('404 no_config is "setup has not run"; a good body is the preferences; anything else is a failure', () => {
@@ -23,5 +23,18 @@ describe('PrefsPending', () => {
   });
   it('offers the in-app setup where the tab has one', () => {
     expect(renderToStaticMarkup(<PrefsPending notSetUp onSetup={() => {}} />)).toContain('Open setup');
+  });
+});
+
+describe('bodyForSaveAll', () => {
+  it('leaves out ui and security: they save from their own controls, so a stale tab cannot undo them', () => {
+    const draft = { identity: { companion_name: 'Echo' }, ui: { hidden: ['mind'], layout: 'rooms' }, security: { connect_allow: ['https://a.example.com'] }, sources: { 'ui.layout': 'default' } };
+    const body = bodyForSaveAll(draft as never) as Record<string, unknown>;
+    expect(body).toEqual({ identity: { companion_name: 'Echo' }, sources: { 'ui.layout': 'default' } });
+    expect(draft.ui.layout).toBe('rooms'); // the draft itself is not touched
+  });
+  it('is the draft as it was when it has neither', () => {
+    const draft = { identity: { companion_name: 'Echo' } };
+    expect(bodyForSaveAll(draft as never)).toEqual(draft);
   });
 });

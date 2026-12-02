@@ -92,6 +92,13 @@ export function PrefsPending({ notSetUp, onSetup }: { notSetUp: boolean; onSetup
   );
 }
 
+/** What "save" sends: the draft without `ui` and `security`. Those save from their own controls (what shows, the layout choice) and are read-only here, so a draft
+ *  read earlier (a second tab) can never put an old layout or hidden list back. */
+export function bodyForSaveAll(draft: Preferences): Omit<Preferences, 'ui' | 'security'> {
+  const { ui: _ui, security: _security, ...rest } = draft as Preferences & { ui?: unknown; security?: unknown };
+  return rest as Omit<Preferences, 'ui' | 'security'>;
+}
+
 export function usePreferences(base: string, reloadKey = 0) {
   const [draft, setDraft] = useState<Preferences | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
@@ -141,7 +148,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     setSaveStatus('saving');
     setSaveError(null);
     try {
-      const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) });
+      const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyForSaveAll(draft)) });
       if (res.ok) { setDirty(false); flash('saved'); announcePrefsSaved(); }
       else {
         const data = await res.json().catch(() => ({})) as { error?: string };
