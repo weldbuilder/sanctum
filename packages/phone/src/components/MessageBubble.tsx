@@ -1,7 +1,7 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
 // Modified for Sanctum, 2026: no voice, rerun, Discord pictures.
-import { GLYPH_CELL, TEXT_CELL, reactionCellKind } from '../lib/reaction-cell';
-import React, { useState, useRef } from 'react';
+import { GLYPH_CELL, TEXT_CELL, extraRoomFor, reactionCellKind } from '../lib/reaction-cell';
+import React, { useState, useRef, useLayoutEffect } from 'react';
 import { DEFAULT_LOOK, actionColor, nameColor, type BubbleLook } from '../lib/bubble-look';
 import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
@@ -104,6 +104,20 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
   // guest (lib/guest-avatars.ts) gets its own try.
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const [showRerollConfirm, setShowRerollConfirm] = useState(false);
+  // The reaction row sits over the bubble's lower edge without taking room. When it wraps to more lines, the bubble's column gets the extra height as room, so the row never
+  // covers the date line or the next message; a one-line row adds nothing.
+  const reactionRowRef = useRef<HTMLDivElement>(null);
+  const [reactionRoom, setReactionRoom] = useState(0);
+  useLayoutEffect(() => {
+    const el = reactionRowRef.current;
+    if (!el) { setReactionRoom(0); return; }
+    const measure = () => setReactionRoom(extraRoomFor(el.offsetHeight));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(el);
+    return () => watcher.disconnect();
+  });
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
   const [editBusy, setEditBusy] = useState(false);
@@ -478,7 +492,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
             sits over its bubble when the tail is at the top, and under it when
             the tail is at the bottom, so it is next to the face either way. */}
         {hasName && sideTail === 'top' && nameLabel('mb-1')}
-        <div className={cn("relative max-w-full min-w-0", underLine && !mediaOnly && "self-stretch")}>
+        <div className={cn("relative max-w-full min-w-0", underLine && !mediaOnly && "self-stretch")} style={reactionRoom ? { marginBottom: reactionRoom } : undefined}>
           {pinnedFace}
           {swoopSide && (
             <BubbleSkin
@@ -1159,9 +1173,10 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
 
           {/* Displayed Reactions */}
           {message.reactions && message.reactions.length > 0 && isGroupLast && (
-            <div className={cn(
-              // Wraps (several long :shortcodes: must not run off the screen) and grows downward from just under the bubble's edge.
-              "absolute top-full -mt-2.5 flex flex-wrap items-center gap-x-0.5 gap-y-0.5 max-w-[min(20rem,calc(100vw-3rem))] border rounded-[var(--shape-control)] px-1.5 py-0.5 z-10",
+            <div ref={reactionRowRef} className={cn(
+              // Wraps (several long :shortcodes: must not run off the screen), is as wide as its content up to 20rem, and grows downward from just under the bubble's edge; the
+              // bubble's column makes room for the extra lines (reactionRoom).
+              "absolute top-full -mt-2.5 flex flex-wrap items-center gap-x-0.5 gap-y-0.5 w-max max-w-[min(20rem,calc(100vw-5rem))] border rounded-[var(--shape-control)] px-1.5 py-0.5 z-10",
               colors.panelBg,
               colors.panelBorder,
               isUser ? "right-2" : "left-2"

@@ -29,6 +29,7 @@ describe('the reaction row', () => {
     const row = /<div class="[^"]*px-1\.5 py-0\.5 z-10[^"]*"[^>]*>/.exec(withReactions)?.[0] ?? '';
     expect(row).toContain('flex-wrap');
     expect(row).toMatch(/max-w-\[/);
+    expect(row).toContain('w-max');      // sized by its own content up to the cap, not squeezed to the bubble's width
     expect(row).toContain('top-full');
     expect(row).not.toContain('-bottom-3');
   });
