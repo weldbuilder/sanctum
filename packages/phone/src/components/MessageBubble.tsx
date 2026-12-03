@@ -376,7 +376,9 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
         // The theme's own ink, like everything else in the chat.
         "text-[var(--aerie-text)]",
         isUser && !isPrivateTab ? "flex-row-reverse" : "flex-row",
-        isPrivateTab ? "self-end" : ""
+        isPrivateTab ? "self-end" : "",
+        // While the delete or reroll question is showing, the date chip beside it would peek out from behind it: it waits, in its place.
+        (showDeleteConfirm || showRerollConfirm) && "invisible"
       )}
     >
       {message.type === 'voice' && <span className="font-bold text-[9px] bg-black/10 dark:bg-white/10 px-1 rounded">VOICE</span>}
@@ -1024,7 +1026,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 </button>
                 <button 
                   autoFocus
-                  onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(false); }}
+                  onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(false); if (e.detail === 0) swoopBubbleRef.current?.focus(); }}
                   className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors", colors.textMuted)}
                 >
                   No
@@ -1051,7 +1053,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 </button>
                 <button
                   autoFocus
-                  onClick={(e) => { e.stopPropagation(); setShowRerollConfirm(false); }}
+                  onClick={(e) => { e.stopPropagation(); setShowRerollConfirm(false); if (e.detail === 0) swoopBubbleRef.current?.focus(); }}
                   className={cn("text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded hover:bg-black/5 dark:hover:bg-white/5 transition-colors", colors.textMuted)}
                 >
                   No

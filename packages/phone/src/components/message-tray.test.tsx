@@ -34,3 +34,11 @@ describe('the reaction row', () => {
     expect(row).not.toContain('-bottom-3');
   });
 });
+
+describe('the date chip', () => {
+  it('shows as usual when no delete or reroll question is up (it waits only while one is)', () => {
+    const row = /<div class="[^"]*text-\[var\(--aerie-text\)\][^"]*"/.exec(html)?.[0] ?? '';
+    expect(row).not.toBe('');
+    expect(row).not.toContain('invisible');
+  });
+});
