@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { commandCenterOn, commandCenterOnIn, forgetCommandCenterAnswer } from './commandCenterOn';
+import { commandCenterOn, commandCenterOnIn, forgetCommandCenterAnswer, showFallbackLine, rememberedCommandCenter, rememberCommandCenter } from './commandCenterOn';
 
 const answer = (body: unknown, ok = true) => (async () => ({ ok, json: async () => body })) as unknown as typeof fetch;
 
@@ -37,5 +37,37 @@ describe('commandCenterOn', () => {
     forgetCommandCenterAnswer();   // a save in Settings forgets it
     await commandCenterOn('', fetcher, () => t);
     expect(asked).toBe(3);
+  });
+});
+
+describe('showFallbackLine', () => {
+  it('off or not known: the line is there from the first paint', () => {
+    expect(showFallbackLine({ loaded: false, ccOn: false, alreadyShown: false })).toBe(true);
+    expect(showFallbackLine({ loaded: false, ccOn: null, alreadyShown: false })).toBe(true);
+  });
+  it('on: nothing until the reads land (what the build before Command Center reads showed), then the real line', () => {
+    expect(showFallbackLine({ loaded: false, ccOn: true, alreadyShown: false })).toBe(false);
+    expect(showFallbackLine({ loaded: true, ccOn: true, alreadyShown: false })).toBe(true);
+  });
+  it('a line that is already showing never goes away', () => {
+    expect(showFallbackLine({ loaded: false, ccOn: true, alreadyShown: true })).toBe(true);
+  });
+});
+
+describe('what the room remembers of the last answer', () => {
+  const store = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) }; };
+  it('nothing remembered is unknown; an answer is remembered per address and read back', () => {
+    const s = store();
+    expect(rememberedCommandCenter('', s)).toBeNull();
+    rememberCommandCenter('', true, s);
+    expect(rememberedCommandCenter('', s)).toBe(true);
+    expect(rememberedCommandCenter('/c/ada', s)).toBeNull();
+    rememberCommandCenter('', false, s);
+    expect(rememberedCommandCenter('', s)).toBe(false);
+  });
+  it('a storage that throws is unknown, never an error', () => {
+    const bad = { getItem: () => { throw new Error('no'); }, setItem: () => { throw new Error('no'); } };
+    expect(rememberedCommandCenter('', bad)).toBeNull();
+    expect(() => rememberCommandCenter('', true, bad)).not.toThrow();
   });
 });
