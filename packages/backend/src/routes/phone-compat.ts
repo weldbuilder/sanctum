@@ -91,10 +91,11 @@ export function ownerOf(userName: string): { slug: string; name: string } {
   return { slug: companionSlug(name), name };
 }
 
-/** Maps whose keys are what a person typed, not a setting name: `contacts` is keyed by a contact's slug (a companion's name, or the owner's). Their keys are never judged by
- *  isSecretName (a contact called "Jordan Key" or "Cookie" must reach the house); their VALUES are walked as usual, so a secret field inside a contact is still removed. In the settings
- *  types this is the only map keyed by user text: the others are keyed by a fixed list (a theme mode, a lock piece, a widget), or are theme colour tokens. */
-const USER_KEYED = new Set(['contacts']);
+/** Maps whose keys are what a person typed, not a setting name: `contacts` is keyed by a contact's slug (a companion's name, or the owner's), and so is the stale copy the app settings
+ *  carry (`appSettings.contacts`, types.ts AppSettings). Their keys are never judged by isSecretName (a contact called "Sam Key" or "Cookie" must reach the house); their VALUES are walked
+ *  as usual, so a secret field inside a contact is still removed. In the settings types these are the only maps keyed by user text: the others are keyed by a fixed list (a theme mode,
+ *  a lock piece, a widget), or are theme colour tokens. */
+const USER_KEYED = new Set(['contacts', 'appSettings.contacts']);
 
 /** `value` with every setting whose NAME looks like a secret removed, at every depth (arrays too), except that the keys of a user-keyed map are people, not names. Not mutated. */
 export function stripSecrets(value: unknown, path: string[] = []): unknown {

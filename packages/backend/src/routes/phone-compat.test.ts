@@ -169,50 +169,64 @@ describe('isSecretName: what is never stored', () => {
 
 describe('what the rule is applied to', () => {
   it('only setting names: the keys of contacts are people, and none of them is judged by its name', () => {
-    const contacts = Object.fromEntries(['echo', 'jordan-key', 'master-key', 'cookie', 'otp', 'token', 'key', 'secret', 'jwt', 'bearer', 'auth', 'pem'].map((slug) => [slug, { name: `Contact ${slug}`, bio: 'kept' }]));
+    const contacts = Object.fromEntries(['echo', 'sam-key', 'master-key', 'cookie', 'otp', 'token', 'key', 'secret', 'jwt', 'bearer', 'auth', 'pem'].map((slug) => [slug, { name: `Contact ${slug}`, bio: 'kept' }]));
     const out = stripSecrets({ theme: { id: 'nord' }, contacts, appSettings: { osName: 'Mine' } }) as any;
     expect(Object.keys(out.contacts).sort()).toEqual(Object.keys(contacts).sort());
     for (const c of Object.values(out.contacts) as any[]) expect(c.bio).toBe('kept');
   });
+  it('the copy of contacts inside the app settings is the same kind of map: its keys are people too', () => {
+    const out = stripSecrets({ appSettings: { osName: 'Mine', contacts: { 'sam-key': { name: 'Sam', apiKey: 'leak' }, cookie: { name: 'Cookie' } } } }) as any;
+    expect(out).toEqual({ appSettings: { osName: 'Mine', contacts: { 'sam-key': { name: 'Sam' }, cookie: { name: 'Cookie' } } } });
+  });
   it('a secret FIELD inside a contact is still stripped, and the contact stays', () => {
-    const out = stripSecrets({ contacts: { 'jordan-key': { name: 'Jordan', apiKey: 'leak', nested: { sessionCookie: 'leak2', ok: 1 } } } }) as any;
-    expect(out).toEqual({ contacts: { 'jordan-key': { name: 'Jordan', nested: { ok: 1 } } } });
+    const out = stripSecrets({ contacts: { 'sam-key': { name: 'Sam', apiKey: 'leak', nested: { sessionCookie: 'leak2', ok: 1 } } } }) as any;
+    expect(out).toEqual({ contacts: { 'sam-key': { name: 'Sam', nested: { ok: 1 } } } });
   });
   it('through the real PUT and GET, two contacts with names that look like secrets come back whole', async () => {
-    const settings = { theme: { id: 'nord' }, contacts: { 'jordan-key': { name: 'Jordan Key', bio: 'owner', apiKey: 'leak' }, cookie: { name: 'Cookie', voiceId: 'v1' }, echo: { name: 'Echo' } } };
+    const settings = { theme: { id: 'nord' }, contacts: { 'sam-key': { name: 'Sam Key', bio: 'owner', apiKey: 'leak' }, cookie: { name: 'Cookie', voiceId: 'v1' }, echo: { name: 'Echo' } } };
     expect((await put('/app-settings', { settings })).status).toBe(200);
     const back = ((await (await fetch(`${base}/app-settings`)).json()) as any).settings;
-    expect(back.contacts).toEqual({ 'jordan-key': { name: 'Jordan Key', bio: 'owner' }, cookie: { name: 'Cookie', voiceId: 'v1' }, echo: { name: 'Echo' } });
+    expect(back.contacts).toEqual({ 'sam-key': { name: 'Sam Key', bio: 'owner' }, cookie: { name: 'Cookie', voiceId: 'v1' }, echo: { name: 'Echo' } });
     expect(JSON.stringify(back)).not.toContain('leak');
   });
 });
 
 describe('the names the phone really stores', () => {
-  // The names come from the phone's own types: AppTheme, AppSettings and ContactProfile in types.ts, the theme colour tokens, and the localStorage keys it syncs.
-  // The rule is strict, so this fails when a NEW setting is given a name that looks like a secret: rename it, or put it on KEEP_NAMES with a reason.
+  // The names come from the phone's own types at ANY depth (AppTheme, AppSettings and ContactProfile, and the members of the types they hold), the theme colour tokens, and the localStorage
+  // keys it syncs. The rule is strict, so this fails when a NEW setting, nested or not, is given a name that looks like a secret: rename it, or put it on KEEP_NAMES with a reason.
   const phoneSrc = fileURLToPath(new URL('../../../phone/src/', import.meta.url));
-  const members = (file: string, ifaces: string[]): string[] => {
-    const text = readFileSync(join(phoneSrc, file), 'utf8');
-    const out: string[] = [];
-    for (const name of ifaces) {
-      const m = new RegExp(`export interface ${name}\\b[^{]*\\{`).exec(text);
-      if (!m) throw new Error(`no interface ${name} in ${file}`);
-      let depth = 1, i = m.index + m[0].length, start = i;
-      for (; i < text.length && depth > 0; i++) { if (text[i] === '{') depth++; else if (text[i] === '}') depth--; }
-      for (const line of text.slice(start, i).split('\n')) { const mm = /^ {2}([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(line); if (mm) out.push(mm[1]); }
-    }
-    return out;
+  const read = (file: string): string => readFileSync(join(phoneSrc, file), 'utf8');
+  /** Every property name written inside the braces of an exported interface, at any depth (a nested object type counts), and the keys of string-literal unions used as Record keys. */
+  const body = (name: string, file = 'types.ts'): string => {
+    const typesText = read(file);
+    const m = new RegExp(`export interface ${name}\\b[^{]*\\{`).exec(typesText);
+    if (!m) throw new Error(`no interface ${name}`);
+    let depth = 1, i = m.index + m[0].length;
+    const start = i;
+    for (; i < typesText.length && depth > 0; i++) { if (typesText[i] === '{') depth++; else if (typesText[i] === '}') depth--; }
+    return typesText.slice(start, i);
   };
-  it('are found, and none is stripped but the two secret fields that are only types', () => {
-    const names = [...members('types.ts', ['AppTheme', 'AppSettings', 'ContactProfile'])];
+  const namesIn = (text: string): string[] => [...text.matchAll(/(?:^|[{;,\s])([A-Za-z_][A-Za-z0-9_]*)\??\s*:/gm)].map((m) => m[1]);
+  const settingNames = (): string[] => {
+    const names = ['AppTheme', 'AppSettings', 'ContactProfile'].flatMap((n) => namesIn(body(n)));
     const extras = /EXTRA_KEYS = \[([^\]]*)\]/.exec(readFileSync(join(phoneSrc, 'components/SetupSync.tsx'), 'utf8'))?.[1].match(/'([^']+)'/g)?.map((s) => s.slice(1, -1)) ?? [];
-    names.push(...extras);
-    expect(names.length).toBeGreaterThan(100);
-    expect(names).toContain('wallpaper');
+    // The colour tokens of a theme (what a saved theme and a custom palette write, light and dark each): the members of ThemeColors and ThemeConfig in lib/theme.ts.
+    const tokens = ['ThemeColors', 'ThemeConfig'].flatMap((n) => namesIn(body(n, 'lib/theme.ts')));
+    return [...new Set([...names, ...extras, ...tokens])];
+  };
+  it('are found at every depth, with the colour tokens, and none is stripped but the two secret fields that are only types', () => {
+    const names = settingNames();
+    expect(names.length).toBeGreaterThan(130);
+    for (const known of ['wallpaper', 'slideshowEnabled', 'userAvatar', 'osName', 'pageBg', 'accentText', 'userBubbleBg', 'col', 'row']) expect(names, known).toContain(known);
     expect(names.filter((n) => isSecretName(n) && !KEEP_NAMES.has(n)).sort()).toEqual(['elevenLabsApiKey', 'giphyApiKey']);
   });
+  it('a nested setting named like a secret would be caught by this walk', () => {
+    const found = namesIn('modeWallpapers?: { dark: { passwordHint?: string; slideshowEnabled?: boolean } }');
+    expect(found).toContain('passwordHint');
+    expect(found.filter((n) => isSecretName(n))).toEqual(['passwordHint']);
+  });
   it('the keep-list holds only names that are real settings', () => {
-    const names = new Set(members('types.ts', ['AppTheme', 'AppSettings', 'ContactProfile']));
+    const names = new Set(settingNames());
     for (const k of KEEP_NAMES) expect(names.has(k), k).toBe(true);
   });
 });
