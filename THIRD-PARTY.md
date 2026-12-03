@@ -33,7 +33,8 @@ licence text is in `packages/phone/public/fonts/licenses/`.
 ## Code in the phone layout that Aerie took from Byte-Light
 
 Apache License 2.0, Copyright 2026 the Byte-Light project. It arrived through
-Aerie and is credited in [NOTICE](NOTICE): the slash-command UI
-(`packages/phone/src/components/CommandPalette.tsx`), and the WebSocket
-stability work, which is inside the carried Aerie phone client (Aerie names no
-single file for it). The licence text is in [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).
+Aerie, whose NOTICE credits it (see [NOTICE](NOTICE)), and is carried here as
+part of Aerie's code. `packages/phone/src/components/CommandPalette.tsx` says in
+its own header comment that it is Byte-Light's slash-command UI. For the
+WebSocket stability work Aerie also credits, Aerie does not say where it lives,
+so no file is named. The licence text is in [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).
