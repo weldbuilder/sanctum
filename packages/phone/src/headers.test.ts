@@ -84,12 +84,13 @@ describe('headers of the carried Aerie files', () => {
     const hit: string[] = [];
     for (const file of targets) {
       readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        let onThisLine = false;
         for (const word of line.match(/[A-Za-z]+/g) ?? []) {
           for (const part of new Set([word, ...word.split(/(?<=[a-z])(?=[A-Z])/)])) {
             const key = createHash('sha256').update(part.toLowerCase()).digest('hex').slice(0, 16);
             if (file.endsWith(`${sep}NOTICE`) && resonantAuthors.has(key)) continue;
             // The file and the line only: never the word, so this test names nobody even when it fails.
-            if (barred.has(key)) hit.push(`${relative(root, file).split(sep).join('/')}:${i + 1}`);
+            if (barred.has(key) && !onThisLine) { onThisLine = true; hit.push(`${relative(root, file).split(sep).join('/')}:${i + 1}`); } // once per line
           }
         }
       });
