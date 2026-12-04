@@ -19,6 +19,13 @@ export const MAX_RECORDING_CHUNKS = 10_000;
 /** Longest a recording may run, checked when a chunk arrives. Past it the recording is ended and dropped like one that is too big. */
 export const VOICE_MAX_MS = 30 * 60_000;
 
+/**
+ * Voice frames (start, audio, stop) one socket may send per minute. 600 is 10 a second: room for the 4 a second a browser sends, with
+ * headroom for a faster recorder. It belongs to the socket, not to a recording, and a new voice_start does not reset it, otherwise
+ * starting over would be a way round it. Empty audio frames count too.
+ */
+export const VOICE_FRAMES_PER_MIN = 600;
+
 /** Why the server ended a recording itself. The client words its own sentence from this; it never shows server text. */
 export type VoiceEndReason = 'idle' | 'too_long';
 
@@ -44,10 +51,22 @@ export class VoiceRecording {
   /** Bytes held in `chunks`. */
   bytes = 0;
   private startedAt = 0;
+  private frames = 0;
+  private frameWindowStart = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
   constructor(private readonly onEnded: (reason: VoiceEndReason) => void = () => {}) {}
+
+  /**
+   * Count one voice frame against this socket's allowance. False when the allowance for the minute is spent: the caller drops the frame.
+   * Nothing but the passing of the minute gives frames back.
+   */
+  allowFrame(now = Date.now()): boolean {
+    if (now - this.frameWindowStart >= 60_000) { this.frameWindowStart = now; this.frames = 0; }
+    this.frames++;
+    return this.frames <= VOICE_FRAMES_PER_MIN;
+  }
 
   /** Begin a new recording, dropping whatever the last one held. False (and nothing changes) when the id is malformed. */
   start(id: unknown): boolean {
@@ -63,6 +82,7 @@ export class VoiceRecording {
   /** Add a chunk if it belongs to the open recording. */
   audio(id: unknown, data: Buffer): void {
     if (!this.open || !namesOpenRecording(this.id, id)) return;
+    if (data.length === 0) return; // empty chunks hold nothing and keep nothing alive
     if (Date.now() - this.startedAt > VOICE_MAX_MS || this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
       this.end('too_long');
       return;

@@ -458,8 +458,17 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           return;
         }
 
+        // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio frames come several a second, so
+        // they count only there; start and stop are rare and count in both.
+        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt') {
+          if (!extWs.voice.allowFrame()) {
+            sendError(extWs, 'rate_limited', 'Too many messages');
+            return;
+          }
+        }
+
         // Rate limit (120 msgs/min, exempt system messages)
-        if (msgType !== 'pong' && msgType !== 'visibility') {
+        if (msgType !== 'pong' && msgType !== 'visibility' && msgType !== 'voice_audio') {
           const now = Date.now();
           if (now - extWs.messageWindowStart > 60000) {
             extWs.messageCount = 0;

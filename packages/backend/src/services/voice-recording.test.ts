@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -187,5 +187,65 @@ describe('recording length', () => {
     const got = r.stop('a')!;
     expect(got.reduce((a, b) => a + b.length, 0)).toBe(sent);
     expect(got).toHaveLength(180);
+  });
+});
+
+describe('the per-socket voice frame allowance', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  // What ws.ts does for every voice frame: count it against the allowance first, then hand it to the recording.
+  const feed = (r: VoiceRecording, frame: () => void) => { if (r.allowFrame()) frame(); };
+
+  it('a flood of 100,000 audio frames never holds more than the allowance, whatever the frame size', () => {
+    const r = new VoiceRecording();
+    r.start('a');
+    let most = 0;
+    for (let i = 0; i < 100_000; i++) { feed(r, () => r.audio('a', chunk(20_000))); most = Math.max(most, r.bytes); }
+    expect(most).toBeLessThanOrEqual(VOICE_FRAMES_PER_MIN * 20_000);
+    expect(r.chunks.length).toBeLessThanOrEqual(VOICE_FRAMES_PER_MIN);
+  });
+  it('a flood of 100,000 empty frames stores nothing and is still counted', () => {
+    const r = new VoiceRecording();
+    r.start('a');
+    let passed = 0;
+    for (let i = 0; i < 100_000; i++) { if (r.allowFrame()) { passed++; r.audio('a', Buffer.alloc(0)); } }
+    expect(r.chunks).toHaveLength(0);
+    expect(r.bytes).toBe(0);
+    expect(passed).toBe(VOICE_FRAMES_PER_MIN);
+  });
+  it('empty frames do not keep an idle recording alive', () => {
+    vi.useFakeTimers();
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    r.start('a');
+    for (let t = 0; t < VOICE_IDLE_MS; t += 1000) { vi.advanceTimersByTime(1000); r.audio('a', Buffer.alloc(0)); }
+    expect(ended).toEqual(['idle']);
+  });
+  it('starting over does not give the allowance back', () => {
+    const r = new VoiceRecording();
+    let held = 0;
+    let passed = 0;
+    for (let i = 0; i < 100_000; i++) {
+      if (r.allowFrame()) { passed++; r.start(`r${i % 5}`); }
+      if (r.allowFrame()) { passed++; r.audio(`r${i % 5}`, chunk(1000)); }
+      held = Math.max(held, r.bytes);
+    }
+    expect(passed).toBe(VOICE_FRAMES_PER_MIN);
+    expect(held).toBeLessThanOrEqual(VOICE_FRAMES_PER_MIN * 1000);
+  });
+  it('the allowance comes back with the next minute', () => {
+    vi.useFakeTimers();
+    const r = new VoiceRecording();
+    for (let i = 0; i < VOICE_FRAMES_PER_MIN; i++) expect(r.allowFrame()).toBe(true);
+    expect(r.allowFrame()).toBe(false);
+    vi.advanceTimersByTime(60_000);
+    expect(r.allowFrame()).toBe(true);
+  });
+  it('a normal 45 s recording (4 chunks a second) uses well under the allowance', () => {
+    vi.useFakeTimers();
+    const r = new VoiceRecording();
+    r.allowFrame(); r.start('a');
+    for (let t = 0; t < 45_000; t += 250) { vi.advanceTimersByTime(250); expect(r.allowFrame()).toBe(true); r.audio('a', chunk(8000)); }
+    expect(r.allowFrame()).toBe(true); // the stop
+    expect(r.stop('a')).toHaveLength(180);
   });
 });
