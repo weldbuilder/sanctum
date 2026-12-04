@@ -1058,6 +1058,8 @@ but the individual pieces only actually work if their key is present. No
 ElevenLabs key means no speech-out even with voice enabled; no Groq key means no
 transcription. Set the keys for the pieces you want.
 
+**Limits on a voice recording.** These are fixed in the app, not settings. A recording that gets no audio for 60 seconds is dropped and the person is told so. One recording holds at most 24 MB of audio, 10,000 chunks and 30 minutes (the time is checked when a chunk arrives); past any of them it is ended, and its audio is thrown away rather than transcribed, because posting the start of a longer message as if it were the whole would say something the person did not finish saying. In both cases the composer shows one short sentence (no sound was arriving, or the recording reached the length limit) and the mic is released; the server's own wording is never shown. Each connection may send 600 voice frames a minute (start, audio and stop together); starting a new recording does not reset that, and empty audio frames count but are never stored. Voice audio frames count against that allowance instead of the general 120 messages a minute, which a recording of more than 30 seconds at four chunks a second would otherwise have used up. Every voice frame carries the id of its recording, and a chunk or stop that does not name the open recording is ignored, so a late one from an abandoned recording cannot land in the next. When a connection closes, whatever it held and its timers are freed. In the browser, a chunk that cannot be read within 3 seconds is given up on, stopping waits at most 3 seconds in all, and the stop is sent once.
+
 ---
 
 ## 7. Theming — the Appearance tab

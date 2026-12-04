@@ -356,3 +356,13 @@ Every room still shows by default, including the Mind (it used to appear only on
 - `ui.hidden` is not inherited by tenants: each tenant starts with nothing hidden.
 
 Nothing to run or edit: the first start after updating needs no change.
+---
+
+# Voice recordings have limits
+
+A voice recording is now bounded on the server, so a stuck or runaway recording cannot hold the app's memory.
+
+- **What ends a recording.** No audio for 60 seconds; more than 24 MB, 10,000 chunks or 30 minutes. The audio of a recording ended this way is dropped, not transcribed and not posted. The room shows a short sentence saying why and releases the microphone.
+- **Allowance.** Each connection may send 600 voice frames a minute. Starting again does not reset it, and empty frames count.
+- **Recording ids.** The room tags each frame with its recording's id. A chunk or stop that does not name the open recording is ignored. A client that sends no id (an older tab) still works.
+- **Nothing to set.** These limits are fixed. See "Limits on a voice recording" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).

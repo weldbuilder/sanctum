@@ -12,6 +12,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../store/chat';
+import { TapGuard, VoiceSession, readBlobBase64, stopTracks, withMic } from './voiceSession';
 
 interface Props {
   onTranscript: (text: string) => void;
@@ -33,11 +34,14 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   const [duration, setDuration] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const sessionRef = useRef<VoiceSession | null>(null);
+  const tapGuardRef = useRef(new TapGuard());
+  const mountedRef = useRef(true);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const processing = transcription.status === 'processing';
-  const transcriptionError = transcription.status === 'error' ? transcription.error : null;
+  // A recording the server ended is explained in the composer (VoiceEndedNotice); it is not also a badge here.
+  const transcriptionFailed = transcription.status === 'error' && !transcription.reason;
 
   // When transcription completes, fire callback and reset
   useEffect(() => {
@@ -47,10 +51,19 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
     }
   }, [transcription.status, transcription.text, onTranscript, clearTranscription]);
 
-  const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+  // The server ended the recording (idle, too long): stop at once, release the mic, and send nothing more for it.
+  useEffect(() => {
+    if (!transcription.reason) return;
+    sessionRef.current?.serverEndedRecording();
+    setRecording(false);
+    if (durationIntervalRef.current) {
+      clearInterval(durationIntervalRef.current);
+      durationIntervalRef.current = null;
     }
+  }, [transcription.reason]);
+
+  const stopRecording = useCallback(() => {
+    sessionRef.current?.requestStop();
     setRecording(false);
     if (durationIntervalRef.current) {
       clearInterval(durationIntervalRef.current);
@@ -63,41 +76,41 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
     clearTranscription();
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      await withMic(
+        () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+        (stream) => {
+          // The screen went away while the browser was asking: do not start, and let withMic release the mic.
+          if (!mountedRef.current) return false;
 
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : 'audio/mp4'; // Safari fallback
+          const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : 'audio/mp4'; // Safari fallback
 
-      const mr = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = mr;
+          const mr = new MediaRecorder(stream, { mimeType });
+          const session = new VoiceSession({
+            send,
+            readChunk: readBlobBase64,
+            stopRecorder: () => { if (mr.state !== 'inactive') mr.stop(); },
+            releaseMic: () => stopTracks(stream),
+          });
+          sessionRef.current = session;
 
-      send({ type: 'voice_start' });
+          session.begin();
 
-      mr.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            const base64 = (reader.result as string).split(',')[1];
-            if (base64) send({ type: 'voice_audio', data: base64 });
+          mr.ondataavailable = (event) => {
+            if (event.data.size > 0) session.chunk(event.data);
           };
-          reader.readAsDataURL(event.data);
-        }
-      };
+          mr.onstop = () => session.recorderStopped();
+          mr.onerror = () => stopRecording();
 
-      mr.onstop = () => {
-        stream.getTracks().forEach(track => track.stop());
-        send({ type: 'voice_stop' });
-      };
-
-      mr.start(250);
-      setRecording(true);
-      setDuration(0);
-      durationIntervalRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+          mr.start(250);
+          setRecording(true);
+          setDuration(0);
+          durationIntervalRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+        },
+      );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setLocalError('Microphone access denied');
@@ -105,24 +118,28 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
         setLocalError('Failed to access microphone');
       }
     }
-  }, [send, clearTranscription]);
+  }, [send, clearTranscription, stopRecording]);
 
+  // The tap guard keeps a second tap from starting a second recording while the first is still opening the mic; it is always released.
   const toggle = useCallback(() => {
-    if (recording) stopRecording();
-    else void startRecording();
+    void tapGuardRef.current.run(async () => {
+      if (recording) stopRecording();
+      else await startRecording();
+    });
   }, [recording, startRecording, stopRecording]);
 
   // Clean up on unmount
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
-      if (mediaRecorderRef.current?.state !== 'inactive') {
-        mediaRecorderRef.current?.stop();
-      }
+      mountedRef.current = false;
+      sessionRef.current?.requestStop();
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
     };
   }, []);
 
-  const displayError = localError ?? transcriptionError;
+  // Never the server's or a provider's own words: a fixed line.
+  const displayError = localError ?? (transcriptionFailed ? 'The recording could not be turned into text. Tap the mic to try again.' : null);
 
   return (
     <>
