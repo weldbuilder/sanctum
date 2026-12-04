@@ -13,6 +13,7 @@ import { loadConfig } from '../config.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
 import { VOICE_IDLE_MS } from './voice-recording.js';
 import type { VoiceService } from './voice.js';
+import { landTranscript } from '../../../frontend/src/components/dictationBox.js';
 
 const heard: { bytes: number }[] = [];
 const prosodyCalls: number[] = [];
@@ -220,5 +221,41 @@ describe('voice_cancel', () => {
       expect(note).toMatchObject({ status: 'error', reason: 'idle', recordingId: 'idle-2' });
       mic.ws.close();
     } finally { vi.useRealTimers(); }
+  });
+});
+
+// The rooms composer, wired the way Composer.tsx wires it, against the real server: it records without a mode, so the server posts the words
+// itself, and the composer must not post them a second time.
+describe('the rooms composer and a dictation (the words are sent once)', () => {
+  function composer(mic: Sock, opts: { typedBefore?: string; attachment?: boolean } = {}) {
+    let box = opts.typedBefore ?? '';
+    const timers: (() => void)[] = [];
+    const deps = {
+      getValue: () => box,
+      setValue: (v: string) => { box = v; },
+      hasAttachments: () => !!opts.attachment,
+      submit: () => mic.send({ type: 'message', threadId: '', content: box.trim(), contentType: 'text' }),
+      after: (fn: () => void) => { timers.push(fn); },
+    };
+    return { deps, box: () => box, type: (v: string) => { box = v; }, settle: () => { while (timers.length) timers.shift()!(); } };
+  }
+  async function dictate(mic: Sock, id: string) {
+    mic.send({ type: 'voice_start', recordingId: id });
+    mic.send({ type: 'voice_audio', recordingId: id, data: b64(300) });
+    mic.send({ type: 'voice_stop', recordingId: id });
+    return mic.waitFor((m) => m.type === 'transcription_status' && m.status === 'complete' && m.recordingId === id);
+  }
+
+  it('KNOWN BUG, reproduced: the server posts the words and the composer posts them again (two stored messages, two replies)', async () => {
+    const mic = await open();
+    const before = storedUserMessages().length;
+    const c = composer(mic);
+    const done = await dictate(mic, 'dbl-1');
+    landTranscript(c.deps, done.text);
+    c.settle();
+    await mic.quiet(300);
+    expect(storedUserMessages().length - before).toBe(2);
+    expect(agentCalls.length).toBe(2);
+    mic.ws.close();
   });
 });
