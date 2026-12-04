@@ -89,6 +89,86 @@ describe('guardMarkdownDepth', () => {
   });
 });
 
+describe('the guard never writes a backslash into code or raw HTML', () => {
+  const D = '> '.repeat(30) + 'x';
+  it('leaves 4-space and tab indented code alone', () => {
+    for (const code of ['    ' + '* '.repeat(30) + 'x', '\t' + D, 'text\n\n    ' + D, '- item\n\n      ' + '- '.repeat(30) + 'x']) {
+      expect(guardMarkdownDepth(code)).toBe(code);
+    }
+    const html = renderMarkdown('    ' + '* '.repeat(30) + 'x');
+    expect(html).toContain('<pre><code>');
+    expect(html).not.toContain('\\');
+  });
+  it('leaves a fence nested in a list item or a quote alone, at any indentation', () => {
+    const cases = [
+      '- step\n    ```\n    ' + D + '\n    ```',
+      '- step\n  ```\n  ' + D + '\n  ```',
+      '1. step\n\n   ~~~\n   ' + D + '\n   ~~~',
+      '> ```\n> ' + D + '\n> ```',
+      '- ```\n  ' + D + '\n  ```',
+    ];
+    for (const c of cases) expect(guardMarkdownDepth(c), c).toBe(c);
+    expect(renderMarkdown(cases[0])).not.toContain('\\>');
+  });
+  it('still guards the line after such a fence has closed', () => {
+    const t = '- step\n    ```\n    code\n    ```\n' + D;
+    expect(guardMarkdownDepth(t)).toContain('\\>');
+  });
+  it('leaves HTML blocks alone and does not let a ``` inside one swallow the rest', () => {
+    const block = '<div>\n' + D + '\n</div>';
+    expect(guardMarkdownDepth(block)).toBe(block);
+    const t = '<div>\n```\n</div>\n\n' + '* '.repeat(3000) + 'x';
+    expect(guardMarkdownDepth(t)).toContain('\\*');
+    expect(renderMarkdown(t)).toContain('<ul>');
+    const comment = '<!--\n```\n-->\n' + D;
+    expect(guardMarkdownDepth(comment)).toContain('\\>');
+    const pre = '<pre>\n```\n\n' + D + '\n</pre>\n' + D;
+    expect(guardMarkdownDepth(pre)).toContain('</pre>\n' + '> '.repeat(24) + '\\> ');
+    expect(guardMarkdownDepth(pre).split('\\').length).toBe(2);
+  });
+});
+
+describe('inputs that used to slip past the guard', () => {
+  const rendersAsMarkdown = (t: string) => {
+    const html = renderMarkdown(t);
+    expect(html).not.toBe(escapeToHtml(t));
+    expect(html).toMatch(/<(ul|ol|blockquote|p)>/);
+  };
+  it('lone carriage returns end a line, as they do for marked', () => {
+    rendersAsMarkdown('hello\r' + '* '.repeat(3000) + 'x');
+    expect(guardMarkdownDepth('a\r' + '> '.repeat(30) + 'x')).toBe('a\r' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
+    expect(guardMarkdownDepth('a\r\n' + '> '.repeat(30) + 'x')).toBe('a\r\n' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
+  });
+  it('a backtick in a fence info string is not a fence', () => {
+    rendersAsMarkdown('```a`\n' + '* '.repeat(3000) + 'x');
+    expect(guardMarkdownDepth('```a`\n' + D2())).toContain('\\');
+    expect(guardMarkdownDepth('~~~a`\n' + D2())).toBe('~~~a`\n' + D2());
+  });
+  it('a ``` inside an HTML block is not a fence', () => {
+    rendersAsMarkdown('<div>\n```\n</div>\n\n' + '* '.repeat(3000) + 'x');
+  });
+  function D2() {
+    return '> '.repeat(30) + 'x';
+  }
+});
+
+describe('inputs the guard still cannot save: renderMarkdown shows them as escaped text instead of throwing', () => {
+  const cases: Record<string, string> = {
+    'nesting by indentation (tabs, 24 markers a line, 200 lines)': Array.from({ length: 200 }, (_, k) => '\t'.repeat(12 * k) + '- '.repeat(24) + 'x').join('\n'),
+    'asterisk run around a letter': '*'.repeat(6000) + 'x' + '*'.repeat(6000),
+    'underscore run around a letter': '_'.repeat(10000) + 'x' + '_'.repeat(10000),
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    it(name, () => {
+      expect(() => marked.parse(guardMarkdownDepth(text))).toThrow(RangeError);
+      let html = '';
+      expect(() => (html = renderMarkdown(text))).not.toThrow();
+      expect(html).toBe(escapeToHtml(text));
+      expect(html.replace(/<br>/g, '')).not.toMatch(/[<>"']/);
+    });
+  }
+});
+
 describe('failure net', () => {
   afterEach(() => vi.restoreAllMocks());
   const hostile = '<img src=x onerror=alert(1)>\n<script>alert("x")</script> & \'quoted\' "double" </p>';
