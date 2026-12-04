@@ -325,6 +325,10 @@ export const CHIP_RADIUS: Partial<Record<MaterialId, number>> = { 'smoked-copper
 export const CLEAR_COMPOSER_FIELD: ReadonlySet<MaterialId> = new Set<MaterialId>(['mounted-paper', 'black-damask', 'botanical-linen', 'indigo-silk']);
 
 
+/** Materials whose composer notice strip (`.upload-error`: the upload error, the update-paused notice) wears the chat bar's own surface,
+ *  error ink and edge, instead of main's flat pink box. Crimson Velvet keeps that box, and Hedgewitch has its own rule in theme-hedgewitch.css. */
+export const NOTICE_PLATE: ReadonlySet<MaterialId> = new Set<MaterialId>(['smoked-copper']);
+
 /** Where an active text editor is: the fields that exist only while someone is typing into them (Home's user card, an inline rename). */
 export const EDITOR_FIELDS = ['.mc-input', '.thread-name-input'] as const;
 
@@ -1093,6 +1097,12 @@ export function texturedPairs(m: MaterialDef): PairSpec[] {
   // A composer with its own leather is the field itself: the typed text, the chrome ink and the lifted quiet ink all sit on it.
   if (tex.composer) on('composer plate', '--surface-chrome', 'chrome', [['chrome text', r.chromeText], ['field text', r.inputText], ['composer muted', r.composerMuted]], true, tex.composer);
   else on('composer plate', '--surface-chrome', 'chrome', chromeFgs, true);
+  // The composer's notice strip wears the chat bar's surface (Ember's black leather, the others' chrome; the Library's is the wood, with the chrome's error ink).
+  if (NOTICE_PLATE.has(m.id)) {
+    const surface = tex.composer ? '--composer-bg' : '--surface-chrome', layer = tex.composer ?? tex.chrome;
+    const ink = m.scheme === 'light' ? r.errorChrome : r.error;
+    for (const [i, bg] of textureComposites(plateColor(r, surface as PlateSurface), layer).entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
+  }
   if (r.editor && tex.editor) {
     const bg = textureWorst(r.editor.bg, { ink: tex.editor.ink, alpha: 1 });
     out.push({ id: 'editor text on the editor (worst parchment tile pixel)', fg: r.editor.text, bg, min: TEXT_MIN });
