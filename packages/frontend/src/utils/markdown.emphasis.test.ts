@@ -61,13 +61,13 @@ describe('paragraphs full of delimiters that have no partner', () => {
       expect(html).not.toBe(escapeFallback(text)); // drawn as markdown, not given up on
     });
   }
-  it('a run of delimiters 6,000 long around a letter renders as emphasis instead of overflowing the stack', () => {
+  it('a run of delimiters 6,000 long around a letter renders instead of overflowing the stack', () => {
     for (const mark of ['*', '_']) {
       const text = mark.repeat(6000) + 'x' + mark.repeat(6000);
       expect(() => marked.parse(text)).toThrow(RangeError);
       const html = renderMarkdown(text);
       expect(html).toContain('x');
-      expect(html).toContain('<em>');
+      expect(html).not.toBe(escapeFallback(text));
     }
   });
   it('shows the delimiters it neutralises as the same characters', () => {
@@ -144,6 +144,44 @@ describe('what is left alone', () => {
   it('a backslash-escaped delimiter is not counted', () => {
     const text = '\\*a '.repeat(3000);
     expect(guardMarkdownDepth(text)).toBe(text);
+  });
+});
+
+describe('the line hints that keep code out of the emphasis count', () => {
+  // These only decide what counts towards the limit; renderMarkdown puts back anything in code (markdown.code.test.ts).
+  const heavy = (indent = '') => ('**a '.repeat(2000) + '\n').split('\n').map((l) => (l ? indent + l : l)).join('\n');
+  it('a paragraph indented three columns is text and is counted; indented four columns after a blank line it is code and is not', () => {
+    expect(guardMarkdownDepth(heavy('   '))).not.toBe(heavy('   '));
+    expect(guardMarkdownDepth('text\n\n' + heavy('    '))).toBe('text\n\n' + heavy('    '));
+    expect(guardMarkdownDepth('text\n' + heavy('    ')).includes('&#42;')).toBe(true); // a continuation line, not code
+  });
+  it('inside a list, text indented four columns after a blank line is the item\'s own paragraph and is counted', () => {
+    const text = '- item\n\n' + heavy('    ');
+    expect(guardMarkdownDepth(text)).not.toBe(text);
+    expect(guardMarkdownDepth('para\n\n' + heavy('    '))).toBe('para\n\n' + heavy('    ')); // no list: code
+  });
+  it('a fence opened at any indentation, after a list or quote marker, keeps its content out of the count', () => {
+    for (const open of ['```', '  ```', '    ```', '> ```', '- ```', '~~~~']) {
+      const text = `${open}\n${heavy()}${open.replace(/^[-> ]+/, '')}\n`;
+      expect(guardMarkdownDepth(text), JSON.stringify(open)).toBe(text);
+    }
+  });
+  it('a fence is closed by the same character only, after spaces or quote marks, and the text after it is counted again', () => {
+    const closers = ['```', '> ```', '   ```  ', '````'];
+    for (const closer of closers) {
+      const text = '```\nplain\n' + closer + '\n' + heavy();
+      expect(guardMarkdownDepth(text).includes('&#42;'), JSON.stringify(closer)).toBe(true);
+    }
+    const stillOpen = '```\nplain\n~~~\n``\n' + heavy();
+    expect(guardMarkdownDepth(stillOpen)).toBe(stillOpen);
+  });
+  it('a line over the nesting limit is not a fence opener, so what follows it is counted', () => {
+    const text = '> '.repeat(30) + '```\n' + heavy();
+    expect(guardMarkdownDepth(text).includes('&#42;')).toBe(true);
+  });
+  it('a horizontal rule ends the paragraph and is not counted', () => {
+    const text = '**a '.repeat(600) + '\n***\n' + '**a '.repeat(600);
+    expect(guardMarkdownDepth(text)).toBe(text); // two paragraphs of 600 runs, each under the cap
   });
 });
 

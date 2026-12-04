@@ -1,6 +1,6 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { guardMarkdownDepth } from './markdownGuard';
+import { guardForRender } from './markdownGuard';
 
 // Configure marked for safety and cleanliness
 marked.setOptions({
@@ -36,11 +36,37 @@ function plainTextFallback(content: string): string {
   }
 }
 
+// Tokens whose text is shown exactly as written: code, raw HTML, and the address and title of a link or picture.
+function restoreVerbatim(tokens: unknown, restore: (s: string) => string): void {
+  if (!Array.isArray(tokens)) return;
+  for (const t of tokens) {
+    if (!t || typeof t !== 'object') continue;
+    const tok = t as Record<string, unknown>;
+    if (tok.type === 'code' || tok.type === 'codespan' || tok.type === 'html') {
+      if (typeof tok.text === 'string') tok.text = restore(tok.text);
+    } else if (tok.type === 'link' || tok.type === 'image') {
+      if (typeof tok.href === 'string') tok.href = restore(tok.href);
+      if (typeof tok.title === 'string') tok.title = restore(tok.title);
+    }
+    restoreVerbatim(tok.tokens, restore);
+    restoreVerbatim(tok.items, restore);
+    restoreVerbatim(tok.header, restore);
+    if (Array.isArray(tok.rows)) for (const row of tok.rows) restoreVerbatim(row, restore);
+  }
+}
+
+function toHtml(content: string): string {
+  const guard = guardForRender(content);
+  if (!guard) return marked.parse(content) as string;
+  const tokens = marked.lexer(guard.text);
+  restoreVerbatim(tokens, guard.restore);
+  return guard.restore(marked.parser(tokens));
+}
+
 export function renderMarkdown(content: string): string {
   if (!content) return '';
   try {
-    const raw = marked.parse(guardMarkdownDepth(content)) as string;
-    return DOMPurify.sanitize(raw, SANITIZE_OPTIONS);
+    return DOMPurify.sanitize(toHtml(content), SANITIZE_OPTIONS);
   } catch {
     return plainTextFallback(content);
   }

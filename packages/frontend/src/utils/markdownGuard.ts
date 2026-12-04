@@ -1,15 +1,13 @@
 // marked (and the DOM that DOMPurify builds afterwards) recurse once per nested list or blockquote, so a short message
 // that stacks thousands of markers ("* " x 2000, "> " x 4000, "1. " x 2000) overflows the stack. This guard makes one
-// linear pass over the text and, on a line that stacks more than MAX_CONTAINER_DEPTH markers, puts a backslash in front
-// of the first marker over the limit so the rest of that line draws as ordinary text. Anything else comes back as the
-// very same string.
+// linear pass over the text and, on a line that stacks more than MAX_CONTAINER_DEPTH markers, neutralises the first
+// marker over the limit so the rest of that line draws as ordinary text; markdownEmphasis.ts does the same for emphasis
+// delimiters that would make marked slow. Anything else comes back as the very same string.
 //
-// A backslash must never land in something marked draws as code or raw HTML, where it would show. So lines are left
-// alone when they sit inside a code fence (opened at any indentation, also after a list or quote marker), inside an
-// HTML block, or are indented four columns or more (indented code, or a list item's own content). Recognising those
-// exactly is not possible in one cheap pass; where the guard is unsure it leaves the line alone, and renderMarkdown's
-// fallback catches the rare message that then still overflows.
-
+// The guard does not try to know which lines marked will treat as code or raw HTML (that is marked's whole block
+// grammar). It neutralises every such line, and renderMarkdown then puts back what it touched inside any code or HTML
+// token, so a neutralised marker can never show up in code. That is why the code is only a hint here: it decides what
+// counts towards the emphasis limit, never what is shown.
 import { EmphasisBlocks } from './markdownEmphasis';
 
 export const MAX_CONTAINER_DEPTH = 24;
@@ -119,41 +117,22 @@ function closesFence(text: string, s: number, e: number, fence: { ch: number; le
   return j >= e;
 }
 
-const BLOCK_TAGS = new Set(
-  ('address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt ' +
-    'fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link ' +
-    'main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead ' +
-    'title tr track ul').split(' '),
-);
-const RAW_TAGS = new Set(['script', 'pre', 'style', 'textarea']);
-const RAW_CLOSERS = ['</script>', '</pre>', '</style>', '</textarea>'];
-
-// Does an HTML block start at `from`? Returns what ends it: 'blank' (the next blank line), or the lower-case text
-// that ends it when it appears on a line. Null when no block starts.
-function htmlBlockStart(text: string, from: number, e: number): 'blank' | string[] | null {
-  if (text.charCodeAt(from) !== 60) return null;
-  const head = text.slice(from, Math.min(e, from + 12));
-  if (head.startsWith('<!--')) return ['-->'];
-  if (head.startsWith('<?')) return ['?>'];
-  if (head.startsWith('<![CDATA[')) return [']]>'];
-  if (/^<![A-Za-z]/.test(head)) return ['>'];
-  const m = /^<(\/?)([A-Za-z][A-Za-z0-9]*)(?=[ \t>]|\/>|$)/.exec(text.slice(from, Math.min(e, from + 40)));
-  if (!m) return null;
-  const name = m[2].toLowerCase();
-  if (!m[1] && RAW_TAGS.has(name)) return RAW_CLOSERS;
-  if (BLOCK_TAGS.has(name)) return 'blank';
-  return null;
+export interface GuardPlan {
+  /** Indexes in the text that need a backslash in front of them (a marker over the nesting limit). */
+  ins: number[];
+  /** Indexes of an emphasis delimiter that must be drawn as a plain character. */
+  rep: number[];
 }
 
-export function guardMarkdownDepth(text: string): string {
-  if (!text) return text;
+/** What to change, or null when the message needs nothing (the usual case). One linear pass. */
+export function planGuard(text: string): GuardPlan | null {
+  if (!text) return null;
   const n = text.length;
   const ins: number[] = [];
   const rep: number[] = [];
   const blocks = new EmphasisBlocks(text, ins, rep);
   let inList = false;
   let fence: { ch: number; len: number } | null = null;
-  let html: 'blank' | string[] | null = null;
   let nl = text.indexOf('\n');
   let cr = text.indexOf('\r');
   let s = 0;
@@ -165,19 +144,14 @@ export function guardMarkdownDepth(text: string): string {
     if (cr >= 0 && cr < e) e = cr;
     const next = e < n ? (text.charCodeAt(e) === 13 && text.charCodeAt(e + 1) === 10 ? e + 2 : e + 1) : n + 1;
 
-    if (html !== null) {
-      blocks.endBlock();
-      if (html === 'blank') {
-        let k = s;
-        while (k < e && isSpace(text.charCodeAt(k))) k++;
-        if (k >= e) html = null;
-      } else {
-        const low = text.slice(s, e).toLowerCase();
-        if (html.some((c) => low.includes(c))) html = null;
-      }
-    } else if (fence !== null) {
+    if (fence !== null) {
       blocks.endBlock();
       if (closesFence(text, s, e, fence)) fence = null;
+      else {
+        // Inside what looks like a fence: a marker over the limit is still neutralised, in case marked disagrees.
+        const scan = scanLine(text, s, e);
+        if (scan.at >= 0) ins.push(scan.at);
+      }
     } else {
       const scan = scanLine(text, s, e);
       if (scan.rule) {
@@ -185,34 +159,18 @@ export function guardMarkdownDepth(text: string): string {
       } else if (scan.at < 0 && scan.rest >= e) {
         blocks.endBlock(); // a blank line ends the paragraph
       } else {
-        let skipped = false;
-        let depthAt = -1;
-        // Four columns of indent is code (or a list item's own content): never put a backslash in it.
-        if (scan.at >= 0 && scan.indent < 4) depthAt = scan.at;
-        if (scan.at < 0) {
-          const f = openingFence(text, scan.rest, e);
-          if (f) {
-            fence = f;
-            skipped = true;
-          } else if (scan.depth === 0 && scan.indent < 4) {
-            const h = htmlBlockStart(text, scan.rest, e);
-            if (h) {
-              skipped = true;
-              if (h === 'blank') html = 'blank';
-              else {
-                const low = text.slice(scan.rest, e).toLowerCase();
-                if (!h.some((c) => low.includes(c))) html = h;
-              }
-            }
-          }
-        }
-        if (!skipped && scan.indent >= 4 && !inList && blocks.empty) skipped = true; // indented code
-        if (!skipped) {
+        const f = openingFence(text, scan.rest, e);
+        if (f) {
+          fence = f;
+          blocks.endBlock();
+        } else if (scan.indent >= 4 && !inList && blocks.empty) {
+          // Indented code (a hint: see the header). A marker over the limit is still neutralised.
+          blocks.endBlock();
+          if (scan.at >= 0) ins.push(scan.at);
+        } else {
           if (scan.lists > 0 && scan.indent < 4) inList = true;
           else if (scan.indent < 2 && scan.lists === 0 && blocks.empty) inList = false;
-          blocks.addLine(scan.rest, e, depthAt);
-        } else {
-          blocks.endBlock();
+          blocks.addLine(scan.rest, e, scan.at);
         }
       }
     }
@@ -220,7 +178,12 @@ export function guardMarkdownDepth(text: string): string {
     s = next;
   }
   blocks.endBlock();
-  if (ins.length === 0 && rep.length === 0) return text;
+  return ins.length === 0 && rep.length === 0 ? null : { ins, rep };
+}
+
+/** Build the text with `before` put in front of each `ins` index and `replace(char)` in place of each `rep` character. */
+function applyPlan(text: string, plan: GuardPlan, before: string, replace: (code: number) => string): string {
+  const { ins, rep } = plan;
   const parts: string[] = [];
   let copied = 0;
   let a = 0;
@@ -228,15 +191,58 @@ export function guardMarkdownDepth(text: string): string {
   while (a < ins.length || b < rep.length) {
     if (b >= rep.length || (a < ins.length && ins[a] <= rep[b])) {
       const p = ins[a++];
-      if (b < rep.length && rep[b] === p) b++; // a backslash already guards this character
-      parts.push(text.slice(copied, p), '\\');
+      if (b < rep.length && rep[b] === p) b++; // already neutralised
+      parts.push(text.slice(copied, p), before);
       copied = p;
     } else {
       const p = rep[b++];
-      parts.push(text.slice(copied, p), ENTITIES[text.charCodeAt(p)]);
+      parts.push(text.slice(copied, p), replace(text.charCodeAt(p)));
       copied = p + 1;
     }
   }
   parts.push(text.slice(copied));
   return parts.join('');
+}
+
+/** The text as markdown, with a backslash before each marker over the limit and a character reference for each delimiter given up. */
+export function guardMarkdownDepth(text: string): string {
+  const plan = planGuard(text);
+  return plan ? applyPlan(text, plan, '\\', (code) => ENTITIES[code]) : text;
+}
+
+export interface RenderGuard {
+  /** The text to lex: every change is a private-use character (below), which marked treats as an ordinary letter. */
+  text: string;
+  /** Sentinel for "a backslash went here"; removing it gives the original text. */
+  depth: string;
+  /** Sentinel for each delimiter character that was replaced. */
+  delimiter: Record<number, string>;
+  /** Turn sentinels in a string back into the original text. */
+  restore(s: string): string;
+}
+
+/**
+ * The same change as guardMarkdownDepth, but marked with characters that are not in the text, so that after lexing
+ * anything inside code, raw HTML or a link address can be put back exactly as written and the rest drawn as plain
+ * characters. Null when the message needs no change.
+ */
+export function guardForRender(text: string): RenderGuard | null {
+  const plan = planGuard(text);
+  if (!plan) return null;
+  const free: string[] = [];
+  for (let cp = 0xe000; free.length < 4 && cp <= 0xf8ff; cp++) {
+    const ch = String.fromCharCode(cp);
+    if (!text.includes(ch)) free.push(ch);
+  }
+  if (free.length < 4) return null; // a message that uses the whole private-use area: leave it to the fallback
+  const [depth, star, under, tilde] = free;
+  const delimiter: Record<number, string> = { 42: star, 95: under, 126: tilde };
+  const back: Record<string, string> = { [star]: '*', [under]: '_', [tilde]: '~', [depth]: '' };
+  const re = new RegExp(`[${free.join('')}]`, 'g');
+  return {
+    text: applyPlan(text, plan, depth, (code) => delimiter[code]),
+    depth,
+    delimiter,
+    restore: (s) => (s ? s.replace(re, (c) => back[c]) : s),
+  };
 }
