@@ -1,5 +1,6 @@
 import React, { useRef, useCallback, useEffect, useState, useMemo } from 'react';
 import { VoiceRecorder } from './VoiceRecorder';
+import { landTranscript } from './dictationBox';
 import { VoiceEndedNotice } from './VoiceEndedNotice';
 import { useChatStore } from '../store/chat';
 import { UPDATE_REFUSED_NOTICE, mergeRefused, messagesPaused, useUpdateStore } from '../store/update';
@@ -589,12 +590,13 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const handleTranscript = useCallback((text: string) => {
     const el = textareaRef.current;
     if (!el) return;
-    el.value = text;
-    autoResize();
-    setHasText(text.trim().length > 0);
-    setTimeout(() => {
-      if (el.value.trim() || attachments.length > 0) submit();
-    }, 120);
+    landTranscript({
+      getValue: () => el.value,
+      setValue: (value) => { el.value = value; autoResize(); setHasText(value.trim().length > 0); },
+      hasAttachments: () => attachments.length > 0,
+      submit,
+      after: (fn, ms) => { setTimeout(fn, ms); },
+    }, text);
   }, [attachments]);
 
   // ─── Upload logic ─────────────────────────────────────────────────────────
