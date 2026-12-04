@@ -1,0 +1,150 @@
+// The dictation recorder, driven with a fake microphone, a fake MediaRecorder and a fake socket: what it sends, when the microphone goes back,
+// and what it says (by reason) when something goes wrong. No browser, no network, no speech call.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+const sent: Array<Record<string, unknown>> = [];
+vi.mock('./socket', () => ({ send: (m: Record<string, unknown>) => { sent.push(m); } }));
+
+import { cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, ownsRecording, serverEndedRecording, startVoiceRecording, stopVoiceRecording } from './voice-recorder';
+import { getState, setState } from './store';
+
+class Track { readyState: 'live' | 'ended' = 'live'; stop() { this.readyState = 'ended'; } }
+class Stream { tracks = [new Track()]; getAudioTracks() { return this.tracks; } getTracks() { return this.tracks; } get live() { return this.tracks.every((t) => t.readyState === 'live'); } }
+const recorders: FakeRecorder[] = [];
+class FakeRecorder {
+  state: 'inactive' | 'recording' = 'inactive';
+  mimeType = 'audio/webm';
+  private on: Record<string, Array<(e?: unknown) => void>> = {};
+  constructor(public stream: Stream) { recorders.push(this); }
+  static isTypeSupported() { return true; }
+  addEventListener(name: string, fn: (e?: unknown) => void) { (this.on[name] ??= []).push(fn); }
+  start() { this.state = 'recording'; }
+  stop() { if (this.state === 'inactive') return; this.state = 'inactive'; queueMicrotask(() => this.fire('stop')); }
+  fire(name: string, e?: unknown) { for (const f of this.on[name] ?? []) f(e); }
+  chunk(bytes = 4) { this.fire('dataavailable', { data: { size: bytes, arrayBuffer: async () => new ArrayBuffer(bytes) } }); }
+}
+let streams: Stream[] = [];
+let askMic: () => Promise<Stream>;
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
+const framesOf = (type: string) => sent.filter((m) => m.type === type);
+
+beforeEach(() => {
+  sent.length = 0; recorders.length = 0; streams = [];
+  askMic = async () => { const s = new Stream(); streams.push(s); return s; };
+  vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: () => askMic() } });
+  vi.stubGlobal('MediaRecorder', class extends FakeRecorder {});
+  vi.stubGlobal('window', { setTimeout, clearTimeout });
+  setState({ connectionState: 'connected', transcription: { status: 'idle' } });
+});
+afterEach(() => { cancelVoiceRecording(); vi.unstubAllGlobals(); });
+
+describe('recording', () => {
+  it('opens a dictation recording with an id, sends its audio under that id, and ends with voice_stop', async () => {
+    const id = await startVoiceRecording();
+    expect(id).not.toBe('');
+    expect(sent[0]).toMatchObject({ type: 'voice_start', mode: 'dictation', recordingId: id });
+    recorders[0].chunk();
+    await flush();
+    stopVoiceRecording();
+    await flush();
+    expect(framesOf('voice_audio').map((m) => m.recordingId)).toEqual([id]);
+    expect(framesOf('voice_stop')).toEqual([{ type: 'voice_stop', recordingId: id }]);
+    expect(framesOf('voice_cancel')).toEqual([]);
+    expect(getState().transcription.status).toBe('processing');
+    expect(streams[0].live).toBe(false); // the microphone is handed back after the stop
+  });
+});
+
+describe('the mic lets go: cancel', () => {
+  it('ends the tracks at once, tells the server to discard, sends no stop and no more audio, and leaves the box empty', async () => {
+    const id = await startVoiceRecording();
+    recorders[0].chunk();
+    cancelVoiceRecording();
+    expect(streams[0].live).toBe(false); // synchronously: not when the last chunk has been read
+    expect(framesOf('voice_cancel')).toEqual([{ type: 'voice_cancel', recordingId: id }]);
+    recorders[0].chunk(); // a chunk that was already on its way
+    await flush();
+    expect(framesOf('voice_stop')).toEqual([]);
+    expect(framesOf('voice_audio').length).toBeLessThanOrEqual(1);
+    expect(framesOf('voice_cancel').length).toBe(1);
+    expect(getState().transcription).toEqual({ status: 'idle' });
+    expect(ownsRecording(id)).toBe(false); // a late notice for it is not shown
+  });
+
+  it('leaving while the permission prompt is up: the microphone that arrives afterwards is handed straight back and nothing starts', async () => {
+    let allow!: (s: Stream) => void;
+    askMic = () => new Promise<Stream>((r) => { allow = r; });
+    const starting = startVoiceRecording();
+    await flush();
+    cancelVoiceRecording();
+    const late = new Stream(); streams.push(late);
+    allow(late);
+    expect(await starting).toBe('');
+    expect(late.live).toBe(false);
+    expect(framesOf('voice_start')).toEqual([]);
+    expect(recorders.length).toBe(0);
+  });
+
+  it('a late event of a cancelled recording cannot act for the next one', async () => {
+    const first = await startVoiceRecording();
+    cancelVoiceRecording();
+    const second = await startVoiceRecording();
+    expect(second).not.toBe(first);
+    await flush(); // the first recorder's stop event arrives now
+    expect(framesOf('voice_stop')).toEqual([]);
+    expect(framesOf('voice_cancel').filter((m) => m.recordingId === second)).toEqual([]);
+    expect(streams[1].live).toBe(true);
+  });
+});
+
+describe('the server ends a recording', () => {
+  it.each(['idle', 'too_long'] as const)('%s: the recorder stops, the mic is released, nothing more is sent, and the reason is kept for the sentence', async (reason) => {
+    const id = await startVoiceRecording();
+    serverEndedRecording(id, reason);
+    await flush();
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_stop')).toEqual([]);
+    expect(framesOf('voice_cancel')).toEqual([]);
+    expect(getState().transcription).toMatchObject({ status: 'error', reason });
+  });
+  it('a notice for some other recording changes nothing', async () => {
+    await startVoiceRecording();
+    serverEndedRecording('someone-else', 'idle');
+    expect(getState().transcription.status).toBe('recording');
+    expect(streams[0].live).toBe(true);
+  });
+});
+
+describe('when it cannot start', () => {
+  it('offline: the mic does not open, the reason is offline, and a tap once the line is back records', async () => {
+    setState({ connectionState: 'reconnecting' });
+    expect(await startVoiceRecording()).toBe('');
+    expect(streams.length).toBe(0);
+    expect(getState().transcription).toMatchObject({ status: 'error', reason: 'offline' });
+    setState({ connectionState: 'connected' });
+    expect(await startVoiceRecording()).not.toBe('');
+    expect(streams.length).toBe(1);
+  });
+  it('a blocked mic and a missing mic are told apart by reason', async () => {
+    askMic = async () => { throw Object.assign(new Error('x'), { name: 'NotAllowedError' }); };
+    await expect(startVoiceRecording()).rejects.toBeTruthy();
+    expect(getState().transcription.reason).toBe('mic_blocked');
+    askMic = async () => { throw Object.assign(new Error('x'), { name: 'NotFoundError' }); };
+    await expect(startVoiceRecording()).rejects.toBeTruthy();
+    expect(getState().transcription.reason).toBe('no_mic');
+  });
+  it('a connection that drops mid-recording lets the mic go and says the connection dropped, not that nothing was recorded', async () => {
+    await startVoiceRecording();
+    connectionLostWhileRecording();
+    await flush();
+    expect(streams[0].live).toBe(false);
+    expect(getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
+    expect(framesOf('voice_stop')).toEqual([]);
+  });
+  it('clearing the notice returns to idle', async () => {
+    setState({ connectionState: 'disconnected' });
+    await startVoiceRecording();
+    clearTranscription();
+    expect(getState().transcription).toEqual({ status: 'idle' });
+  });
+});

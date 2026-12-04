@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: fewer server events.
+// Modified for Sanctum, 2026: fewer events, dictation reasons.
 // Aerie protocol types — mirrors packages/shared/src/{types,protocol}.ts.
 // Copied (not imported) so the phone package stays build-independent of the
 // shared workspace. Keep in sync with the backend contract. The toy road's
@@ -129,7 +129,7 @@ export type ClientMessage =
   | { type: 'read'; threadId: string; beforeId: string }
   | { type: 'switch_thread'; threadId: string }
   | { type: 'create_thread'; name: string; threadType: 'named'; companionIds?: string[] }
-  | { type: 'voice_start'; mimeType?: string; mode?: 'dictation' | 'conversation'; recordingId?: string; analyzeTone?: boolean }
+  | { type: 'voice_start'; mimeType?: string; mode?: 'dictation'; recordingId?: string; analyzeTone?: boolean }
   | { type: 'voice_audio'; data: string; recordingId?: string }
   | { type: 'voice_stop'; recordingId?: string }
   | { type: 'voice_cancel'; recordingId?: string }
@@ -174,7 +174,7 @@ export type ServerMessage =
   | { type: 'voice_audio'; data: string }
   | { type: 'voice_transcript'; text: string }
   | { type: 'voice_mode_ack'; enabled: boolean }
-  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; prosody?: Record<string, number>; prosodyStatus?: 'complete' | 'unavailable'; recordingId?: string }
+  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string; mode?: 'dictation'; prosody?: Record<string, number>; prosodyStatus?: 'complete' | 'unavailable'; recordingId?: string }
   | { type: 'tts_start'; messageId: string }
   | { type: 'tts_audio'; messageId: string; data: string; final: boolean }
   | { type: 'tts_end'; messageId: string }

@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: no toys or voice.
+// Modified for Sanctum, 2026: no toys, dictation only.
 // Aerie WebSocket client.
 // Owns the single socket, heartbeat, reconnect, and the server-message handler.
 // Reactive state lives in store.ts; connection internals are module-local here.
@@ -10,6 +10,8 @@ import type { ClientMessage, ServerMessage, Message, ThreadSummary } from './pro
 import { withMissedReadMarks } from './read-marks';
 import { messagePreviewText } from '@aerie/shared';
 import { getState, setState } from './store';
+import { ownsRecording, serverEndedRecording } from './voice-recorder';
+import { isVoiceReason } from '../lib/voice-lines';
 import { buildStreamingSegments } from './hooks';
 import { apiFetch } from './api';
 import { previewText } from '../lib/thread-list';
@@ -694,7 +696,24 @@ function handleMessage(event: MessageEvent): void {
       setState({ systemStatus: msg.status });
       break;
 
-    // Everything else the server says (approvals, canvas, voice and so on) is ignored here.
+    // The words of a dictation, or why there are none. A notice about a recording that is not the one on screen (cancelled, replaced, left
+    // behind) is not shown. A recording the server ended (idle, too long) stops the recorder and lets the mic go; the rest fill the store.
+    case 'transcription_status': {
+      if (!ownsRecording(msg.recordingId)) break;
+      if (msg.status === 'error' && (msg.reason === 'idle' || msg.reason === 'too_long')) { serverEndedRecording(msg.recordingId, msg.reason); break; }
+      setState({
+        transcription: {
+          status: msg.status,
+          text: msg.text,
+          error: msg.error,
+          reason: isVoiceReason(msg.reason) ? msg.reason : undefined,
+          recordingId: msg.recordingId,
+        },
+      });
+      break;
+    }
+
+    // Everything else the server says (approvals, canvas and so on) is ignored here.
     default:
       break;
   }
