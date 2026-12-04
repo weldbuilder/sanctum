@@ -1022,14 +1022,21 @@ export const HEDGEWITCH_PAPER_PLATES = [
 /** The paper a Hedgewitch plate wears: the rose for "You", the cream for everything else. */
 export const hedgewitchPaperOf = (selector: string): TextureLayer => selector === '.message.user' ? HEDGEWITCH_USER_PAPER : HEDGEWITCH_SUBSTRATE;
 
+/** The composer's notice strip in Hedgewitch: the chat bar's paper (the --composer-bg gradient's two stops), the error ink and the lavender edge. */
+export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'] } as const;
+
 export function hedgewitchTexturedPairs(): PairSpec[] {
-  return HEDGEWITCH_PAPER_PLATES.flatMap(p => textureComposites(p.base, hedgewitchPaperOf(p.selector)).flatMap((bg, i) => [
+  const notice: PairSpec[] = HEDGEWITCH_NOTICE.paper.flatMap((bg, i) => [
+    { id: `notice error ink on the chat bar paper bound ${i}`, fg: HEDGEWITCH_NOTICE.ink, bg, min: TEXT_MIN },
+    { id: `notice edge on the chat bar paper bound ${i}`, fg: HEDGEWITCH_NOTICE.edge, bg, min: CONTROL_MIN },
+  ]);
+  return [...notice, ...HEDGEWITCH_PAPER_PLATES.flatMap(p => textureComposites(p.base, hedgewitchPaperOf(p.selector)).flatMap((bg, i) => [
     ...p.inks.map((fg, n) => ({ id: `${p.selector} ink ${n} paper bound ${i}`, fg, bg, min: TEXT_MIN })),
     ...(p.selector === '.message.user' ? [{ id: `.message.user edited metadata paper bound ${i}`, fg: '#3b2f52', bg, min: TEXT_MIN }] : []),
     { id: `${p.selector} focus paper bound ${i}`, fg: '#4a3b6e', bg, min: CONTROL_MIN },
     // The rose bubble's edge is the deeper lavender (the paler one is too light for the rose paper); the rest keep the control border.
     { id: `${p.selector} boundary paper bound ${i}`, fg: p.selector === '.message.user' ? '#57477a' : '#85734f', bg, min: CONTROL_MIN },
-  ]));
+  ]))];
 }
 
 /** The menu's ink, as in the demo's gilt menu: the chrome's own ink drawn toward the skin's metal (Celestial's and Crimson
