@@ -37,7 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { bindVoiceRecording, type VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, voiceModeOf, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -457,7 +457,8 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
 
         // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio frames come several a second, so
         // they count only there; start and stop are rare and count in both.
-        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt') {
+        // A cancel is exempt: it only frees what was held, and a cancel that was dropped would leave the recording to run on.
+        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt' && msgType !== 'voice_cancel') {
           if (!extWs.voice.allowFrame()) {
             sendError(extWs, 'rate_limited', 'Too many messages');
             return;
@@ -528,6 +529,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
             registry.touchUserActivity();
             registry.touchUserWebActivity();
             await handleVoiceStop(extWs, agent, clientMsg);
+            break;
+          case 'voice_cancel':
+            handleVoiceCancel(extWs, clientMsg);
             break;
           case 'voice_mode':
             handleVoiceMode(extWs, clientMsg);
@@ -970,8 +974,8 @@ function handleVoiceStart(
   ws: ExtendedWebSocket,
   msg: Extract<ClientMessage, { type: 'voice_start' }>
 ): void {
-  // A malformed recording id is refused: nothing starts.
-  ws.voice.start(msg.recordingId);
+  // A malformed recording id is refused: nothing starts. `mode: 'dictation'` marks a recording whose words go back to this socket only.
+  ws.voice.start(msg.recordingId, voiceModeOf((msg as { mode?: unknown }).mode));
   // The mimeType will be inferred from the first audio chunk or set by client
 }
 
@@ -982,43 +986,61 @@ function handleVoiceAudio(
   ws.voice.audio(msg.recordingId, Buffer.from(typeof msg.data === 'string' ? msg.data : '', 'base64'));
 }
 
+/** The client throws the open recording away: it is freed, nothing is transcribed, and nothing is said back. */
+function handleVoiceCancel(
+  ws: ExtendedWebSocket,
+  msg: Extract<ClientMessage, { type: 'voice_cancel' }>
+): void {
+  ws.voice.cancel(msg.recordingId);
+}
+
 async function handleVoiceStop(
   ws: ExtendedWebSocket,
   agentService: AgentService,
   msg: Extract<ClientMessage, { type: 'voice_stop' }>
 ): Promise<void> {
+  // What the open recording is for, and its id, are read before the stop frees them.
+  const dictation = ws.voice.mode === 'dictation';
+  const recordingId = ws.voice.id;
   // A stop that does not name the open recording (a late one from an abandoned recording) changes nothing.
   const chunks = ws.voice.stop(msg.recordingId);
   if (!chunks) return;
 
+  // Every status frame names the recording it is about (when the client gave an id) and, when it is an error, a machine-readable reason.
+  const tell = (frame: Record<string, unknown>) => {
+    const out: ServerMessage = { type: 'transcription_status', ...frame, ...(recordingId !== undefined && { recordingId }), ...(dictation && { mode: 'dictation' }) } as ServerMessage;
+    ws.send(JSON.stringify(out));
+  };
+
   if (chunks.length === 0) {
-    const statusMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'error',
-      error: 'No audio data received',
-    };
-    ws.send(JSON.stringify(statusMsg));
+    tell({ status: 'error', error: 'No audio data received', reason: 'no_audio' });
     return;
   }
 
   // Notify client that transcription is processing
-  const processingMsg: ServerMessage = {
-    type: 'transcription_status',
-    status: 'processing',
-  };
-  ws.send(JSON.stringify(processingMsg));
+  tell({ status: 'processing' });
 
   // Concatenate all chunks
   const audioBuffer = Buffer.concat(chunks);
 
   const voiceServiceInstance = voiceInstance();
   if (!voiceServiceInstance?.canTranscribe) {
-    const errorMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'error',
-      error: 'Transcription not configured — set GROQ_API_KEY in .env',
-    };
-    ws.send(JSON.stringify(errorMsg));
+    tell({ status: 'error', error: 'Transcription not configured — set GROQ_API_KEY in .env', reason: 'not_configured' });
+    return;
+  }
+
+  // Dictation: transcribe, give the words back to this socket, and stop. No prosody call (nothing uses it), nothing sent to the companion,
+  // nothing stored.
+  if (dictation) {
+    try {
+      const transcript = await voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType);
+      if (!transcript.trim()) { tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' }); return; }
+      tell({ status: 'complete', text: transcript });
+    } catch (error) {
+      // The provider's own words stay in the log: the client words its own sentence from the reason.
+      console.error('[Voice] Dictation transcription error:', error);
+      tell({ status: 'error', error: 'Transcription failed', reason: 'failed' });
+    }
     return;
   }
 
@@ -1043,12 +1065,7 @@ async function handleVoiceStop(
     ws.prosodyAbort = null;
 
     if (!transcript.trim()) {
-      const emptyMsg: ServerMessage = {
-        type: 'transcription_status',
-        status: 'error',
-        error: 'No speech detected',
-      };
-      ws.send(JSON.stringify(emptyMsg));
+      tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' });
       return;
     }
 
@@ -1056,13 +1073,7 @@ async function handleVoiceStop(
       console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
     }
 
-    const completeMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'complete',
-      text: transcript,
-      ...(prosody && { prosody }),
-    };
-    ws.send(JSON.stringify(completeMsg));
+    tell({ status: 'complete', text: transcript, ...(prosody && { prosody }) });
 
     // Route the transcript into the agent as a normal user message.
     // Reuses handleMessageSend so the transcript is stored, broadcast, and
@@ -1082,12 +1093,7 @@ async function handleVoiceStop(
     await handleMessageSend(voiceMessage, ws, agentService);
   } catch (error) {
     console.error('[Voice] Transcription error:', error);
-    const errorMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'error',
-      error: error instanceof Error ? error.message : 'Transcription failed',
-    };
-    ws.send(JSON.stringify(errorMsg));
+    tell({ status: 'error', error: error instanceof Error ? error.message : 'Transcription failed', reason: 'failed' });
   }
 }
 

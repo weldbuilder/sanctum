@@ -29,6 +29,17 @@ export const VOICE_FRAMES_PER_MIN = 600;
 /** Why the server ended a recording itself. The client words its own sentence from this; it never shows server text. */
 export type VoiceEndReason = 'idle' | 'too_long';
 
+/**
+ * What a recording is for. `dictation`: the transcript goes back to the socket that recorded it and nothing else happens (it is not sent to the
+ * companion and not stored). No mode: the transcript is posted to the companion as a message, as it always was.
+ */
+export type VoiceMode = 'dictation';
+
+/** The mode a client may name on `voice_start`: only `dictation` is known, anything else means the old behaviour. */
+export function voiceModeOf(given: unknown): VoiceMode | undefined {
+  return given === 'dictation' ? 'dictation' : undefined;
+}
+
 /** The ids a client may give a recording: short, plain, no spaces. One definition, used for start, audio and stop. */
 export function validRecordingId(id: unknown): id is string {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -47,6 +58,8 @@ export function namesOpenRecording(openId: string | undefined, given: unknown): 
 export class VoiceRecording {
   open = false;
   id: string | undefined;
+  /** What the open recording is for (see VoiceMode). */
+  mode: VoiceMode | undefined;
   chunks: Buffer[] = [];
   /** Bytes held in `chunks`. */
   bytes = 0;
@@ -56,7 +69,7 @@ export class VoiceRecording {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
-  constructor(private readonly onEnded: (reason: VoiceEndReason) => void = () => {}) {}
+  constructor(private readonly onEnded: (reason: VoiceEndReason, id: string | undefined) => void = () => {}) {}
 
   /**
    * Count one voice frame against this socket's allowance. False when the allowance for the minute is spent: the caller drops the frame.
@@ -69,11 +82,12 @@ export class VoiceRecording {
   }
 
   /** Begin a new recording, dropping whatever the last one held. False (and nothing changes) when the id is malformed. */
-  start(id: unknown): boolean {
+  start(id: unknown, mode?: VoiceMode): boolean {
     if (id !== undefined && !validRecordingId(id)) return false;
     this.reset();
     this.open = true;
     this.id = id;
+    this.mode = mode;
     this.startedAt = Date.now();
     this.armIdle();
     return true;
@@ -100,6 +114,17 @@ export class VoiceRecording {
     return chunks;
   }
 
+  /**
+   * The client throws the open recording away (it was cancelled, or the person left). Everything held is freed and nothing is said back: the
+   * client asked for it, and a notice now would reach a screen that has moved on. False, and nothing changes, when the cancel does not name
+   * the open recording (a late one for a recording already replaced) or nothing is open.
+   */
+  cancel(id: unknown): boolean {
+    if (!this.open || !namesOpenRecording(this.id, id)) return false;
+    this.reset();
+    return true;
+  }
+
   private armIdle(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => this.end('idle'), VOICE_IDLE_MS);
@@ -108,8 +133,9 @@ export class VoiceRecording {
 
   /** The server ends the recording: everything held is freed, then the client is told why. */
   private end(reason: VoiceEndReason): void {
+    const id = this.id;
     this.reset();
-    this.onEnded(reason);
+    this.onEnded(reason, id);
   }
 
   /** Free everything held, and stop the timer. */
@@ -117,6 +143,7 @@ export class VoiceRecording {
     if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     this.open = false;
     this.id = undefined;
+    this.mode = undefined;
     this.chunks = [];
     this.bytes = 0;
   }
@@ -136,9 +163,9 @@ export interface VoiceSocket {
  * and its timer, is freed.
  */
 export function bindVoiceRecording(ws: VoiceSocket): VoiceRecording {
-  const recording = new VoiceRecording((reason) => {
+  const recording = new VoiceRecording((reason, id) => {
     if (ws.readyState !== ws.OPEN) return;
-    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason }));
+    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, ...(id !== undefined && { recordingId: id }) }));
   });
   const free = () => recording.reset();
   ws.once('close', free);

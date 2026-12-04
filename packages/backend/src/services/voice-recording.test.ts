@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { bindVoiceRecording, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { voiceModeOf, bindVoiceRecording, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -266,7 +266,7 @@ describe('a socket and its recording', () => {
     const r = bindVoiceRecording(ws as any);
     r.start('a');
     vi.advanceTimersByTime(VOICE_IDLE_MS);
-    expect(sent).toEqual([{ type: 'transcription_status', status: 'error', error: 'Recording ended', reason: 'idle' }]);
+    expect(sent).toEqual([{ type: 'transcription_status', status: 'error', error: 'Recording ended', reason: 'idle', recordingId: 'a' }]);
   });
   it('frees the audio and the timer when the socket closes, and says nothing to a closed socket', () => {
     vi.useFakeTimers();
@@ -300,5 +300,47 @@ describe('a socket and its recording', () => {
     expect(vi.getTimerCount()).toBe(1);
     ws.emit('close');
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe('dictation mode and cancel', () => {
+  it('remembers the mode of the open recording and forgets it when the recording ends', () => {
+    const r = new VoiceRecording();
+    r.start('a', 'dictation');
+    expect(r.mode).toBe('dictation');
+    r.stop('a');
+    expect(r.mode).toBeUndefined();
+    r.start('b');
+    expect(r.mode).toBeUndefined();
+  });
+  it('only dictation is a known mode', () => {
+    expect(voiceModeOf('dictation')).toBe('dictation');
+    for (const other of ['conversation', 'DICTATION', '', 7, null, undefined, {}]) expect(voiceModeOf(other), String(other)).toBeUndefined();
+  });
+  it('cancel frees what was held and says nothing; one for another recording, or with nothing open, changes nothing', () => {
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    expect(r.cancel('x')).toBe(false);
+    r.start('x', 'dictation');
+    r.audio('x', chunk(40));
+    expect(r.cancel('other')).toBe(false);
+    expect(r.cancel('bad id')).toBe(false);
+    expect(r.open).toBe(true);
+    expect(r.cancel('x')).toBe(true);
+    expect(r.open).toBe(false);
+    expect(r.chunks).toHaveLength(0);
+    expect(r.stop('x')).toBeNull();
+    expect(ended).toEqual([]);
+  });
+  it('a cancelled recording is never reported idle later', () => {
+    vi.useFakeTimers();
+    try {
+      const ended: string[] = [];
+      const r = new VoiceRecording((why) => ended.push(why));
+      r.start('x');
+      r.cancel('x');
+      vi.advanceTimersByTime(VOICE_IDLE_MS * 2);
+      expect(ended).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 });

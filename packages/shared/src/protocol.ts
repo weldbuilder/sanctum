@@ -12,6 +12,9 @@ export interface CommandRegistryEntry {
   clientOnly?: boolean;  // true = handled in frontend, no server round-trip
 }
 
+/** Why a transcription ended in an error. The client words its own sentence from this; it never matches on the wording of `error`. */
+export type TranscriptionReason = 'idle' | 'too_long' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed';
+
 // --- Client -> Server ---
 
 export type ClientMessage =
@@ -22,9 +25,10 @@ export type ClientMessage =
   | { type: 'read'; threadId: string; beforeId: string }
   | { type: 'switch_thread'; threadId: string }
   | { type: 'create_thread'; name: string; threadType: 'named' }
-  | { type: 'voice_start'; recordingId?: string }
+  | { type: 'voice_start'; recordingId?: string; mode?: 'dictation' }
   | { type: 'voice_audio'; data: string; recordingId?: string }
   | { type: 'voice_stop'; recordingId?: string }
+  | { type: 'voice_cancel'; recordingId?: string }
   | { type: 'voice_interrupt' }
   | { type: 'voice_mode'; enabled: boolean }
   | { type: 'sync'; lastSeenSequence: number; threadId: string }
@@ -65,7 +69,7 @@ export type ServerMessage =
   | { type: 'voice_audio'; data: string }
   | { type: 'voice_transcript'; text: string }
   | { type: 'voice_mode_ack'; enabled: boolean }
-  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: 'idle' | 'too_long'; prosody?: Record<string, number> }
+  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: TranscriptionReason; recordingId?: string; mode?: 'dictation'; prosody?: Record<string, number> }
   | { type: 'tts_start'; messageId: string }
   | { type: 'tts_audio'; messageId: string; data: string; final: boolean }
   | { type: 'tts_end'; messageId: string }
@@ -107,7 +111,7 @@ export function isClientMessage(data: unknown): data is ClientMessage {
   const validTypes = [
     'message', 'edit_message', 'delete_message', 'typing', 'read',
     'switch_thread', 'create_thread', 'voice_start', 'voice_audio',
-    'voice_stop', 'voice_interrupt', 'voice_mode', 'sync', 'ping', 'request_status',
+    'voice_stop', 'voice_cancel', 'voice_interrupt', 'voice_mode', 'sync', 'ping', 'request_status',
     'canvas_create', 'canvas_update', 'canvas_update_title', 'canvas_delete', 'canvas_list',
     'add_reaction', 'remove_reaction', 'pin_thread', 'unpin_thread', 'visibility',
     'stop_generation', 'mcp_reconnect', 'mcp_toggle', 'rewind_files', 'command',
