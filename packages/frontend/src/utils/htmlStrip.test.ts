@@ -52,9 +52,11 @@ describe('htmlToPlainText', () => {
   });
 
   it('stays linear on long runs that never close (the regexes took 4 to 14 s at 100,000)', () => {
-    const shapes = ['<', '<style', '<script', '<>', '<style>', '<a ', '<style</style', '>'.repeat(1), '<STYLE<SCRIPT'];
-    for (const piece of shapes) {
-      const text = piece.repeat(Math.ceil(2_000_000 / piece.length));
+    // A scan without its "nothing closes after this" stop rereads to the end from every opener: about 20 s for a million
+    // "<" and about 18 s for 700,000 characters of "<style". The sizes below keep that mutant to tens of seconds.
+    const shapes: [string, number][] = [['<', 2_000_000], ['<style', 700_000], ['<script', 700_000], ['<>', 2_000_000], ['<style>', 700_000], ['<a ', 2_000_000], ['<style</style', 700_000], ['>', 2_000_000], ['<STYLE<SCRIPT', 700_000]];
+    for (const [piece, size] of shapes) {
+      const text = piece.repeat(Math.ceil(size / piece.length));
       const t = performance.now();
       htmlToPlainText(text);
       expect(performance.now() - t, JSON.stringify(piece)).toBeLessThan(1500);

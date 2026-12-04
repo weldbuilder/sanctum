@@ -107,6 +107,9 @@ describe('replaceMarkdownLinks is linear on the shapes that make a naive scan qu
     for (const { options } of VARIANTS) {
       const opener = options.picture ? '![' : '[';
       const shapes = [
+        // No "]" anywhere after: a scan that retries from the next opener rereads to the end each time (about 25 s at
+        // 2,000,000 characters); the real one stops at once. The shape with no ")" after "](" is the last one.
+        opener.repeat(2_000_000 / opener.length),
         opener.repeat(2_000_000 / opener.length) + ']a',
         opener.repeat(2_000_000 / opener.length) + ']()',
         opener.repeat(2_000_000 / opener.length) + '](x',
