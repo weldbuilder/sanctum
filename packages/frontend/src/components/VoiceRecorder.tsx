@@ -40,7 +40,8 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const processing = transcription.status === 'processing';
-  const transcriptionError = transcription.status === 'error' ? transcription.error : null;
+  // A recording the server ended is explained in the composer (VoiceEndedNotice); it is not also a badge here.
+  const transcriptionFailed = transcription.status === 'error' && !transcription.reason;
 
   // When transcription completes, fire callback and reset
   useEffect(() => {
@@ -49,6 +50,17 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
       clearTranscription();
     }
   }, [transcription.status, transcription.text, onTranscript, clearTranscription]);
+
+  // The server ended the recording (idle, too long): stop at once, release the mic, and send nothing more for it.
+  useEffect(() => {
+    if (!transcription.reason) return;
+    sessionRef.current?.serverEndedRecording();
+    setRecording(false);
+    if (durationIntervalRef.current) {
+      clearInterval(durationIntervalRef.current);
+      durationIntervalRef.current = null;
+    }
+  }, [transcription.reason]);
 
   const stopRecording = useCallback(() => {
     sessionRef.current?.requestStop();
@@ -126,7 +138,8 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
     };
   }, []);
 
-  const displayError = localError ?? transcriptionError;
+  // Never the server's or a provider's own words: a fixed line.
+  const displayError = localError ?? (transcriptionFailed ? 'The recording could not be turned into text. Tap the mic to try again.' : null);
 
   return (
     <>

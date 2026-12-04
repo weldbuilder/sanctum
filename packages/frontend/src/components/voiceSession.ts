@@ -167,3 +167,29 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
     throw err;
   }
 }
+
+// ─── What the person is told when the server ends a recording ───────────────
+
+export type VoiceEndReason = 'idle' | 'too_long';
+
+/** Plain, kind sentences by reason. The server's own wording and any provider text are never shown. */
+export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
+  if (reason === 'idle') return 'The recording stopped because no sound was arriving. Tap the mic to try again.';
+  if (reason === 'too_long') return 'That recording reached the length limit, so it was stopped.';
+  return null;
+}
+
+export interface TranscriptionView {
+  status: 'idle' | 'processing' | 'complete' | 'error';
+  text: string | null;
+  error: string | null;
+  reason: VoiceEndReason | null;
+}
+
+/** The store's view of a `transcription_status` message. A `reason` is kept only when it is one we have a sentence for. */
+export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string }): TranscriptionView {
+  if (m.status === 'processing') return { status: 'processing', text: null, error: null, reason: null };
+  if (m.status === 'complete') return { status: 'complete', text: m.text ?? null, error: null, reason: null };
+  const reason = m.reason === 'idle' || m.reason === 'too_long' ? m.reason : null;
+  return { status: 'error', text: null, error: m.error ?? 'Transcription failed', reason };
+}
