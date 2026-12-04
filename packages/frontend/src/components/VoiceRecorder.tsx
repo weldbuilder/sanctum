@@ -12,7 +12,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../store/chat';
-import { VoiceSession, readBlobBase64 } from './voiceSession';
+import { TapGuard, VoiceSession, readBlobBase64, stopTracks, withMic } from './voiceSession';
 
 interface Props {
   onTranscript: (text: string) => void;
@@ -35,6 +35,8 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   const [localError, setLocalError] = useState<string | null>(null);
 
   const sessionRef = useRef<VoiceSession | null>(null);
+  const tapGuardRef = useRef(new TapGuard());
+  const mountedRef = useRef(true);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const processing = transcription.status === 'processing';
@@ -62,37 +64,41 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
     clearTranscription();
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
-      });
+      await withMic(
+        () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }),
+        (stream) => {
+          // The screen went away while the browser was asking: do not start, and let withMic release the mic.
+          if (!mountedRef.current) return false;
 
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : MediaRecorder.isTypeSupported('audio/webm')
-        ? 'audio/webm'
-        : 'audio/mp4'; // Safari fallback
+          const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+            ? 'audio/webm;codecs=opus'
+            : MediaRecorder.isTypeSupported('audio/webm')
+            ? 'audio/webm'
+            : 'audio/mp4'; // Safari fallback
 
-      const mr = new MediaRecorder(stream, { mimeType });
-      const session = new VoiceSession({
-        send,
-        readChunk: readBlobBase64,
-        stopRecorder: () => { if (mr.state !== 'inactive') mr.stop(); },
-        releaseMic: () => stream.getTracks().forEach(track => track.stop()),
-      });
-      sessionRef.current = session;
+          const mr = new MediaRecorder(stream, { mimeType });
+          const session = new VoiceSession({
+            send,
+            readChunk: readBlobBase64,
+            stopRecorder: () => { if (mr.state !== 'inactive') mr.stop(); },
+            releaseMic: () => stopTracks(stream),
+          });
+          sessionRef.current = session;
 
-      session.begin();
+          session.begin();
 
-      mr.ondataavailable = (event) => {
-        if (event.data.size > 0) session.chunk(event.data);
-      };
-      mr.onstop = () => session.recorderStopped();
-      mr.onerror = () => stopRecording();
+          mr.ondataavailable = (event) => {
+            if (event.data.size > 0) session.chunk(event.data);
+          };
+          mr.onstop = () => session.recorderStopped();
+          mr.onerror = () => stopRecording();
 
-      mr.start(250);
-      setRecording(true);
-      setDuration(0);
-      durationIntervalRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+          mr.start(250);
+          setRecording(true);
+          setDuration(0);
+          durationIntervalRef.current = setInterval(() => setDuration(d => d + 1), 1000);
+        },
+      );
     } catch (err) {
       if (err instanceof DOMException && err.name === 'NotAllowedError') {
         setLocalError('Microphone access denied');
@@ -102,14 +108,19 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
     }
   }, [send, clearTranscription, stopRecording]);
 
+  // The tap guard keeps a second tap from starting a second recording while the first is still opening the mic; it is always released.
   const toggle = useCallback(() => {
-    if (recording) stopRecording();
-    else void startRecording();
+    void tapGuardRef.current.run(async () => {
+      if (recording) stopRecording();
+      else await startRecording();
+    });
   }, [recording, startRecording, stopRecording]);
 
   // Clean up on unmount
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       sessionRef.current?.requestStop();
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
     };

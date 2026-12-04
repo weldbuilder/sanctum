@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { CHUNK_READ_MS, STOP_WAIT_MS, VoiceSession, type VoiceSessionDeps } from './voiceSession';
+import { CHUNK_READ_MS, STOP_WAIT_MS, TapGuard, VoiceSession, withMic, type VoiceSessionDeps } from './voiceSession';
 
 // Every test builds its own session and its own list of sent messages: nothing is shared between tests, so a late stop from one test cannot land in another's list.
 function make(readChunk?: VoiceSessionDeps['readChunk']) {
@@ -146,5 +146,53 @@ describe('VoiceSession', () => {
     session.recorderStopped();
     expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
     expect(released).toBe(1);
+  });
+});
+
+describe('TapGuard', () => {
+  it('ignores a second tap while the first is under way, and lets the next one in afterwards', async () => {
+    const guard = new TapGuard();
+    let finish!: () => void;
+    let runs = 0;
+    const first = guard.run(() => new Promise<void>((r) => { runs++; finish = r; }));
+    expect(await guard.run(async () => { runs++; })).toBe(false);
+    finish();
+    expect(await first).toBe(true);
+    expect(runs).toBe(1);
+    expect(await guard.run(async () => { runs++; })).toBe(true);
+    expect(runs).toBe(2);
+  });
+  it('is released when the work throws', async () => {
+    const guard = new TapGuard();
+    await expect(guard.run(async () => { throw new Error('mic refused'); })).rejects.toThrow('mic refused');
+    expect(guard.busy).toBe(false);
+    expect(await guard.run(() => {})).toBe(true);
+  });
+  it('is released when the work throws before its first await', async () => {
+    const guard = new TapGuard();
+    await expect(guard.run(() => { throw new Error('sync'); })).rejects.toThrow('sync');
+    expect(guard.busy).toBe(false);
+  });
+});
+
+describe('withMic', () => {
+  const stream = () => { const stops = { n: 0 }; return { stops, s: { getTracks: () => [{ stop: () => { stops.n++; } }, { stop: () => { stops.n++; } }] } }; };
+  it('stops every track when the recorder cannot be set up', async () => {
+    const { s, stops } = stream();
+    await expect(withMic(async () => s, () => { throw new Error('no MediaRecorder'); })).rejects.toThrow();
+    expect(stops.n).toBe(2);
+  });
+  it('stops every track when the screen is gone before the mic opened', async () => {
+    const { s, stops } = stream();
+    expect(await withMic(async () => s, () => false)).toBe(false);
+    expect(stops.n).toBe(2);
+  });
+  it('leaves the tracks running when setup succeeds', async () => {
+    const { s, stops } = stream();
+    expect(await withMic(async () => s, () => {})).toBe(true);
+    expect(stops.n).toBe(0);
+  });
+  it('a refused mic leaves nothing to stop and passes the refusal on', async () => {
+    await expect(withMic(async () => { throw new DOMException('no', 'NotAllowedError'); }, () => {})).rejects.toThrow();
   });
 });

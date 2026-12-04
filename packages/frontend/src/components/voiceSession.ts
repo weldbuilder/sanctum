@@ -125,3 +125,45 @@ export function readBlobBase64(blob: Blob): Promise<string | null> {
     reader.readAsDataURL(blob);
   });
 }
+
+/**
+ * The tap guard: while one tap's work (asking for the microphone, starting or stopping) is under way, a second tap does nothing.
+ * It is released in a `finally`, so a throw, a refusal or an early return can never leave the mic button dead.
+ */
+export class TapGuard {
+  busy = false;
+  async run(work: () => Promise<void> | void): Promise<boolean> {
+    if (this.busy) return false;
+    this.busy = true;
+    try {
+      await work();
+      return true;
+    } finally {
+      this.busy = false;
+    }
+  }
+}
+
+/** Stop every track of a stream. Safe to call twice. */
+export function stopTracks(stream: { getTracks: () => { stop: () => void }[] }): void {
+  for (const t of stream.getTracks()) { try { t.stop(); } catch { /* already stopped */ } }
+}
+
+/**
+ * Hand a freshly opened microphone to `setup`. If `setup` throws, or says the screen is gone (returns false), the tracks are stopped
+ * here, so the mic indicator never stays lit for a recording that did not start.
+ */
+export async function withMic<S extends { getTracks: () => { stop: () => void }[] }>(
+  open: () => Promise<S>,
+  setup: (stream: S) => boolean | void,
+): Promise<boolean> {
+  const stream = await open();
+  try {
+    const ok = setup(stream);
+    if (ok === false) { stopTracks(stream); return false; }
+    return true;
+  } catch (err) {
+    stopTracks(stream);
+    throw err;
+  }
+}
