@@ -29,6 +29,7 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   const send = useChatStore(s => s.send);
   const transcription = useChatStore(s => s.transcription);
   const clearTranscription = useChatStore(s => s.clearTranscription);
+  const connectionState = useChatStore(s => s.connectionState);
 
   const [recording, setRecording] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -61,6 +62,13 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
       durationIntervalRef.current = null;
     }
   }, [transcription.reason]);
+
+  // The connection dropped while recording: nothing more can reach the server, and the new connection will not know this recording.
+  // End it now, with the same notice the server gives for a recording it does not have, rather than recording into the void.
+  useEffect(() => {
+    if (!recording || connectionState === 'connected') return;
+    useChatStore.setState({ transcription: { status: 'error', text: null, error: 'Connection lost', reason: 'lost' } });
+  }, [recording, connectionState]);
 
   const stopRecording = useCallback(() => {
     sessionRef.current?.requestStop();
