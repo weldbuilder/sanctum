@@ -13,6 +13,7 @@ export type { PendingAttachment };
 // ─── BASE URL — match SettingsView ───────────────────────────────────────────
 import { BASE, COMPANION_PREFIX, storageKey } from '../lib/base';
 import { EXPLORE_PREFILL_KEY } from './onboarding/onboardingState';
+import { watchNoticeReserve } from '../lib/noticeReserve';
 
 function derivedContentType(mimeType: string): 'image' | 'audio' | 'file' {
   if (mimeType.startsWith('image/')) return 'image';
@@ -280,6 +281,9 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const { companion_name: companionName } = useIdentity();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  // The notice strip is real space the message list reserves (see lib/noticeReserve).
+  useEffect(() => (composerRef.current ? watchNoticeReserve(composerRef.current) : undefined), []);
   const [hasText, setHasText] = useState(false);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -732,6 +736,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
 
   return (
     <div
+      ref={composerRef}
       className={`composer${dragOver ? ' drag-over' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
