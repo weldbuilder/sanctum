@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { cleanForSpeech, limitForSpeech } from '../services/speech-text.js';
 import { discordRouter } from './discord.js';
 import type { DiscordService } from '../services/discord/index.js';
 import type { AgentService } from '../services/agent.js';
@@ -2363,16 +2364,8 @@ router.post('/tts', async (req, res) => {
       return;
     }
 
-    // Strip markdown for cleaner speech
-    const cleanText = text
-      .replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1')  // bold/italic
-      .replace(/`[^`]+`/g, '')                     // inline code
-      .replace(/```[\s\S]*?```/g, '')              // code blocks
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')     // links
-      .replace(/^#+\s*/gm, '')                     // headings
-      .replace(/^[-*]\s+/gm, '')                   // list markers
-      .replace(/\n{2,}/g, '\n')                    // excess newlines
-      .trim();
+    // Markup out, words kept; the input is bounded first (services/speech-text.ts)
+    const cleanText = cleanForSpeech(limitForSpeech(text));
 
     if (!cleanText) {
       res.status(400).json({ error: 'No speakable text after stripping markup' });
