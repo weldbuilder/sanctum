@@ -161,12 +161,13 @@
    Extra readable keeps its own hard 2px edge. Mirrors crispCss() in theme/skins-css.ts, which does the same for the skin materials. */
 :root:not([data-material]):not([data-readability="extra"]) :is(.message.companion, .message.user, .composer-inner, .settings-content-inner, .cdlg-panel, .night-shelf, .search-panel, .cp-modal, .update-pill, .plus-menu, .jtd-panel),
 :root[data-material="hedgewitch"]:not([data-readability="extra"]) :is(.message.companion, .message.user, .composer-inner, .settings-content-inner, .cdlg-panel, .night-shelf, .search-panel, .cp-modal, .update-pill, .plus-menu, .jtd-panel) { border-color: var(--amber); }
-/* The composer's notice strip (upload error, update paused) wears the chat bar's own paper, error ink and lavender edge, not a pasted-on pink box. */
+/* The composer's notice strip (upload error, update paused) wears the chat bar's own paper, error ink and edge (--composer-border, fixed: never the person's
+   customisable Companion accent), not a pasted-on pink box. */
 :root:not([data-material]) .upload-error,
 :root[data-material="hedgewitch"] .upload-error {
   background: var(--composer-bg);
   color: var(--status-error-text);
-  border-color: var(--amber);
+  border-color: var(--composer-border);
 }
 /* The rose "You" paper takes the deeper lavender edge: the paler one is under 3:1 on its darker fibres. */
 :root:not([data-material]):not([data-readability="extra"]) .message.user,

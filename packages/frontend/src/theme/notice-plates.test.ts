@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { MATERIALS, NOTICE_PLATE, hedgewitchTexturedPairs, texturedPairs } from './materials';
+import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_PLATE, hedgewitchNoticePairs, hedgewitchTexturedPairs, texturedPairs, type HedgewitchNoticeValues } from './materials';
 import { contrastRatio } from './contrast';
 import { MATERIAL_IDS } from './types';
 import { buildSkinsCss } from './skins-css';
 
 const css = buildSkinsCss();
+const HW_CSS = readFileSync(new URL('../theme-hedgewitch.css', import.meta.url), 'utf8');
+const SKINS_CSS = readFileSync(new URL('./skins.css', import.meta.url), 'utf8');
+
+/** Reads the notice's values out of theme-hedgewitch.css: the first :root palette (error ink, bar edge, the --composer-bg gradient) and the Extra readable block (flat paper and control border). */
+function hedgewitchValuesFrom(text: string): HedgewitchNoticeValues {
+  const first = (re: RegExp, from = text) => { const m = re.exec(from); if (!m) throw new Error(`theme-hedgewitch.css: ${re} not found`); return m; };
+  const grad = first(/--composer-bg:\s*linear-gradient\(180deg,\s*(#[0-9a-fA-F]{6}) 0%,\s*(#[0-9a-fA-F]{6}) 100%\)/);
+  const start = text.indexOf(':root[data-readability="extra"]:not([data-material])');
+  if (start < 0) throw new Error('theme-hedgewitch.css: the Extra readable block is missing');
+  const extra = text.slice(start, text.indexOf('}', start));
+  return {
+    ink: first(/--status-error-text:\s*(#[0-9a-fA-F]{6})/)[1],
+    edge: first(/--composer-border:\s*(#[0-9a-fA-F]{6})/)[1],
+    paper: [grad[1], grad[2]],
+    extraPaper: first(/--composer-bg:\s*(#[0-9a-fA-F]{6})/, extra)[1],
+    extraEdge: first(/--control-border:\s*(#[0-9a-fA-F]{6})/, extra)[1],
+  };
+}
 const lines = css.split('\n');
 const noticeRules = (id: string) => lines.filter(l => l.startsWith(`:root[data-material="${id}"]`) && l.includes('.upload-error'));
 
@@ -47,16 +65,26 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
     expect(lines.filter(l => l.includes('.upload-error')).length).toBe(Object.keys(EXPECTED).length * 2);
   });
 
-  it('Hedgewitch\'s notice rule is the approved one in theme-hedgewitch.css', () => {
-    const hw = readFileSync(new URL('../theme-hedgewitch.css', import.meta.url), 'utf8');
-    expect(hw).toContain(':root:not([data-material]) .upload-error,\n:root[data-material="hedgewitch"] .upload-error {\n  background: var(--composer-bg);\n  color: var(--status-error-text);\n  border-color: var(--amber);\n}');
+  it('Hedgewitch\'s notice rule names the bar\'s own edge token (--composer-border), never the customisable Companion accent', () => {
+    expect(HW_CSS).toContain(':root:not([data-material]) .upload-error,\n:root[data-material="hedgewitch"] .upload-error {\n  background: var(--composer-bg);\n  color: var(--status-error-text);\n  border-color: var(--composer-border);\n}');
+    const rule = HW_CSS.slice(HW_CSS.indexOf(':root:not([data-material]) .upload-error,'));
+    expect(rule.slice(0, rule.indexOf('}'))).not.toContain('--amber');
+  });
+
+  it('Hedgewitch\'s notice pairs hold the values the stylesheet really has (theme-hedgewitch.css is parsed, not copied)', () => {
+    const v = hedgewitchValuesFrom(HW_CSS);
+    expect(v).toEqual(HEDGEWITCH_NOTICE); // the constants behind hedgewitchTexturedPairs cannot drift from the stylesheet either
+    // in Extra readable --composer-border follows the control border (skins.css)
+    expect(SKINS_CSS).toMatch(/:root\[data-readability="extra"\] \{[^}]*--composer-border: var\(--control-border\);/);
+    for (const p of hedgewitchNoticePairs(v)) expect(contrastRatio(p.fg, p.bg), p.id).toBeGreaterThanOrEqual(p.min + 0.1);
+    expect(hedgewitchNoticePairs(v).length).toBe(2 * 2 + 2);
   });
 
   it('holds the notice\'s error ink to 4.5:1 (plus the texture margin) on the worst texture of the bar and, in Extra readable, on the flat bar', () => {
     for (const id of Object.keys(EXPECTED)) {
       const m = MATERIALS[id as keyof typeof MATERIALS], pairs = texturedPairs(m).filter(p => p.id.startsWith('notice error ink'));
       expect(pairs.filter(p => p.id.includes('worst texture')).length, `${id} textured`).toBeGreaterThanOrEqual(1);
-      const extra = pairs.filter(p => p.id.includes('Extra readable'));
+      const extra = pairs.filter(p => p.id.startsWith('notice error ink on the chat bar (Extra readable'));
       expect(extra, `${id} Extra readable`).toHaveLength(1);
       expect(extra[0].bg, id).toBe(m.roles!.composer); // the bar's flat colour in Extra readable (the Library's is parchment)
       expect(extra[0].fg, id).toBe(m.roles!.error);
