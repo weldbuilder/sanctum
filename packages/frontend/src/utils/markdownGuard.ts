@@ -211,38 +211,32 @@ export function guardMarkdownDepth(text: string): string {
 }
 
 export interface RenderGuard {
-  /** The text to lex: every change is a private-use character (below), which marked treats as an ordinary letter. */
+  /** The text to lex: every change is a numeric character reference (below) that is not in the text. */
   text: string;
-  /** Sentinel for "a backslash went here"; removing it gives the original text. */
-  depth: string;
-  /** Sentinel for each delimiter character that was replaced. */
-  delimiter: Record<number, string>;
-  /** Turn sentinels in a string back into the original text. */
+  /** Turn the references back into the original text (nothing for a backslash, the delimiter for a replaced one). */
   restore(s: string): string;
 }
 
+/** Four consecutive numbers; the matching `&#NNNN;` are the stand-ins, so none of them may already be in the message. */
+const SENTINEL_BASES = [8260, 8270, 8280, 8290, 8300, 8310, 8320, 8330, 8340, 8350];
+
 /**
- * The same change as guardMarkdownDepth, but marked with characters that are not in the text, so that after lexing
- * anything inside code, raw HTML or a link address can be put back exactly as written and the rest drawn as plain
- * characters. Null when the message needs no change.
+ * The same change as guardMarkdownDepth, but marked with character references that are not in the text, so that after
+ * lexing anything inside code, raw HTML or a link address can be put back exactly as written and the rest drawn as
+ * plain characters. (A reference, like the `&#42;` of guardMarkdownDepth, is part of the surrounding text for marked;
+ * a lone symbol is not, and made some messages ten times slower.) Null when the message needs no change.
  */
 export function guardForRender(text: string): RenderGuard | null {
   const plan = planGuard(text);
   if (!plan) return null;
-  const free: string[] = [];
-  for (let cp = 0xe000; free.length < 4 && cp <= 0xf8ff; cp++) {
-    const ch = String.fromCharCode(cp);
-    if (!text.includes(ch)) free.push(ch);
-  }
-  if (free.length < 4) return null; // a message that uses the whole private-use area: leave it to the fallback
-  const [depth, star, under, tilde] = free;
+  const base = SENTINEL_BASES.find((b) => !text.includes(`&#${String(b).slice(0, 3)}`));
+  if (base === undefined) return null; // a message that uses them all: leave it to the fallback
+  const [depth, star, under, tilde] = [0, 1, 2, 3].map((k) => `&#${base + k};`);
   const delimiter: Record<number, string> = { 42: star, 95: under, 126: tilde };
   const back: Record<string, string> = { [star]: '*', [under]: '_', [tilde]: '~', [depth]: '' };
-  const re = new RegExp(`[${free.join('')}]`, 'g');
+  const re = new RegExp(`&#(?:${[0, 1, 2, 3].map((k) => base + k).join('|')});`, 'g');
   return {
     text: applyPlan(text, plan, depth, (code) => delimiter[code]),
-    depth,
-    delimiter,
-    restore: (s) => (s ? s.replace(re, (c) => back[c]) : s),
+    restore: (s) => (s ? s.replace(re, (m) => back[m]) : s),
   };
 }

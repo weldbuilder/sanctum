@@ -333,4 +333,4 @@ read, so check Settings too.
 
 # Very long messages in the rooms thread
 
-A paragraph with more than 1,000 emphasis marks (`*`, `_`, `~`) now draws the marks that have no partner beyond the first 1,000, and the characters of any run longer than three, as plain text, so one message cannot freeze the rooms thread; ordinary messages draw exactly as before.
+A paragraph with more than 1,000 emphasis marks (`*`, `_`, `~`) now draws marks that have no partner as plain text (it keeps the first 1,000 of them at most), and does the same for the characters of a run longer than three, so one message cannot freeze the rooms thread; ordinary messages draw exactly as before.

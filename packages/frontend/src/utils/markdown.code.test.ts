@@ -16,7 +16,7 @@ const S30 = '* '.repeat(30) + 'x';
 function expectCodeUntouched(text: string) {
   const html = renderMarkdown(text);
   expect(bodies(html), JSON.stringify(text.slice(0, 120))).toEqual(bodies(mainRender(text)));
-  expect(html).not.toMatch(/[-]/);
+  expect(html).not.toMatch(/&#82[6-9]\d;/); // no stand-in is left over
 }
 
 describe('a marker over the nesting limit never shows up in code', () => {
