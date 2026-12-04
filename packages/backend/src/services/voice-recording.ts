@@ -16,6 +16,9 @@ export const MAX_RECORDING_BYTES = 24_000_000;
 /** Most chunks one recording may hold. Bounds the per-chunk bookkeeping, which the byte limit alone does not. */
 export const MAX_RECORDING_CHUNKS = 10_000;
 
+/** Longest a recording may run, checked when a chunk arrives. Past it the recording is ended and dropped like one that is too big. */
+export const VOICE_MAX_MS = 30 * 60_000;
+
 /** Why the server ended a recording itself. The client words its own sentence from this; it never shows server text. */
 export type VoiceEndReason = 'idle' | 'too_long';
 
@@ -40,6 +43,7 @@ export class VoiceRecording {
   chunks: Buffer[] = [];
   /** Bytes held in `chunks`. */
   bytes = 0;
+  private startedAt = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
@@ -51,6 +55,7 @@ export class VoiceRecording {
     this.reset();
     this.open = true;
     this.id = id;
+    this.startedAt = Date.now();
     this.armIdle();
     return true;
   }
@@ -58,7 +63,7 @@ export class VoiceRecording {
   /** Add a chunk if it belongs to the open recording. */
   audio(id: unknown, data: Buffer): void {
     if (!this.open || !namesOpenRecording(this.id, id)) return;
-    if (this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
+    if (Date.now() - this.startedAt > VOICE_MAX_MS || this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
       this.end('too_long');
       return;
     }

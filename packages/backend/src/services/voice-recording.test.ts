@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_IDLE_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -156,5 +156,36 @@ describe('recording size limits', () => {
     expect(r.bytes).toBe(0);
     r.audio('b', chunk(MAX_RECORDING_BYTES - 5));
     expect(r.open).toBe(true);
+  });
+});
+
+describe('recording length', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('ends a recording that is still sending after VOICE_MAX_MS, checked when the chunk arrives', () => {
+    vi.useFakeTimers();
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    r.start('a');
+    // A steady 250 ms chunk stream keeps the idle clock happy; only the length limit can end this.
+    for (let t = 0; t < VOICE_MAX_MS; t += 250) { vi.advanceTimersByTime(250); r.audio('a', chunk(100)); }
+    expect(ended).toEqual([]);
+    vi.advanceTimersByTime(1000);
+    r.audio('a', chunk(100));
+    expect(ended).toEqual(['too_long']);
+    expect(r.open).toBe(false);
+    expect(r.chunks).toHaveLength(0);
+    expect(r.bytes).toBe(0);
+  });
+  it('a recording of 45 s at realistic chunk sizes passes untouched', () => {
+    vi.useFakeTimers();
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    r.start('a');
+    let sent = 0;
+    for (let t = 0; t < 45_000; t += 250) { vi.advanceTimersByTime(250); const n = 4_000 + (t % 9) * 4_000; r.audio('a', chunk(n)); sent += n; }
+    expect(ended).toEqual([]);
+    const got = r.stop('a')!;
+    expect(got.reduce((a, b) => a + b.length, 0)).toBe(sent);
+    expect(got).toHaveLength(180);
   });
 });
