@@ -158,7 +158,8 @@ describe('inputs that used to slip past the guard', () => {
 
 describe('inputs the guard still cannot save: renderMarkdown shows them as escaped text instead of throwing', () => {
   const cases: Record<string, string> = {
-    'nesting by indentation (tabs, 24 markers a line, 200 lines)': Array.from({ length: 200 }, (_, k) => '\t'.repeat(12 * k) + '- '.repeat(24) + 'x').join('\n'),
+    'nesting by indentation (3,000 markers indented four spaces under a list item)': '- a\n    ' + '- '.repeat(3000) + 'x',
+    'the same under a tab': '- a\n\t' + '- '.repeat(3000) + 'x',
     'asterisk run around a letter': '*'.repeat(6000) + 'x' + '*'.repeat(6000),
     'underscore run around a letter': '_'.repeat(10000) + 'x' + '_'.repeat(10000),
   };
