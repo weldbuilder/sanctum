@@ -71,7 +71,7 @@ describe('deriveCanvasTitle', () => {
     expect(performance.now() - t2).toBeLessThan(1500);
   });
 
-  it('reads at most CANVAS_TITLE_SOURCE_CHARS of a long first line, and gives the same title for plain text', () => {
+  it('gives the same title for a very long plain first line (only 4096 characters of it go through the rules)', () => {
     expect(CANVAS_TITLE_SOURCE_CHARS).toBe(4096);
     const line = '## ' + 'word '.repeat(5000);
     expect(deriveCanvasTitle(line + '\nnext')).toBe(oldDeriveCanvasTitle(line + '\nnext'));
@@ -101,19 +101,34 @@ describe('deriveCanvasTitle', () => {
     expect(deriveCanvasTitle(text)).toBe('Echo tail');
   });
 
-  it('text after a link that ends right at the 4096 mark is not read (the words before it still are)', () => {
-    const text = '[Echo](' + 'x'.repeat(CANVAS_TITLE_SOURCE_CHARS - 'Echo]()'.length - 2) + ') tail';
-    expect(text.indexOf(')')).toBeLessThan(CANVAS_TITLE_SOURCE_CHARS);
-    expect(oldDeriveCanvasTitle(text)).toBe('Echo tail');
-    expect(deriveCanvasTitle(text)).toBe('Echo');
+  it('a link or picture that opens inside the first 4096 characters gives the old title however long its address is', () => {
+    const cases: Record<string, string> = {
+      'inline base64 picture of 50 KB, then words': '![screenshot](data:image/png;base64,' + 'iVBORw0KGgo+/'.repeat(4000) + ') Look at this bug\nnext line',
+      'link with a 6 KB address, then words': '[Echo](https://example.com/' + 'a'.repeat(6000) + ') says hi',
+      'link ending right at the 4096 mark': '[Echo](' + 'x'.repeat(CANVAS_TITLE_SOURCE_CHARS - 'Echo]()'.length - 2) + ') tail',
+      'link whose address crosses the mark': '[Echo](' + 'x'.repeat(CANVAS_TITLE_SOURCE_CHARS + 50) + ') tail',
+      'heading, then a long link': '## [Sam](' + 'y'.repeat(9000) + ') and Echo',
+      'several long links': '[a](' + 'x'.repeat(3000) + ') [b](' + 'y'.repeat(3000) + ') [c](' + 'z'.repeat(3000) + ') end',
+      'link that opens past the mark': 'a'.repeat(4090) + '[Sam](https://example.com/very/long/address)',
+    };
+    for (const [name, text] of Object.entries(cases)) expect(deriveCanvasTitle(text), name).toBe(oldDeriveCanvasTitle(text));
+    expect(deriveCanvasTitle(cases['inline base64 picture of 50 KB, then words'])).toBe('!screenshot Look at this bug');
   });
 
-  it('a link whose address straddles the 4096 mark is left as written (the one place the title can differ)', () => {
-    const text = '[Echo](' + 'x'.repeat(CANVAS_TITLE_SOURCE_CHARS + 50) + ') tail';
-    expect(oldDeriveCanvasTitle(text)).toBe('Echo tail');
-    expect(deriveCanvasTitle(text)).toBe('[Echo](' + 'x'.repeat(53 - 0) + '…');
-    // A link far past the mark does not matter: the title is the first 60 characters either way.
-    const far = 'a'.repeat(4090) + '[Sam](https://example.com/very/long/address)';
-    expect(deriveCanvasTitle(far)).toBe(oldDeriveCanvasTitle(far));
+  it('emphasis or inline code that opens inside the 4096 characters and closes after them keeps its markers (the known difference)', () => {
+    for (const mark of ['**', '*', '`']) {
+      const text = mark + 'x'.repeat(5000) + mark;
+      expect(oldDeriveCanvasTitle(text)).toBe('x'.repeat(60) + '…');
+      expect(deriveCanvasTitle(text)).toBe(mark + 'x'.repeat(60 - mark.length) + '…');
+    }
+  });
+
+  it('stays linear on 10 MB with no link closer', () => {
+    for (const piece of ['[', '![a](', '[a](', '[a]', '![']) {
+      const text = piece.repeat(Math.ceil(10_000_000 / piece.length));
+      const t = performance.now();
+      deriveCanvasTitle(text);
+      expect(performance.now() - t, JSON.stringify(piece)).toBeLessThan(1500);
+    }
   });
 });
