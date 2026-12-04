@@ -330,3 +330,14 @@ Its `imagegen` line is OK with a provider and its key, a WARN naming the variabl
 INFO line when pictures are off. Its `summarizer` lines warn when `openai-compat` lacks its model, base URL or key, and when the model
 looks small-tier (haiku, mini, small, lite, nano, or 8b and under). It reads `sanctum.yaml` and `.env`; a value saved in Settings is not
 read, so check Settings too.
+
+---
+
+# Voice recordings have limits
+
+A voice recording is now bounded on the server, so a stuck or runaway recording cannot hold the app's memory.
+
+- **What ends a recording.** No audio for 60 seconds; more than 24 MB, 10,000 chunks or 30 minutes. The audio of a recording ended this way is dropped, not transcribed and not posted. The room shows a short sentence saying why and releases the microphone.
+- **Allowance.** Each connection may send 600 voice frames a minute. Starting again does not reset it, and empty frames count.
+- **Recording ids.** The room tags each frame with its recording's id. A chunk or stop that does not name the open recording is ignored. A client that sends no id (an older tab) still works.
+- **Nothing to set.** These limits are fixed. See "Limits on a voice recording" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
