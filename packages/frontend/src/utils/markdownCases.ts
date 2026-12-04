@@ -68,7 +68,7 @@ export const MARKDOWN_CASES: Record<string, string> = {
   raw_html: '<div class="x">hello</div> and <span>inline</span>',
   raw_script: 'before <script>alert(1)</script> after',
   raw_img_onerror: '<img src=x onerror=alert(1)>',
-  entities: 'Tom &amp; Jerry &lt;3 &copy; 2026 "quotes" \'single\'',
+  entities: 'Echo &amp; Sam &lt;3 &copy; 2026 "quotes" \'single\'',
   escapes: '\\*not italic\\* and \\# not heading and \\> not quote',
   hard_break: 'end with two spaces  \nnext line',
   emoji_unicode: 'Good morning ☕ \u{1F33F} café 日本語',
