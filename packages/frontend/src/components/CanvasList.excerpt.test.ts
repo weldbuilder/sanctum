@@ -49,4 +49,15 @@ describe('noteExcerpt', () => {
       expect(performance.now() - t).toBeLessThan(1500);
     }
   });
+  it('an html note of 200,000 "<" or "<style" is excerpted at once (the regexes took 4 to 14 s at 100,000)', () => {
+    for (const piece of ['<', '<style', '<script']) {
+      const t = performance.now();
+      noteExcerpt({ ...note(piece.repeat(200_000)), content_type: 'html' } as CanvasMeta);
+      expect(performance.now() - t).toBeLessThan(1500);
+    }
+  });
+  it('an html note reads as its words', () => {
+    const html = '<style>p{}</style><h1>Echo</h1><script>x()</script><p>Hello <b>Sam</b></p>';
+    expect(noteExcerpt({ ...note(html, 'Other'), content_type: 'html' } as CanvasMeta)).toBe('Echo Hello Sam');
+  });
 });

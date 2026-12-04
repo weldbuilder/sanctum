@@ -6,6 +6,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { HearthSelect } from './hearth';
+import { htmlToPlainText } from '../utils/htmlStrip';
 import { replaceMarkdownLinks, type MarkdownLinkOptions } from '../utils/markdownLinks';
 
 const PICTURE_TO_SPACE: MarkdownLinkOptions = { picture: true, allowEmptyWords: true, allowEmptyAddress: true, replacement: { text: ' ' } };
@@ -49,7 +50,7 @@ export function noteExcerpt(note: CanvasMeta, max = 220): string {
   const raw = note.content ?? '';
   const type = note.content_type ?? 'markdown';
   if (type === 'code') return raw.split('\n').slice(0, 5).join('\n');
-  let text = type === 'html' ? raw.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ') : raw;
+  let text = type === 'html' ? htmlToPlainText(raw) : raw;
   if (type === 'markdown') {
     // Pictures and links are stripped by a scan: the regexes this replaced re-read the text from every "[" and froze the page on a long run of them.
     text = replaceMarkdownLinks(
