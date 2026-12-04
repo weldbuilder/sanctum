@@ -78,7 +78,11 @@ describe('guardMarkdownDepth', () => {
       'one line of 1,000,000 quote markers': '> '.repeat(1_000_000),
       'one line of 1,000,000 packed quote markers': '>'.repeat(1_000_000),
       'one rule line of 1,000,000 stars': '* '.repeat(1_000_000),
-      'one million short lines': '> x\n'.repeat(1_000_000),
+      // A guard that does work proportional to the lines (or text) seen so far on every line is quadratic on these:
+      // tens of seconds at these sizes, against milliseconds for a single pass.
+      '100,000 short lines': '> x\n'.repeat(100_000),
+      '20,000 lines that each need a backslash': ('> '.repeat(25) + 'x\n').repeat(20_000),
+      '20,000 CR-separated lines that each need a backslash': ('- '.repeat(25) + 'x\r').repeat(20_000),
       'a million spaces then a list marker': ' '.repeat(1_000_000) + '- x',
       'a million digits': '1'.repeat(1_000_000) + '. x',
     };
