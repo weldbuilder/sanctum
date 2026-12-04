@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { VOICE_IDLE_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -57,5 +57,56 @@ describe('VoiceRecording ids', () => {
     r.audio(undefined, chunk(3));
     expect(r.stop(undefined)?.length).toBe(1);
     expect(r.stop(undefined)).toBeNull();
+  });
+});
+
+describe('idle recordings', () => {
+  const setup = () => {
+    vi.useFakeTimers();
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    return { r, ended };
+  };
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('drops a recording that gets no chunk for 60 s, frees its audio and says why', () => {
+    const { r, ended } = setup();
+    r.start('a');
+    r.audio('a', chunk(1000));
+    vi.advanceTimersByTime(VOICE_IDLE_MS - 1);
+    expect(ended).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(ended).toEqual(['idle']);
+    expect(r.open).toBe(false);
+    expect(r.chunks).toHaveLength(0);
+    expect(r.stop('a')).toBeNull();
+  });
+  it('a chunk restarts the clock', () => {
+    const { r, ended } = setup();
+    r.start('a');
+    for (let i = 0; i < 5; i++) { vi.advanceTimersByTime(VOICE_IDLE_MS - 1000); r.audio('a', chunk(10)); }
+    expect(ended).toEqual([]);
+    expect(r.open).toBe(true);
+  });
+  it('a recording that never gets a first chunk is dropped too', () => {
+    const { r, ended } = setup();
+    r.start('a');
+    vi.advanceTimersByTime(VOICE_IDLE_MS);
+    expect(ended).toEqual(['idle']);
+  });
+  it('a stop cancels the clock, so nothing is announced afterwards', () => {
+    const { r, ended } = setup();
+    r.start('a');
+    r.audio('a', chunk(10));
+    r.stop('a');
+    vi.advanceTimersByTime(VOICE_IDLE_MS * 2);
+    expect(ended).toEqual([]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('a restart replaces the old clock rather than adding one', () => {
+    const { r } = setup();
+    r.start('a');
+    r.start('b');
+    expect(vi.getTimerCount()).toBe(1);
   });
 });

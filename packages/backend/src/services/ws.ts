@@ -402,7 +402,12 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     if (rt) extWs.tenant = rt;
     extWs.userId = 'user';
     extWs.voiceModeEnabled = false;
-    extWs.voice = new VoiceRecording();
+    extWs.voice = new VoiceRecording((reason) => {
+      // The server ended the recording (see voice-recording.ts). The client words its own sentence from `reason`.
+      if (extWs.readyState !== extWs.OPEN) return;
+      const ended: ServerMessage = { type: 'transcription_status', status: 'error', error: 'Recording ended', reason };
+      extWs.send(JSON.stringify(ended));
+    });
     extWs.audioMimeType = 'audio/webm';
     extWs.userAgent = request.headers['user-agent'] || '';
     extWs.deviceType = parseDeviceType(extWs.userAgent);

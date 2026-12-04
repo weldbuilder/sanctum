@@ -3,6 +3,12 @@
  * Kept apart from ws.ts so the rules can be tested without a socket. ws.ts owns the wire; this owns the state.
  */
 
+/** A recording that gets no audio chunk for this long is dropped and its audio freed. */
+export const VOICE_IDLE_MS = 60_000;
+
+/** Why the server ended a recording itself. The client words its own sentence from this; it never shows server text. */
+export type VoiceEndReason = 'idle' | 'too_long';
+
 /** The ids a client may give a recording: short, plain, no spaces. One definition, used for start, audio and stop. */
 export function validRecordingId(id: unknown): id is string {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -22,6 +28,10 @@ export class VoiceRecording {
   open = false;
   id: string | undefined;
   chunks: Buffer[] = [];
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
+  constructor(private readonly onEnded: (reason: VoiceEndReason) => void = () => {}) {}
 
   /** Begin a new recording, dropping whatever the last one held. False (and nothing changes) when the id is malformed. */
   start(id: unknown): boolean {
@@ -29,6 +39,7 @@ export class VoiceRecording {
     this.reset();
     this.open = true;
     this.id = id;
+    this.armIdle();
     return true;
   }
 
@@ -36,6 +47,7 @@ export class VoiceRecording {
   audio(id: unknown, data: Buffer): void {
     if (!this.open || !namesOpenRecording(this.id, id)) return;
     this.chunks.push(data);
+    this.armIdle();
   }
 
   /** Close the recording and hand over its audio, or null when the stop does not name the open recording. */
@@ -46,8 +58,21 @@ export class VoiceRecording {
     return chunks;
   }
 
-  /** Free everything held. */
+  private armIdle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => this.end('idle'), VOICE_IDLE_MS);
+    this.idleTimer.unref?.();
+  }
+
+  /** The server ends the recording: everything held is freed, then the client is told why. */
+  private end(reason: VoiceEndReason): void {
+    this.reset();
+    this.onEnded(reason);
+  }
+
+  /** Free everything held, and stop the timer. */
   reset(): void {
+    if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     this.open = false;
     this.id = undefined;
     this.chunks = [];
