@@ -13,6 +13,14 @@ import type { ClientMessage } from '@sanctum/shared';
 export const CHUNK_READ_MS = 3000;
 export const STOP_WAIT_MS = 3000;
 
+/** The id of the recording this tab started most recently. A server message that names an older one is about a recording the person has left behind. */
+let latestRecordingId: string | null = null;
+
+/** True for a transcription_status that names a recording other than the latest one this tab started: it must not touch the current state. */
+export function isStaleVoiceStatus(m: { recordingId?: string }): boolean {
+  return !!m.recordingId && m.recordingId !== latestRecordingId;
+}
+
 export function newRecordingId(): string {
   const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   if (c?.randomUUID) return c.randomUUID();
@@ -43,6 +51,7 @@ export class VoiceSession {
 
   constructor(private readonly deps: VoiceSessionDeps, id: string = newRecordingId()) {
     this.id = id;
+    latestRecordingId = id;
   }
 
   begin(): void {
@@ -170,12 +179,14 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
 
 // ─── What the person is told when the server ends a recording ───────────────
 
-export type VoiceEndReason = 'idle' | 'too_long';
+export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost';
 
 /** Plain, kind sentences by reason. The server's own wording and any provider text are never shown. */
 export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
   if (reason === 'idle') return 'The recording stopped because no sound was arriving. Tap the mic to try again.';
   if (reason === 'too_long') return 'That recording reached the length limit, so it was stopped.';
+  if (reason === 'busy') return 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.';
+  if (reason === 'lost') return 'The connection dropped during that recording, so it was lost. Tap the mic to try again.';
   return null;
 }
 
@@ -187,9 +198,9 @@ export interface TranscriptionView {
 }
 
 /** The store's view of a `transcription_status` message. A `reason` is kept only when it is one we have a sentence for. */
-export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string }): TranscriptionView {
+export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string; recordingId?: string }): TranscriptionView {
   if (m.status === 'processing') return { status: 'processing', text: null, error: null, reason: null };
   if (m.status === 'complete') return { status: 'complete', text: m.text ?? null, error: null, reason: null };
-  const reason = m.reason === 'idle' || m.reason === 'too_long' ? m.reason : null;
+  const reason = m.reason === 'idle' || m.reason === 'too_long' || m.reason === 'busy' || m.reason === 'lost' ? m.reason : null;
   return { status: 'error', text: null, error: m.error ?? 'Transcription failed', reason };
 }

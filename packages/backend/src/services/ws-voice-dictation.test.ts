@@ -179,6 +179,23 @@ describe('without the mode (the old behaviour, unchanged)', () => {
   });
 });
 
+describe('dictation goes through the same slot as every recording', () => {
+  it('one transcription at a time per socket: a second dictation waits for the first, and nothing is lost', async () => {
+    let running = 0; let most = 0;
+    transcriptOf = async () => { running++; most = Math.max(most, running); await new Promise((r) => setTimeout(r, 150)); running--; return 'words'; };
+    const mic = await open();
+    for (const id of ['q1', 'q2']) {
+      mic.send({ type: 'voice_start', recordingId: id, mode: 'dictation' });
+      mic.send({ type: 'voice_audio', recordingId: id, data: b64(100) });
+      mic.send({ type: 'voice_stop', recordingId: id });
+    }
+    await mic.waitFor((m) => m.status === 'complete' && m.recordingId === 'q2', 5000);
+    expect(most).toBe(1);
+    expect(statuses(mic).filter((m) => m.status === 'complete').map((m) => m.recordingId)).toEqual(['q1', 'q2']);
+    mic.ws.close();
+  });
+});
+
 describe('voice_cancel', () => {
   it('discards the open recording: a stop after it transcribes nothing, and nothing is said back', async () => {
     const mic = await open();

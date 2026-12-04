@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { voiceModeOf, bindVoiceRecording, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { voiceModeOf, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -300,6 +300,224 @@ describe('a socket and its recording', () => {
     expect(vi.getTimerCount()).toBe(1);
     ws.emit('close');
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+
+describe('a socket holds a bounded amount of audio, whatever the recordings do', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const make = () => {
+    const ended: [string, string | undefined][] = [];
+    const r = new VoiceRecording((why, id) => ended.push([why, id]));
+    return { r, ended };
+  };
+  /** A finished recording of `bytes`, handed to the transcription queue; resolves its job when `done()` is called. */
+  const finish = (r: VoiceRecording, id: string, bytes: number) => {
+    r.start(id);
+    r.audio(id, chunk(bytes));
+    const chunks = r.stop(id);
+    if (!chunks) return null;
+    let done!: () => void;
+    let started = false;
+    r.inTurn(bytes, () => new Promise<void>((ok) => { started = true; done = ok; }));
+    return { done: () => done(), started: () => started };
+  };
+
+  it('runs one transcription at a time, a second finished recording waits its turn and loses nothing', async () => {
+    const { r, ended } = make();
+    const one = finish(r, 'one', 1000)!;
+    const two = finish(r, 'two', 2000)!;
+    expect(one.started()).toBe(true);
+    expect(two.started()).toBe(false);
+    expect(r.pendingBytes).toBe(3000);
+    one.done();
+    await Promise.resolve(); await Promise.resolve();
+    expect(two.started()).toBe(true);
+    expect(r.pendingBytes).toBe(2000);
+    two.done();
+    await Promise.resolve(); await Promise.resolve();
+    expect(r.pendingBytes).toBe(0);
+    expect(ended).toEqual([]);
+  });
+  it('a third finished recording is refused with busy while one runs and one waits, and its audio is dropped', () => {
+    const { r, ended } = make();
+    finish(r, 'one', 1000);
+    finish(r, 'two', 1000);
+    r.start('three');
+    r.audio('three', chunk(500));
+    expect(r.stop('three')).toBeNull();
+    expect(ended).toEqual([['busy', 'three']]);
+    expect(r.open).toBe(false);
+    expect(r.bytes).toBe(0);
+    expect(r.pendingBytes).toBe(2000);
+  });
+  it('an empty stop is not refused when the queue is full (it holds no audio)', () => {
+    const { r, ended } = make();
+    finish(r, 'one', 1000);
+    finish(r, 'two', 1000);
+    r.start('three');
+    expect(r.stop('three')).toEqual([]);
+    expect(ended).toEqual([]);
+  });
+  it('held bytes (open plus waiting plus in transcription) never pass SOCKET_AUDIO_BUDGET_BYTES, the verifier attack', () => {
+    const { r, ended } = make();
+    let most = 0;
+    const note = () => { most = Math.max(most, r.bytes + r.pendingBytes); };
+    for (let k = 0; k < 100; k++) {
+      const id = `r${k}`;
+      r.start(id); note();
+      for (let i = 0; i < 62 && r.open; i++) { r.audio(id, chunk(380_000)); note(); }
+      const chunks = r.stop(id);
+      if (chunks) { r.inTurn(chunks.reduce((n, c) => n + c.length, 0), () => new Promise<void>(() => {})); note(); }
+    }
+    expect(most).toBeLessThanOrEqual(SOCKET_AUDIO_BUDGET_BYTES);
+    expect(ended.length).toBeGreaterThan(0);
+  });
+  it('a recording started while another is being transcribed is ended busy when earlier audio leaves no room, too_long when it is too big alone', () => {
+    const a = make();
+    for (const id of ['x1', 'x2']) { a.r.start(id); a.r.audio(id, chunk(MAX_RECORDING_BYTES)); a.r.stop(id); a.r.inTurn(MAX_RECORDING_BYTES, () => new Promise<void>(() => {})); }
+    a.r.start('y');
+    a.r.audio('y', chunk(1));
+    expect(a.ended).toEqual([['busy', 'y']]);
+    const b = make();
+    b.r.start('z'); b.r.audio('z', chunk(MAX_RECORDING_BYTES)); b.r.audio('z', chunk(1));
+    expect(b.ended).toEqual([['too_long', 'z']]);
+  });
+  it('two quick dictations back to back with a 5 s transcription lose nothing and are told nothing', async () => {
+    vi.useFakeTimers();
+    const { r, ended } = make();
+    const texts: number[] = [];
+    const dictate = (id: string, n: number) => {
+      r.start(id);
+      for (let i = 0; i < 20; i++) r.audio(id, chunk(n));
+      const chunks = r.stop(id)!;
+      const total = chunks.reduce((a, c) => a + c.length, 0);
+      r.inTurn(total, async () => { await new Promise((ok) => setTimeout(ok, 5000)); texts.push(total); });
+    };
+    dictate('first', 8000);
+    await vi.advanceTimersByTimeAsync(1000);
+    dictate('second', 6000);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(texts).toEqual([160_000, 120_000]);
+    expect(ended).toEqual([]);
+    expect(r.pendingBytes).toBe(0);
+  });
+  it('a continuation runs after the slot is free, so a long agent turn does not hold the next transcription', async () => {
+    const { r } = make();
+    let release!: () => void;
+    const log: string[] = [];
+    r.start('a'); r.audio('a', chunk(10)); r.inTurn(r.stop('a')!.length && 10, async () => { log.push('a-job'); return () => new Promise<void>((ok) => { log.push('a-after'); release = ok; }); });
+    r.start('b'); r.audio('b', chunk(10)); r.inTurn(10, async () => { log.push('b-job'); });
+    await new Promise((ok) => setTimeout(ok, 0));
+    expect(log).toEqual(['a-job', 'b-job', 'a-after']);
+    release();
+  });
+  it('closing the socket drops a recording that is waiting for its turn and frees its bytes', async () => {
+    const { r } = make();
+    finish(r, 'one', 1000);
+    const two = finish(r, 'two', 1000)!;
+    r.dispose();
+    expect(r.pendingBytes).toBe(1000); // the one already running cannot be taken back
+    expect(two.started()).toBe(false);
+  });
+});
+
+describe('the frame allowance is a sliding window', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('no 60 s span ever passes more than VOICE_FRAMES_PER_MIN frames, even across the old window edge', () => {
+    vi.useFakeTimers();
+    const r = new VoiceRecording();
+    const passed: number[] = [];
+    // A burst just before the old fixed window would have rolled over, then another just after.
+    vi.setSystemTime(0);
+    for (let t = 0; t < 120_000; t += 20) {
+      vi.setSystemTime(t);
+      for (let k = 0; k < 20; k++) if (r.allowFrame()) passed.push(t);
+    }
+    expect(passed.length).toBeGreaterThan(VOICE_FRAMES_PER_MIN);
+    for (let i = 0; i + VOICE_FRAMES_PER_MIN < passed.length; i++) {
+      expect(passed[i + VOICE_FRAMES_PER_MIN] - passed[i]).toBeGreaterThanOrEqual(60_000);
+    }
+  });
+  it('a burst of 600 at the end of one minute and 600 at the start of the next is refused the second half', () => {
+    vi.useFakeTimers();
+    const r = new VoiceRecording();
+    vi.setSystemTime(58_000);
+    for (let i = 0; i < 600; i++) expect(r.allowFrame()).toBe(true);
+    vi.setSystemTime(61_000);
+    expect(r.allowFrame()).toBe(false);
+    vi.setSystemTime(118_001);
+    expect(r.allowFrame()).toBe(true);
+  });
+});
+
+describe('frames for a recording this socket never had', () => {
+  const make = () => {
+    const ended: [string, string | undefined][] = [];
+    const r = new VoiceRecording((why, id) => ended.push([why, id]));
+    return { r, ended };
+  };
+  it('a stop for an unknown id is answered once, with reason lost and that id', () => {
+    const { r, ended } = make();
+    expect(r.stop('gone')).toBeNull();
+    expect(r.stop('gone')).toBeNull();
+    r.audio('gone', chunk(5));
+    expect(ended).toEqual([['lost', 'gone']]);
+    r.stop('other');
+    expect(ended).toHaveLength(2);
+  });
+  it('is silent for a recording the server itself ended, replaced or finished', () => {
+    const { r, ended } = make();
+    r.start('big'); r.audio('big', chunk(MAX_RECORDING_BYTES)); r.audio('big', chunk(1));
+    expect(ended).toEqual([['too_long', 'big']]);
+    expect(r.stop('big')).toBeNull(); // the client's own stop after the server ended it
+    r.audio('big', chunk(1));
+    r.start('a'); r.start('b');
+    r.stop('a'); r.audio('a', chunk(1)); // late frames of a replaced recording
+    r.audio('b', chunk(1));
+    r.stop('b');
+    r.stop('b'); // a repeat
+    expect(ended).toEqual([['too_long', 'big']]);
+  });
+  it('is silent for a malformed id or none', () => {
+    const { r, ended } = make();
+    r.stop('bad id'); r.stop(undefined); r.audio(7, chunk(1)); r.stop(null);
+    expect(ended).toEqual([]);
+  });
+  it('remembers only the most recent ids it answered, so the list stays small', () => {
+    const { r, ended } = make();
+    for (let i = 0; i < 1000; i++) r.stop(`u${i}`);
+    expect(ended).toHaveLength(1000);
+    expect((r as any).lostSent.length).toBeLessThanOrEqual(32);
+    expect((r as any).known.length).toBeLessThanOrEqual(32);
+  });
+});
+
+describe('a start with a malformed id', () => {
+  it('leaves the recording that is open exactly as it was (decided: nothing changes, nothing is ended)', () => {
+    const r = new VoiceRecording();
+    r.start('keep');
+    r.audio('keep', chunk(10));
+    expect(r.start('bad id')).toBe(false);
+    expect(r.open).toBe(true);
+    expect(r.id).toBe('keep');
+    expect(r.bytes).toBe(10);
+  });
+});
+
+describe('a socket that is no longer open', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('hears nothing when the idle timer fires after the connection stopped being open', () => {
+    vi.useFakeTimers();
+    const ee = new EventEmitter();
+    const sent: string[] = [];
+    const ws = Object.assign(ee, { OPEN: 1, readyState: 1, send: (d: string) => { sent.push(d); } });
+    const r = bindVoiceRecording(ws as any);
+    r.start('a');
+    ws.readyState = 2; // closing: the close event has not come yet
+    vi.advanceTimersByTime(VOICE_IDLE_MS);
+    expect(sent).toEqual([]);
+    expect(r.open).toBe(false);
   });
 });
 

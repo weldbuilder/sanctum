@@ -15,7 +15,7 @@ import type {
 import { isMindStatus } from './mindStatusText';
 import { identityPush, isIdentityStatus, type IdentityStatus } from '../components/settings/identityState';
 import { BASE, COMPANION_PREFIX } from '../lib/base';
-import { transcriptionFromStatus } from '../components/voiceSession';
+import { isStaleVoiceStatus, transcriptionFromStatus } from '../components/voiceSession';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -100,7 +100,7 @@ export interface TranscriptionState {
   text: string | null;
   error: string | null;
   /** Set when the server ended the recording itself ('idle', 'too_long'); the composer words its own sentence from it. */
-  reason: 'idle' | 'too_long' | null;
+  reason: 'idle' | 'too_long' | 'busy' | 'lost' | null;
 }
 
 // ─── Store shape ──────────────────────────────────────────────────────────────
@@ -651,6 +651,8 @@ export const useChatStore = create<ChatStore>((set, get) => {
       }
 
       case 'transcription_status': {
+        // A message about a recording the person has since left behind (a late 'lost' or 'idle') must not touch the current one.
+        if (isStaleVoiceStatus(m)) break;
         set({ transcription: transcriptionFromStatus(m) });
         break;
       }

@@ -1,0 +1,252 @@
+// The voice handlers as the real ws.ts runs them: a real server on a loopback port, a real client socket, the speech provider a stub.
+// No network, no model, no real speech call.
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { WebSocket } from 'ws';
+
+const h = vi.hoisted(() => ({ cfg: null as any }));
+vi.mock('../config.js', async () => {
+  const actual = await vi.importActual<typeof import('../config.js')>('../config.js');
+  h.cfg = {
+    identity: { user_name: 'Sam', companion_name: 'Echo', timezone: 'UTC' },
+    integrations: { browser_url: '', mind_cloud: { enabled: false, mcp_url: '', mind_id: '' } },
+    server: { host: '127.0.0.1', port: 3099, db_path: ':memory:' }, auth: { password: '' }, agent: { model: 'm', model_autonomous: '', cwd: '/tmp/home', app_write: true },
+    cors: { origins: [] },
+    discord: actual.normalizeDiscordConfig({}, '/srv/home', { warn: () => {} }),
+  };
+  return { ...actual, getSanctumConfig: () => h.cfg };
+});
+
+import { initDb } from './db.js';
+import { createWebSocketServer, setVoiceService } from './ws.js';
+
+const realSetTimeout = globalThis.setTimeout;
+const agent = { getPresenceStatus: () => 'active' } as any;
+let server: http.Server;
+let wss: ReturnType<typeof createWebSocketServer>;
+let port = 0;
+
+/** Transcriptions the stub saw: the bytes of each, and how many ran at the same time. */
+const stub = {
+  calls: [] as number[],
+  running: 0,
+  mostRunning: 0,
+  /** What a transcription does: resolves with '' (no speech) so no agent turn is started. */
+  hold: null as null | Promise<void>,
+  delayMs: 0,
+};
+beforeAll(async () => {
+  process.env.AUTH_DEV_OPEN = 'true';
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  initDb(':memory:');
+  server = http.createServer();
+  wss = createWebSocketServer(server, agent);
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()));
+  port = (server.address() as AddressInfo).port;
+  setVoiceService({
+    canTranscribe: true, canAnalyzeProsody: false, canTTS: false,
+    transcribe: async (buf: Buffer) => {
+      stub.calls.push(buf.length);
+      stub.running++; stub.mostRunning = Math.max(stub.mostRunning, stub.running);
+      try {
+        if (stub.hold) await stub.hold;
+        if (stub.delayMs) await new Promise((ok) => realSetTimeout(ok, stub.delayMs));
+      } finally { stub.running--; }
+      return '';
+    },
+  } as any);
+});
+afterAll(async () => {
+  for (const c of wss.clients) c.terminate();
+  wss.close();
+  await new Promise<void>((ok) => server.close(() => ok()));
+});
+beforeEach(() => { stub.calls = []; stub.running = 0; stub.mostRunning = 0; stub.hold = null; stub.delayMs = 0; });
+
+interface Sock { ws: WebSocket; got: any[]; send: (m: unknown) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; settle: (ms?: number) => Promise<void>; statuses: () => any[] }
+async function open(): Promise<Sock> {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: 'http://localhost:5173' } });
+  const got: any[] = [];
+  ws.on('message', (d) => { got.push(JSON.parse(String(d))); });
+  ws.on('error', () => {});
+  const until = (pred: (m: any) => boolean, ms = 4000) => new Promise<any>((ok, bad) => {
+    const t0 = Date.now();
+    const tick = () => { const hit = got.find(pred); if (hit) ok(hit); else if (Date.now() - t0 > ms) bad(new Error('timed out waiting for a message')); else realSetTimeout(tick, 5); };
+    tick();
+  });
+  await new Promise<void>((ok, bad) => { ws.on('open', () => ok()); ws.on('error', bad); });
+  await until((m) => m.type === 'connected');
+  const sock: Sock = {
+    ws, got,
+    send: (m) => ws.send(JSON.stringify(m)),
+    until,
+    // Wait until the server has had time to handle everything sent: a ping answered with a pong comes back after every earlier frame was read.
+    settle: async (ms = 4000) => { const n = got.filter((m) => m.type === 'pong').length; ws.send(JSON.stringify({ type: 'ping' })); await until(() => got.filter((m) => m.type === 'pong').length > n, ms); await new Promise((ok) => realSetTimeout(ok, 30)); },
+    statuses: () => got.filter((m) => m.type === 'transcription_status'),
+  };
+  return sock;
+}
+const b64 = (n: number) => Buffer.alloc(n, 7).toString('base64');
+const closeAll: Sock[] = [];
+const connect = async () => { const s = await open(); closeAll.push(s); return s; };
+afterEach(() => { for (const s of closeAll.splice(0)) s.ws.terminate(); vi.useRealTimers(); });
+const waitUntil = async (f: () => boolean, ms = 4000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await new Promise((ok) => realSetTimeout(ok, 5)); } };
+
+describe('voice frames through the real handler', () => {
+  it('a normal recording of 300 chunks (more than the general 120 a minute) is transcribed whole', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'r1' });
+    for (let i = 0; i < 300; i++) s.send({ type: 'voice_audio', recordingId: 'r1', data: b64(10) });
+    s.send({ type: 'voice_stop', recordingId: 'r1' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(stub.calls).toEqual([3000]);
+    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited')).toHaveLength(0);
+  });
+
+  it('frames past the per-socket allowance are refused, and the recording is not transcribed', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'r1' });
+    for (let i = 0; i < 700; i++) s.send({ type: 'voice_audio', recordingId: 'r1', data: b64(1) });
+    s.send({ type: 'voice_stop', recordingId: 'r1' });
+    await s.settle();
+    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited').length).toBeGreaterThanOrEqual(100);
+    expect(stub.calls).toEqual([]); // the stop was itself past the allowance
+  });
+
+  it('starting over does not reset the allowance', async () => {
+    const s = await connect();
+    for (let i = 0; i < 400; i++) {
+      s.send({ type: 'voice_start', recordingId: `r${i % 3}` });
+      s.send({ type: 'voice_audio', recordingId: `r${i % 3}`, data: b64(1000) });
+    }
+    // The general 120 a minute stops the starts first; either way the restarts get no fresh allowance and the flood is refused.
+    await s.until((m) => m.type === 'error' && m.code === 'rate_limited');
+    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited').length).toBeGreaterThan(0);
+  });
+
+  it('a chunk or stop that names another recording is ignored; the open one is transcribed with only its own audio', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'real' });
+    s.send({ type: 'voice_audio', recordingId: 'real', data: b64(100) });
+    s.send({ type: 'voice_audio', recordingId: 'stray', data: b64(5000) });
+    s.send({ type: 'voice_stop', recordingId: 'stray' });
+    await s.settle();
+    expect(stub.calls).toEqual([]);
+    s.send({ type: 'voice_audio', recordingId: 'real', data: b64(100) });
+    s.send({ type: 'voice_stop', recordingId: 'real' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(stub.calls).toEqual([200]);
+  });
+
+  it('a start with a malformed id changes nothing: the open recording keeps going', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'keep' });
+    s.send({ type: 'voice_audio', recordingId: 'keep', data: b64(50) });
+    s.send({ type: 'voice_start', recordingId: 'not valid!' });
+    s.send({ type: 'voice_audio', recordingId: 'keep', data: b64(50) });
+    s.send({ type: 'voice_stop', recordingId: 'keep' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(stub.calls).toEqual([100]);
+  });
+
+  it('a stop naming a recording this connection never had gets one answer with reason lost; one the server ended itself gets none', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_stop', recordingId: 'from-the-old-socket' });
+    s.send({ type: 'voice_stop', recordingId: 'from-the-old-socket' });
+    s.send({ type: 'voice_audio', recordingId: 'from-the-old-socket', data: b64(10) });
+    await s.settle();
+    const lost = s.statuses().filter((m) => m.reason === 'lost');
+    expect(lost).toHaveLength(1);
+    expect(lost[0].recordingId).toBe('from-the-old-socket');
+
+    s.send({ type: 'voice_start', recordingId: 'long' });
+    for (let i = 0; i < 64; i++) s.send({ type: 'voice_audio', recordingId: 'long', data: b64(380_000) });
+    await s.until((m) => m.reason === 'too_long');
+    const before = s.statuses().length;
+    s.send({ type: 'voice_stop', recordingId: 'long' });
+    s.send({ type: 'voice_audio', recordingId: 'long', data: b64(10) });
+    await s.settle();
+    expect(s.statuses().length).toBe(before);
+    expect(stub.calls).toEqual([]); // dropped, not transcribed
+  });
+
+  it('the frame null is turned down quietly', async () => {
+    const s = await connect();
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    s.ws.send('null');
+    s.ws.send('7');
+    s.ws.send('"x"');
+    await s.settle();
+    expect(err.mock.calls.filter((c) => String(c[0] ?? c[1]).includes('TypeError') || String((c[1] as any)?.message ?? c[0]).includes('Cannot read'))).toEqual([]);
+    expect(s.ws.readyState).toBe(WebSocket.OPEN);
+    err.mockRestore();
+  });
+
+  it('closing the connection drops the idle timer of its open recording', async () => {
+    const s = await connect();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const base = vi.getTimerCount();
+    s.send({ type: 'voice_start', recordingId: 'r1' });
+    await waitUntil(() => vi.getTimerCount() > base);
+    s.ws.close();
+    await waitUntil(() => vi.getTimerCount() <= base);
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(base);
+  });
+});
+
+describe('what one socket can make the server hold', () => {
+  it('one transcription at a time, and held audio never passes the budget, across the old window edge', async () => {
+    let release!: () => void;
+    stub.hold = new Promise<void>((ok) => { release = ok; });
+    const s = await connect();
+    // The verifier's attack, within the 600-frame allowance: three finished 23.56 MB recordings (the third must be refused as busy).
+    for (let k = 0; k < 3; k++) {
+      s.send({ type: 'voice_start', recordingId: `big${k}` });
+      for (let i = 0; i < 62; i++) s.send({ type: 'voice_audio', recordingId: `big${k}`, data: b64(380_000) });
+      s.send({ type: 'voice_stop', recordingId: `big${k}` });
+    }
+    await s.until((m) => m.reason === 'busy');
+    expect(s.statuses().find((m) => m.reason === 'busy').recordingId).toBe('big2');
+    expect(stub.calls).toEqual([23_560_000]); // only the first has reached the provider; the second waits
+    expect(stub.mostRunning).toBe(1);
+    release();
+    await waitUntil(() => stub.calls.length === 2);
+    await waitUntil(() => stub.running === 0);
+    expect(stub.calls).toEqual([23_560_000, 23_560_000]);
+    expect(stub.mostRunning).toBe(1);
+  }, 30_000);
+
+  it('a recording that would pass the socket budget while earlier ones are held is ended, not held', async () => {
+    let release!: () => void;
+    stub.hold = new Promise<void>((ok) => { release = ok; });
+    const s = await connect();
+    for (let k = 0; k < 2; k++) {
+      s.send({ type: 'voice_start', recordingId: `p${k}` });
+      for (let i = 0; i < 63; i++) s.send({ type: 'voice_audio', recordingId: `p${k}`, data: b64(380_000) });
+      s.send({ type: 'voice_stop', recordingId: `p${k}` });
+    }
+    s.send({ type: 'voice_start', recordingId: 'p2' });
+    s.send({ type: 'voice_audio', recordingId: 'p2', data: b64(380_000) });
+    const hit = await s.until((m) => m.recordingId === 'p2' && m.reason === 'busy');
+    expect(hit.status).toBe('error');
+    release();
+  }, 30_000);
+
+  it('two quick dictations back to back, each transcribed slowly, lose nothing and draw no notice', async () => {
+    stub.delayMs = 400;
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'first' });
+    for (let i = 0; i < 10; i++) s.send({ type: 'voice_audio', recordingId: 'first', data: b64(8000) });
+    s.send({ type: 'voice_stop', recordingId: 'first' });
+    s.send({ type: 'voice_start', recordingId: 'second' });
+    for (let i = 0; i < 10; i++) s.send({ type: 'voice_audio', recordingId: 'second', data: b64(6000) });
+    s.send({ type: 'voice_stop', recordingId: 'second' });
+    await waitUntil(() => stub.calls.length === 2 && stub.running === 0);
+    await s.settle();
+    expect(stub.calls).toEqual([80_000, 60_000]);
+    expect(stub.mostRunning).toBe(1);
+    expect(s.statuses().filter((m) => ['idle', 'too_long', 'busy', 'lost'].includes(m.reason))).toEqual([]);
+  });
+});

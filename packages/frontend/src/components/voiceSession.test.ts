@@ -149,6 +149,21 @@ describe('VoiceSession', () => {
   });
 });
 
+describe('a chunk that arrives after the recording has finished', () => {
+  it('is never read or sent: the recorder usually delivers its last chunk after the stop was requested, and it can come after the deadline', async () => {
+    const reads: number[] = [];
+    const { session, sent } = make(async () => { reads.push(1); return 'QUJD'; });
+    session.begin();
+    session.requestStop();
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS); // the deadline passed, voice_stop went out
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+    session.chunk(blob); // the recorder's last chunk, late
+    await vi.advanceTimersByTimeAsync(0);
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+    expect(reads).toEqual([]);
+  });
+});
+
 describe('TapGuard', () => {
   it('ignores a second tap while the first is under way, and lets the next one in afterwards', async () => {
     const guard = new TapGuard();

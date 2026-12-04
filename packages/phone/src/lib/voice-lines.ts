@@ -2,7 +2,7 @@
 // A reason comes from the server (idle, too_long, no_audio, not_configured, no_speech, failed) or from the phone itself (the rest).
 
 export type VoiceReason =
-  | 'idle' | 'too_long' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed'
+  | 'idle' | 'too_long' | 'busy' | 'lost' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed'
   | 'mic_blocked' | 'no_mic' | 'connection' | 'offline' | 'start_failed' | 'unsupported';
 
 const LINES: Record<VoiceReason, string> = {
@@ -13,6 +13,8 @@ const LINES: Record<VoiceReason, string> = {
   no_audio: 'Nothing was recorded. Tap the mic and try again.',
   connection: 'The connection dropped, so this recording was not kept. Tap the mic to try again.',
   offline: 'You are offline, so voice typing can\'t start.',
+  lost: 'The connection dropped during that recording, so it was lost. Tap the mic to try again.',
+  busy: 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.',
   idle: 'The recording stopped because no sound was arriving.',
   too_long: 'The recording stopped because it ran too long. Try a shorter one.',
   failed: 'The recording could not be turned into text. Tap the mic to try again.',

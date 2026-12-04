@@ -676,7 +676,7 @@ export function cancelVoiceRecording(): void {
  * The server ended the recording itself (no sound for a while, too long) and has dropped its audio. The recorder stops, the microphone is
  * released, nothing more is sent for it, and the screen shows its own sentence. A notice for any other recording is ignored.
  */
-export function serverEndedRecording(recordingId: string | undefined, reason: 'idle' | 'too_long'): void {
+export function serverEndedRecording(recordingId: string | undefined, reason: 'idle' | 'too_long' | 'busy' | 'lost'): void {
   if (!ownsRecording(recordingId)) return;
   const ending = recordingId ?? liveRecordingId();
   if (ending) remember(endedIds, ending);
@@ -692,7 +692,7 @@ export function serverEndedRecording(recordingId: string | undefined, reason: 'i
   mediaRecorder = null;
   pendingTranscriptionId = null;
   startingRecordingId = null;
-  fail(reason, reason === 'idle' ? 'The recording stopped because no sound was arriving.' : 'The recording stopped because it ran too long.');
+  fail(reason, reason === 'idle' ? 'The recording stopped because no sound was arriving.' : 'The recording ended.');
 }
 
 /** The connection dropped while recording: the recording cannot reach the server, so it is let go and the person is told so. */

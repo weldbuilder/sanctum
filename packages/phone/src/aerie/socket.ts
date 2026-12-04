@@ -700,7 +700,7 @@ function handleMessage(event: MessageEvent): void {
     // behind) is not shown. A recording the server ended (idle, too long) stops the recorder and lets the mic go; the rest fill the store.
     case 'transcription_status': {
       if (!ownsRecording(msg.recordingId)) break;
-      if (msg.status === 'error' && (msg.reason === 'idle' || msg.reason === 'too_long')) { serverEndedRecording(msg.recordingId, msg.reason); break; }
+      if (msg.status === 'error' && (msg.reason === 'idle' || msg.reason === 'too_long' || msg.reason === 'busy' || msg.reason === 'lost')) { serverEndedRecording(msg.recordingId, msg.reason); break; }
       setState({
         transcription: {
           status: msg.status,
