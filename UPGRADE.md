@@ -368,3 +368,13 @@ A voice recording is now bounded on the server, so a stuck or runaway recording 
 - **A dropped connection.** A recording interrupted by the connection dropping ends at once with a notice that it was lost, instead of silently vanishing.
 - **Recording ids.** The room tags each frame with its recording's id. A chunk or stop that does not name the open recording is ignored. A client that sends no id (an older tab) still works.
 - **Nothing to set.** These limits are fixed. See "Limits on a voice recording" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+---
+
+# Voice typing and read aloud on the phone layout
+
+- **Dictation.** The phone layout (`/p/`) has a mic in the message box: tap to record, tap to stop, and the words land in the box for you to read and send. Nothing sends on its own. A cancel control sits beside the timer. The recording lets go of the microphone and is thrown away when you leave Messages (Back, Home, Lock), hide the page, or lose the connection.
+- **How it talks to the server.** The phone starts a recording with `mode: 'dictation'`: the words come back to that connection only, and nothing is posted to your companion or stored. Without the mode the server behaves as before (the words are posted as your message). `voice_cancel` throws away the recording that is open. Dictation shares the per-connection limits (one transcription at a time, the audio budget, the frame allowance).
+- **Rooms layout.** Dictating in the rooms composer used to store the words twice and trigger two replies (the server posted them and the composer posted them again). The server now posts them once and the box goes back to what it held.
+- **Read aloud.** The speaker button in a companion message's tray reads it aloud through `POST /api/tts`, which now cleans the text with a new linear cleaner (emphasis, labels and maths are kept; link addresses and code are not read) and looks at the first 100,000 characters only. A companion's voice note plays in the bubble with a scrubber.
+- **Voice off.** Voice status is read once after you sign in. If voice is switched off the mic stays, marked, and says where to switch it on. Nothing is gated on that switch on the server: the speech key alone turns on voice typing.
