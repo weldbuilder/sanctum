@@ -204,6 +204,7 @@
   "aerie/gif-message.test.ts",
   "aerie/speaker.test.ts",
   "aerie/voice-recorder.test.ts",
+  "components/DictationMic.tsx",
   "components/lock-unlock.test.tsx",
   "components/message-tray.test.tsx",
   "components/settings/LayoutPane.tsx",
@@ -224,6 +225,8 @@
   "lib/single-companion.ts",
   "lib/sync-notice.ts",
   "lib/voice-lines.test.ts",
-  "lib/voice-lines.ts"
+  "lib/voice-lines.ts",
+  "lib/voice-status.test.ts",
+  "lib/voice-status.ts"
  ]
 }

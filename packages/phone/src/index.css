@@ -1268,6 +1268,24 @@ select:not([class*="rounded"]):focus-visible {
   }
 }
 
+/* The dot beside the recording timer: the text colour (the accent was too faint in four themes), pulsing down to a floor so it never disappears,
+   and still under reduced motion. */
+.aerie-rec-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: aerie-rec-pulse 1.4s ease-in-out infinite;
+}
+@keyframes aerie-rec-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aerie-rec-dot { animation: none; }
+}
+
 /* Theme-aware scrollbars */
 :root {
   --scrollbar-thumb: #7c3aed;

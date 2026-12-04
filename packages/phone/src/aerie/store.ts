@@ -129,6 +129,9 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
+/** Listen to every change of the store from outside a component (the voice status watches sign-in this way). Returns the stop function. */
+export const subscribeStore = subscribe;
+
 export function useAerie<T>(selector: (s: AerieState) => T): T {
   const snapshot = () => selector(state);
   return useSyncExternalStore(subscribe, snapshot, snapshot);

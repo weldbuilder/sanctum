@@ -1685,6 +1685,7 @@ export default function App() {
         }}
         generating={generating}
         onStopGeneration={() => stopGeneration()}
+        active={chatOn}
       />
 
       </div>
