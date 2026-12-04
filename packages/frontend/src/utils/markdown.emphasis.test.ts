@@ -40,6 +40,15 @@ describe('paragraphs full of delimiters that have no partner', () => {
     '"a " + "_" x50000 + " b"': 'a ' + '_'.repeat(50_000) + ' b',
     '"**a _b " x6000': '**a _b '.repeat(6000),
     '"~a " x50000': '~a '.repeat(50_000),
+    // Runs of underscores between spaces, of length 3, 6, 9 ...: marked itself takes milliseconds, but a guard that left the
+    // first three characters of each long run in place next to its character references turned them into openers, and
+    // marked then took 22 s (the first version of this limit did).
+    'spaces and "___" at random (95 KB)': (() => {
+      const rnd = mulberry32(3);
+      let s = '';
+      while (s.length < 95_000) s += rnd() < 0.5 ? ' ' : '___';
+      return s;
+    })(),
     '"_a " + "a_a_a_" x40000': '_a ' + 'a_a_a_'.repeat(40_000),
     '"*a " x4000 + "x*" x4000 (nested, all paired)': '*a '.repeat(4000) + 'x*'.repeat(4000),
     '1,000 openers + 15,000 paired pairs': '**a '.repeat(1000) + '*b* '.repeat(15_000),
@@ -99,10 +108,10 @@ describe('what is left alone', () => {
     expect(guardMarkdownDepth(text)).toBe(text);
     expect(renderMarkdown(text)).toBe(mainRender(text));
   });
-  it('in a paragraph that is heavy anyway, a long divider keeps three stars and the rest read the same', () => {
+  it('in a paragraph that is heavy anyway, a long divider between spaces becomes plain characters and reads the same', () => {
     const text = '**a '.repeat(1200) + '\na ' + '*'.repeat(30) + ' b';
     const g = guardMarkdownDepth(text);
-    expect(g).toContain('a ***' + '&#42;'.repeat(27) + ' b');
+    expect(g).toContain('a ' + '&#42;'.repeat(30) + ' b');
     expect(decode(renderMarkdown(text))).toBe(mainRender(text));
   });
   it('code is never touched: fences, indented code and inline code full of * and _', () => {

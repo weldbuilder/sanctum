@@ -280,7 +280,9 @@ export class EmphasisBlocks {
     let kept = 0;
     for (let r = 0; r < R; r++) {
       const len = rlen[r];
-      let from = MAX_EMPHASIS_RUN_LENGTH; // the first characters of a run stay as they are
+      // The first characters of a run stay as they are, except for a long run between spaces, which can never pair and
+      // would turn into an opener if its first characters were left next to the character references.
+      let from = rplain[r] ? 0 : MAX_EMPHASIS_RUN_LENGTH;
       if (!rplain[r]) {
         if (!matched[r]) {
           partnerless++;
