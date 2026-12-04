@@ -13,7 +13,7 @@ import { loadConfig } from '../config.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
 import { VOICE_IDLE_MS } from './voice-recording.js';
 import type { VoiceService } from './voice.js';
-import { boxAfterDictation, landTranscript } from '../../../frontend/src/components/dictationBox.js';
+import { boxAfterDictation, landTranscript } from '@sanctum/shared';
 
 const heard: { bytes: number }[] = [];
 const prosodyCalls: number[] = [];
