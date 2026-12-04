@@ -26,8 +26,19 @@ export const VOICE_MAX_MS = 30 * 60_000;
  */
 export const VOICE_FRAMES_PER_MIN = 600;
 
-/** Why the server ended a recording itself. The client words its own sentence from this; it never shows server text. */
-export type VoiceEndReason = 'idle' | 'too_long';
+/**
+ * Why the server ended a recording itself. The client words its own sentence from this; it never shows server text.
+ * 'busy': earlier recordings are still being turned into text and there is no room for another. 'lost': a frame named a recording this
+ * connection never had (the connection dropped and came back mid-recording).
+ */
+export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost';
+
+/**
+ * Most audio one SOCKET may hold at any moment: the open recording plus every finished recording still waiting for, or in, transcription.
+ * Twice one recording, so a person can start dictating again while the last one is being turned into text, and no more than that.
+ * A recording that would pass it is ended ('busy' when the cause is the earlier recordings, 'too_long' when it is too big alone).
+ */
+export const SOCKET_AUDIO_BUDGET_BYTES = 2 * MAX_RECORDING_BYTES;
 
 /** The ids a client may give a recording: short, plain, no spaces. One definition, used for start, audio and stop. */
 export function validRecordingId(id: unknown): id is string {
@@ -51,21 +62,34 @@ export class VoiceRecording {
   /** Bytes held in `chunks`. */
   bytes = 0;
   private startedAt = 0;
-  private frames = 0;
-  private frameWindowStart = 0;
+  /** Admission times of the voice frames let through in the last minute: at most VOICE_FRAMES_PER_MIN, so the limit holds for ANY 60 s. */
+  private stamps: number[] = [];
+  private head = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Bytes of finished recordings waiting for or in transcription. */
+  pendingBytes = 0;
+  private inFlight = false;
+  private waiting: { run: () => Promise<void>; bytes: number } | null = null;
+  private disposed = false;
+  /** Ids this socket has started (recent ones), and ids already answered with 'lost'. Both bounded. */
+  private known: string[] = [];
+  private lostSent: string[] = [];
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
-  constructor(private readonly onEnded: (reason: VoiceEndReason) => void = () => {}) {}
+  constructor(private readonly onEnded: (reason: VoiceEndReason, recordingId?: string) => void = () => {}) {}
 
   /**
-   * Count one voice frame against this socket's allowance. False when the allowance for the minute is spent: the caller drops the frame.
-   * Nothing but the passing of the minute gives frames back.
+   * Count one voice frame against this socket's allowance: at most VOICE_FRAMES_PER_MIN frames in any 60 seconds (a sliding window, so no
+   * window edge doubles it). False when it is spent: the caller drops the frame. Refused frames are not counted.
    */
   allowFrame(now = Date.now()): boolean {
-    if (now - this.frameWindowStart >= 60_000) { this.frameWindowStart = now; this.frames = 0; }
-    this.frames++;
-    return this.frames <= VOICE_FRAMES_PER_MIN;
+    if (this.stamps.length < VOICE_FRAMES_PER_MIN) { this.stamps.push(now); return true; }
+    if (now - this.stamps[this.head] >= 60_000) {
+      this.stamps[this.head] = now;
+      this.head = (this.head + 1) % VOICE_FRAMES_PER_MIN;
+      return true;
+    }
+    return false;
   }
 
   /** Begin a new recording, dropping whatever the last one held. False (and nothing changes) when the id is malformed. */
@@ -74,17 +98,30 @@ export class VoiceRecording {
     this.reset();
     this.open = true;
     this.id = id;
+    if (id !== undefined) { this.known.push(id); if (this.known.length > 32) this.known.shift(); }
     this.startedAt = Date.now();
     this.armIdle();
     return true;
   }
 
+  /** A frame named a recording that is not open. Say so once, and only for an id this socket never had (not for one it ended or replaced). */
+  private noteUnknown(id: unknown): void {
+    if (!validRecordingId(id) || this.known.includes(id) || this.lostSent.includes(id)) return;
+    this.lostSent.push(id);
+    if (this.lostSent.length > 32) this.lostSent.shift();
+    this.onEnded('lost', id);
+  }
+
   /** Add a chunk if it belongs to the open recording. */
   audio(id: unknown, data: Buffer): void {
-    if (!this.open || !namesOpenRecording(this.id, id)) return;
+    if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return; }
     if (data.length === 0) return; // empty chunks hold nothing and keep nothing alive
     if (Date.now() - this.startedAt > VOICE_MAX_MS || this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
       this.end('too_long');
+      return;
+    }
+    if (this.bytes + data.length + this.pendingBytes > SOCKET_AUDIO_BUDGET_BYTES) {
+      this.end('busy');
       return;
     }
     this.chunks.push(data);
@@ -92,12 +129,39 @@ export class VoiceRecording {
     this.armIdle();
   }
 
-  /** Close the recording and hand over its audio, or null when the stop does not name the open recording. */
+  /**
+   * Close the recording and hand over its audio, or null when the stop does not name the open recording, or when another finished
+   * recording is already waiting behind the one being transcribed (this one is then ended with 'busy', its audio dropped).
+   * The caller gives what it got to `inTurn`.
+   */
   stop(id: unknown): Buffer[] | null {
-    if (!this.open || !namesOpenRecording(this.id, id)) return null;
+    if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return null; }
+    if (this.chunks.length > 0 && this.inFlight && this.waiting) { this.end('busy'); return null; }
     const chunks = this.chunks;
     this.reset();
     return chunks;
+  }
+
+  /**
+   * Run a finished recording's transcription, one at a time per socket. While one is running the next waits (room for exactly one);
+   * `stop` has already refused anything beyond that. Its audio counts in `pendingBytes` until its turn is over. A job may return a
+   * function to run after that, outside the slot.
+   */
+  inTurn(bytes: number, job: () => Promise<void | (() => Promise<void>)>): void {
+    this.pendingBytes += bytes;
+    const run = async () => {
+      let after: void | (() => Promise<void>) = undefined;
+      try { after = await job(); } catch { /* the job reports its own failures */ }
+      this.pendingBytes -= bytes;
+      this.inFlight = false;
+      const next = this.waiting;
+      this.waiting = null;
+      if (next && !this.disposed) { this.inFlight = true; void next.run(); }
+      // What the job asked to happen once its audio is no longer held (posting the text and the agent's whole turn) runs outside the slot.
+      if (after) { try { await after(); } catch { /* it reports its own failures */ } }
+    };
+    if (!this.inFlight) { this.inFlight = true; void run(); }
+    else this.waiting = { run, bytes };
   }
 
   private armIdle(): void {
@@ -108,11 +172,19 @@ export class VoiceRecording {
 
   /** The server ends the recording: everything held is freed, then the client is told why. */
   private end(reason: VoiceEndReason): void {
+    const id = this.id;
     this.reset();
-    this.onEnded(reason);
+    this.onEnded(reason, id);
   }
 
-  /** Free everything held, and stop the timer. */
+  /** The socket is gone: free everything it held, including a recording waiting for its turn, and stop the timer. */
+  dispose(): void {
+    this.disposed = true;
+    if (this.waiting) { this.pendingBytes -= this.waiting.bytes; this.waiting = null; }
+    this.reset();
+  }
+
+  /** Free the open recording, and stop its timer. */
   reset(): void {
     if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     this.open = false;
@@ -136,11 +208,11 @@ export interface VoiceSocket {
  * and its timer, is freed.
  */
 export function bindVoiceRecording(ws: VoiceSocket): VoiceRecording {
-  const recording = new VoiceRecording((reason) => {
+  const recording = new VoiceRecording((reason, recordingId) => {
     if (ws.readyState !== ws.OPEN) return;
-    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason }));
+    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, ...(recordingId ? { recordingId } : {}) }));
   });
-  const free = () => recording.reset();
+  const free = () => recording.dispose();
   ws.once('close', free);
   ws.once('error', free);
   return recording;

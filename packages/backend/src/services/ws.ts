@@ -485,6 +485,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         }
 
         const clientMsg = JSON.parse(rawMessage) as ClientMessage;
+        if (!clientMsg || typeof clientMsg !== 'object') { sendError(extWs, 'invalid_message', 'Invalid message'); return; }
 
         switch (clientMsg.type) {
           case 'ping':
@@ -1001,94 +1002,111 @@ async function handleVoiceStop(
     return;
   }
 
-  // Notify client that transcription is processing
-  const processingMsg: ServerMessage = {
-    type: 'transcription_status',
-    status: 'processing',
-  };
-  ws.send(JSON.stringify(processingMsg));
-
-  // Concatenate all chunks
-  const audioBuffer = Buffer.concat(chunks);
-
-  const voiceServiceInstance = voiceInstance();
-  if (!voiceServiceInstance?.canTranscribe) {
-    const errorMsg: ServerMessage = {
+  // One transcription at a time per socket: a recording finished while another is being transcribed waits its turn (room for one).
+  // Its audio counts against the socket's budget until its turn is over. The audio is joined only when its turn comes.
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  ws.voice.inTurn(total, async () => {
+    // Notify client that transcription is processing
+    const processingMsg: ServerMessage = {
       type: 'transcription_status',
-      status: 'error',
-      error: 'Transcription not configured — set GROQ_API_KEY in .env',
+      status: 'processing',
     };
-    ws.send(JSON.stringify(errorMsg));
-    return;
-  }
+    ws.send(JSON.stringify(processingMsg));
 
-  try {
-    // Abort any previous prosody analysis and create new controller
-    if (ws.prosodyAbort) ws.prosodyAbort.abort();
-    const prosodyAbort = new AbortController();
-    ws.prosodyAbort = prosodyAbort;
+    // Concatenate all chunks
+    const audioBuffer = Buffer.concat(chunks);
+    chunks.length = 0;
 
-    // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-    const [transcript, prosody] = await Promise.all([
-      voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType),
-      voiceServiceInstance.canAnalyzeProsody
-        ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
-            if (err?.name === 'AbortError') return null;
-            console.warn('[Voice] Prosody analysis failed (continuing):', err);
-            return null;
-          })
-        : Promise.resolve(null),
-    ]);
-
-    ws.prosodyAbort = null;
-
-    if (!transcript.trim()) {
-      const emptyMsg: ServerMessage = {
+    const voiceServiceInstance = voiceInstance();
+    if (!voiceServiceInstance?.canTranscribe) {
+      const errorMsg: ServerMessage = {
         type: 'transcription_status',
         status: 'error',
-        error: 'No speech detected',
+        error: 'Transcription not configured — set GROQ_API_KEY in .env',
       };
-      ws.send(JSON.stringify(emptyMsg));
+      ws.send(JSON.stringify(errorMsg));
       return;
     }
 
-    if (prosody) {
-      console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
+    try {
+      // Abort any previous prosody analysis and create new controller
+      if (ws.prosodyAbort) ws.prosodyAbort.abort();
+      const prosodyAbort = new AbortController();
+      ws.prosodyAbort = prosodyAbort;
+
+      // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
+      const [transcript, prosody] = await Promise.all([
+        voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType),
+        voiceServiceInstance.canAnalyzeProsody
+          ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
+              if (err?.name === 'AbortError') return null;
+              console.warn('[Voice] Prosody analysis failed (continuing):', err);
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+
+      ws.prosodyAbort = null;
+
+      if (!transcript.trim()) {
+        const emptyMsg: ServerMessage = {
+          type: 'transcription_status',
+          status: 'error',
+          error: 'No speech detected',
+        };
+        ws.send(JSON.stringify(emptyMsg));
+        return;
+      }
+
+      if (prosody) {
+        console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
+      }
+
+      const completeMsg: ServerMessage = {
+        type: 'transcription_status',
+        status: 'complete',
+        text: transcript,
+        ...(prosody && { prosody }),
+      };
+      ws.send(JSON.stringify(completeMsg));
+
+      // Route the transcript into the agent as a normal user message.
+      // Reuses handleMessageSend so the transcript is stored, broadcast, and
+      // (in voice mode) auto-TTS'd back — identical to a typed message.
+      // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
+      // the user's voice is STT-only by design — the recording is NOT embedded as audio.
+      const voiceMetadata: Record<string, unknown> = { source: 'voice' };
+      if (prosody) voiceMetadata.prosody = prosody;
+
+      const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
+        type: 'message',
+        threadId: '', // empty → handleMessageSend resolves today's thread
+        content: transcript,
+        contentType: 'text',
+        metadata: voiceMetadata,
+      };
+      // The transcription is done and its audio is no longer held: posting the text (and the agent's whole turn) runs outside the slot.
+      return async () => {
+        try {
+          await handleMessageSend(voiceMessage, ws, agentService);
+        } catch (error) {
+          reportVoiceError(ws, error);
+        }
+      };
+    } catch (error) {
+      reportVoiceError(ws, error);
     }
+  });
+}
 
-    const completeMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'complete',
-      text: transcript,
-      ...(prosody && { prosody }),
-    };
-    ws.send(JSON.stringify(completeMsg));
-
-    // Route the transcript into the agent as a normal user message.
-    // Reuses handleMessageSend so the transcript is stored, broadcast, and
-    // (in voice mode) auto-TTS'd back — identical to a typed message.
-    // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
-    // the user's voice is STT-only by design — the recording is NOT embedded as audio.
-    const voiceMetadata: Record<string, unknown> = { source: 'voice' };
-    if (prosody) voiceMetadata.prosody = prosody;
-
-    const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
-      type: 'message',
-      threadId: '', // empty → handleMessageSend resolves today's thread
-      content: transcript,
-      contentType: 'text',
-      metadata: voiceMetadata,
-    };
-    await handleMessageSend(voiceMessage, ws, agentService);
-  } catch (error) {
-    console.error('[Voice] Transcription error:', error);
-    const errorMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'error',
-      error: error instanceof Error ? error.message : 'Transcription failed',
-    };
-    ws.send(JSON.stringify(errorMsg));
-  }
+function reportVoiceError(ws: ExtendedWebSocket, error: unknown): void {
+  console.error('[Voice] Transcription error:', error);
+  const errorMsg: ServerMessage = {
+    type: 'transcription_status',
+    status: 'error',
+    error: error instanceof Error ? error.message : 'Transcription failed',
+  };
+  try { ws.send(JSON.stringify(errorMsg)); } catch { /* the socket closed meanwhile */ }
 }
 
 function handleVoiceMode(
