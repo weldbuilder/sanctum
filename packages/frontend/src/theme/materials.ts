@@ -327,7 +327,7 @@ export const CLEAR_COMPOSER_FIELD: ReadonlySet<MaterialId> = new Set<MaterialId>
 
 /** Materials whose composer notice strip (`.upload-error`: the upload error, the update-paused notice) wears the chat bar's own surface,
  *  error ink and edge, instead of main's flat pink box. Crimson Velvet keeps that box, and Hedgewitch has its own rule in theme-hedgewitch.css. */
-export const NOTICE_PLATE: ReadonlySet<MaterialId> = new Set<MaterialId>(['smoked-copper']);
+export const NOTICE_PLATE: ReadonlySet<MaterialId> = new Set<MaterialId>(['smoked-copper', 'midnight-ink']);
 
 /** Where an active text editor is: the fields that exist only while someone is typing into them (Home's user card, an inline rename). */
 export const EDITOR_FIELDS = ['.mc-input', '.thread-name-input'] as const;
