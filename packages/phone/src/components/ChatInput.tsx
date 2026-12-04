@@ -766,6 +766,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
       {!isAtBottom && onJumpToLatest && (
         <button
           type="button"
+          data-float-above=""
           onClick={onJumpToLatest}
           className={cn(
             'absolute bottom-full right-4 mb-2 z-40 flex h-9 w-9 items-center justify-center rounded-full border shadow-md',
@@ -779,6 +780,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
       {generating && onStopGeneration && (
         <button
           type="button"
+          data-float-above=""
           onClick={onStopGeneration}
           className={cn(
             'absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 flex items-center gap-1.5 whitespace-nowrap rounded-[var(--shape-control)] border px-4 py-2 text-xs font-semibold backdrop-blur-md shadow-lg',

@@ -10,6 +10,7 @@ import { holdAtBottom, holdMessageInView, searchJumpReporter } from './lib/hold-
 import { MessageBubble } from './components/MessageBubble';
 import { TypingIndicator } from './components/TypingIndicator';
 import { ChatInput } from './components/ChatInput';
+import { ErrorToast } from './components/ErrorToast';
 import { Message, AppTheme, ContactProfile, AppSettings } from './types';
 import { Loader2, Smartphone, Search, X, Star, ChevronLeft, Sun, Moon, WifiOff, TreePine } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -1386,6 +1387,7 @@ export default function App() {
       )}>
         {/* Header */}
         <header
+          data-messages-header=""
           className={cn(
             "aerie-shell-header relative flex flex-col z-10 transition-all duration-500",
             // The frame color, white or black, which is exactly the
@@ -1638,15 +1640,8 @@ export default function App() {
         </div>
       </main>
 
-      {/* Error Toast */}
-      {error && (
-        <div 
-          className="aerie-on-accent fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 rounded-[var(--shape-control)] text-xs font-medium z-50 backdrop-blur-sm opacity-90"
-          style={{ backgroundColor: colors.accent }}
-        >
-          {error}
-        </div>
-      )}
+      {/* Error Toast: above whatever floats over the message box, under the header (components/ErrorToast.tsx) */}
+      <ErrorToast message={error} accent={colors.accent} />
 
       {/* Input Area */}
       <ChatInput
