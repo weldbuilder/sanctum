@@ -11,6 +11,9 @@ describe('reactionCellKind', () => {
     expect(GLYPH_CELL).toContain('w-4');
     expect(TEXT_CELL).not.toMatch(/\bw-\d/);
     expect(TEXT_CELL).toContain('whitespace-nowrap');
+    // A very long name ends in an ellipsis inside the row instead of running off the screen.
+    for (const cls of ['max-w-full', 'min-w-0', 'overflow-hidden', 'text-ellipsis']) expect(TEXT_CELL.split(' ')).toContain(cls);
+    expect(TEXT_CELL.split(' ')).not.toContain('shrink-0');
   });
 });
 
