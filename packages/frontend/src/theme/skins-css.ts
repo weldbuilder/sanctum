@@ -492,7 +492,8 @@ function noticePlateCss(): string[] {
     const on = `${mat}[data-surface-decor="on"]:not([data-readability="extra"])`;
     const light = m.scheme === 'light';
     const radius = m.flat?.soft?.radius ?? CHIP_RADIUS[m.id] ?? PLATES.find(p => p.selector === '.composer-inner')!.radius;
-    const edge = light ? 'var(--skin-chrome-trim)' : 'var(--skin-trim)';
+    // The skin's own edge colour on the root: the metal (Ember's copper, the silvers, Celestial's gold) and the Library's tan, which shows on its wood where the plates' oxblood rim is too faint.
+    const edge = 'var(--skin-trim)';
     out.push(`/* ── ${m.id}: the composer notice wears the chat bar's surface, the skin's error ink and the bar's edge ── */`);
     out.push(`${mat} .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: ${edge}; border-radius: ${radius}px; }`);
     // Decorations on: the bar's own plate colour and texture (Ember's black leather; the others' chrome, the Library's wood with the chrome's error ink).

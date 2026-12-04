@@ -2390,7 +2390,7 @@
 :root:not([data-material]):not([data-surface-decor]):not([data-readability="extra"]) :is(.composer-textarea, .mc-input, .thread-name-input)::placeholder { color: var(--surface-input-placeholder); }
 
 /* ── mounted-paper: the composer notice wears the chat bar's surface, the skin's error ink and the bar's edge ── */
-:root[data-material="mounted-paper"] .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-chrome-trim); border-radius: 5px; }
+:root[data-material="mounted-paper"] .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-trim); border-radius: 5px; }
 :root[data-material="mounted-paper"][data-surface-decor="on"]:not([data-readability="extra"]) .upload-error { background-color: var(--surface-chrome); background-image: linear-gradient(color-mix(in srgb, var(--surface-chrome) var(--skin-veil-chrome), transparent), color-mix(in srgb, var(--surface-chrome) var(--skin-veil-chrome), transparent)), var(--skin-tex-chrome); background-size: auto, var(--skin-tex-chrome-size); background-repeat: no-repeat, repeat; background-blend-mode: normal, var(--skin-tex-chrome-blend, normal); color: var(--status-error-chrome); }
 /* ── midnight-ink: the composer notice wears the chat bar's surface, the skin's error ink and the bar's edge ── */
 :root[data-material="midnight-ink"] .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-trim); border-radius: 4px; }
