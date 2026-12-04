@@ -6,6 +6,16 @@
 /** A recording that gets no audio chunk for this long is dropped and its audio freed. */
 export const VOICE_IDLE_MS = 60_000;
 
+/**
+ * Most audio one recording may hold, in bytes (24 MB, about 25 minutes of browser opus at the usual rates). Past it the recording is ended
+ * and its audio is DROPPED, not transcribed: posting the first part of a longer message as if it were the whole would say something the
+ * person did not finish saying. The client tells them plainly that the recording was too long.
+ */
+export const MAX_RECORDING_BYTES = 24_000_000;
+
+/** Most chunks one recording may hold. Bounds the per-chunk bookkeeping, which the byte limit alone does not. */
+export const MAX_RECORDING_CHUNKS = 10_000;
+
 /** Why the server ended a recording itself. The client words its own sentence from this; it never shows server text. */
 export type VoiceEndReason = 'idle' | 'too_long';
 
@@ -28,6 +38,8 @@ export class VoiceRecording {
   open = false;
   id: string | undefined;
   chunks: Buffer[] = [];
+  /** Bytes held in `chunks`. */
+  bytes = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
@@ -46,7 +58,12 @@ export class VoiceRecording {
   /** Add a chunk if it belongs to the open recording. */
   audio(id: unknown, data: Buffer): void {
     if (!this.open || !namesOpenRecording(this.id, id)) return;
+    if (this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
+      this.end('too_long');
+      return;
+    }
     this.chunks.push(data);
+    this.bytes += data.length;
     this.armIdle();
   }
 
@@ -76,5 +93,6 @@ export class VoiceRecording {
     this.open = false;
     this.id = undefined;
     this.chunks = [];
+    this.bytes = 0;
   }
 }

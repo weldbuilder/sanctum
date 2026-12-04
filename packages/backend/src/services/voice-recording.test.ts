@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { VOICE_IDLE_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_IDLE_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -108,5 +108,53 @@ describe('idle recordings', () => {
     r.start('a');
     r.start('b');
     expect(vi.getTimerCount()).toBe(1);
+  });
+});
+
+describe('recording size limits', () => {
+  it('ends a recording that would pass MAX_RECORDING_BYTES, drops its audio and says too_long', () => {
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    r.start('a');
+    const big = chunk(400_000);
+    let held = 0;
+    for (let i = 0; i < 1000 && r.open; i++) { r.audio('a', big); held = Math.max(held, r.bytes); }
+    expect(ended).toEqual(['too_long']);
+    expect(held).toBeLessThanOrEqual(MAX_RECORDING_BYTES);
+    expect(r.open).toBe(false);
+    expect(r.bytes).toBe(0);
+    expect(r.chunks).toHaveLength(0);
+    expect(r.stop('a')).toBeNull(); // nothing is transcribed or posted
+    r.audio('a', big); // late chunks after the end hold nothing
+    expect(r.bytes).toBe(0);
+  });
+  it('takes exactly MAX_RECORDING_BYTES, and refuses one byte more', () => {
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    r.start('a');
+    r.audio('a', chunk(MAX_RECORDING_BYTES));
+    expect(ended).toEqual([]);
+    expect(r.bytes).toBe(MAX_RECORDING_BYTES);
+    r.audio('a', chunk(1));
+    expect(ended).toEqual(['too_long']);
+  });
+  it('ends a recording at MAX_RECORDING_CHUNKS however small the chunks are', () => {
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    r.start('a');
+    let most = 0;
+    for (let i = 0; i < 100_000 && r.open; i++) { r.audio('a', chunk(1)); most = Math.max(most, r.chunks.length); }
+    expect(most).toBe(MAX_RECORDING_CHUNKS);
+    expect(ended).toEqual(['too_long']);
+    expect(r.chunks).toHaveLength(0);
+  });
+  it('a restart resets the count of bytes', () => {
+    const r = new VoiceRecording();
+    r.start('a');
+    r.audio('a', chunk(MAX_RECORDING_BYTES - 5));
+    r.start('b');
+    expect(r.bytes).toBe(0);
+    r.audio('b', chunk(MAX_RECORDING_BYTES - 5));
+    expect(r.open).toBe(true);
   });
 });
