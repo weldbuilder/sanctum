@@ -148,6 +148,14 @@ describe('inputs that used to slip past the guard', () => {
     expect(guardMarkdownDepth('```a`\n' + D2())).toContain('\\');
     expect(guardMarkdownDepth('~~~a`\n' + D2())).toBe('~~~a`\n' + D2());
   });
+  it('a run of delimiters around a letter no longer overflows marked', () => {
+    for (const text of ['*'.repeat(6000) + 'x' + '*'.repeat(6000), '_'.repeat(10000) + 'x' + '_'.repeat(10000)]) {
+      expect(() => marked.parse(text)).toThrow(RangeError);
+      const html = renderMarkdown(text);
+      expect(html).not.toBe(escapeToHtml(text));
+      expect(html).toContain('x');
+    }
+  });
   it('a ``` inside an HTML block is not a fence', () => {
     rendersAsMarkdown('<div>\n```\n</div>\n\n' + '* '.repeat(3000) + 'x');
   });
@@ -160,8 +168,6 @@ describe('inputs the guard still cannot save: renderMarkdown shows them as escap
   const cases: Record<string, string> = {
     'nesting by indentation (3,000 markers indented four spaces under a list item)': '- a\n    ' + '- '.repeat(3000) + 'x',
     'the same under a tab': '- a\n\t' + '- '.repeat(3000) + 'x',
-    'asterisk run around a letter': '*'.repeat(6000) + 'x' + '*'.repeat(6000),
-    'underscore run around a letter': '_'.repeat(10000) + 'x' + '_'.repeat(10000),
   };
   for (const [name, text] of Object.entries(cases)) {
     it(name, () => {

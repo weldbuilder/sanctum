@@ -10,7 +10,11 @@
 // exactly is not possible in one cheap pass; where the guard is unsure it leaves the line alone, and renderMarkdown's
 // fallback catches the rare message that then still overflows.
 
+import { EmphasisBlocks } from './markdownEmphasis';
+
 export const MAX_CONTAINER_DEPTH = 24;
+
+const ENTITIES: Record<number, string> = { 42: '&#42;', 95: '&#95;', 126: '&#126;' };
 
 const isBlank = (c: number) => c === 32 || c === 9;
 const isSpace = (c: number) => c === 32 || c === 9 || c === 13;
@@ -42,6 +46,8 @@ interface Scan {
   indent: number;
   /** The line is a horizontal rule. */
   rule: boolean;
+  /** How many of the markers are list markers. */
+  lists: number;
 }
 
 function scanLine(text: string, s: number, e: number): Scan {
@@ -51,7 +57,7 @@ function scanLine(text: string, s: number, e: number): Scan {
     indent = text.charCodeAt(i) === 9 ? indent + 4 - (indent % 4) : indent + 1;
     i++;
   }
-  const r: Scan = { at: -1, rest: i, depth: 0, indent, rule: false };
+  const r: Scan = { at: -1, rest: i, depth: 0, indent, rule: false, lists: 0 };
   if (i >= e) return r;
   const first = text.charCodeAt(i);
   if ((first === 42 || first === 45) && isHorizontalRule(text, i, e)) {
@@ -77,6 +83,7 @@ function scanLine(text: string, s: number, e: number): Scan {
     }
     if (next < 0) break;
     r.depth++;
+    if (c !== 62) r.lists++;
     if (r.depth > MAX_CONTAINER_DEPTH) {
       r.at = at;
       return r;
@@ -141,8 +148,10 @@ function htmlBlockStart(text: string, from: number, e: number): 'blank' | string
 export function guardMarkdownDepth(text: string): string {
   if (!text) return text;
   const n = text.length;
-  let parts: string[] | null = null;
-  let copied = 0;
+  const ins: number[] = [];
+  const rep: number[] = [];
+  const blocks = new EmphasisBlocks(text, ins, rep);
+  let inList = false;
   let fence: { ch: number; len: number } | null = null;
   let html: 'blank' | string[] | null = null;
   let nl = text.indexOf('\n');
@@ -157,6 +166,7 @@ export function guardMarkdownDepth(text: string): string {
     const next = e < n ? (text.charCodeAt(e) === 13 && text.charCodeAt(e + 1) === 10 ? e + 2 : e + 1) : n + 1;
 
     if (html !== null) {
+      blocks.endBlock();
       if (html === 'blank') {
         let k = s;
         while (k < e && isSpace(text.charCodeAt(k))) k++;
@@ -166,34 +176,67 @@ export function guardMarkdownDepth(text: string): string {
         if (html.some((c) => low.includes(c))) html = null;
       }
     } else if (fence !== null) {
+      blocks.endBlock();
       if (closesFence(text, s, e, fence)) fence = null;
     } else {
       const scan = scanLine(text, s, e);
-      if (!scan.rule) {
-        if (scan.at >= 0) {
-          // Four columns of indent is code (or a list item's own content): never put a backslash in it.
-          if (scan.indent < 4) {
-            (parts ??= []).push(text.slice(copied, scan.at), '\\');
-            copied = scan.at;
-          }
-        } else {
+      if (scan.rule) {
+        blocks.endBlock();
+      } else if (scan.at < 0 && scan.rest >= e) {
+        blocks.endBlock(); // a blank line ends the paragraph
+      } else {
+        let skipped = false;
+        let depthAt = -1;
+        // Four columns of indent is code (or a list item's own content): never put a backslash in it.
+        if (scan.at >= 0 && scan.indent < 4) depthAt = scan.at;
+        if (scan.at < 0) {
           const f = openingFence(text, scan.rest, e);
-          if (f) fence = f;
-          else if (scan.depth === 0 && scan.indent < 4) {
+          if (f) {
+            fence = f;
+            skipped = true;
+          } else if (scan.depth === 0 && scan.indent < 4) {
             const h = htmlBlockStart(text, scan.rest, e);
-            if (h === 'blank') html = 'blank';
-            else if (h) {
-              const low = text.slice(scan.rest, e).toLowerCase();
-              if (!h.some((c) => low.includes(c))) html = h;
+            if (h) {
+              skipped = true;
+              if (h === 'blank') html = 'blank';
+              else {
+                const low = text.slice(scan.rest, e).toLowerCase();
+                if (!h.some((c) => low.includes(c))) html = h;
+              }
             }
           }
+        }
+        if (!skipped && scan.indent >= 4 && !inList && blocks.empty) skipped = true; // indented code
+        if (!skipped) {
+          if (scan.lists > 0 && scan.indent < 4) inList = true;
+          else if (scan.indent < 2 && scan.lists === 0 && blocks.empty) inList = false;
+          blocks.addLine(scan.rest, e, depthAt);
+        } else {
+          blocks.endBlock();
         }
       }
     }
     if (next > n) break;
     s = next;
   }
-  if (!parts) return text;
+  blocks.endBlock();
+  if (ins.length === 0 && rep.length === 0) return text;
+  const parts: string[] = [];
+  let copied = 0;
+  let a = 0;
+  let b = 0;
+  while (a < ins.length || b < rep.length) {
+    if (b >= rep.length || (a < ins.length && ins[a] <= rep[b])) {
+      const p = ins[a++];
+      if (b < rep.length && rep[b] === p) b++; // a backslash already guards this character
+      parts.push(text.slice(copied, p), '\\');
+      copied = p;
+    } else {
+      const p = rep[b++];
+      parts.push(text.slice(copied, p), ENTITIES[text.charCodeAt(p)]);
+      copied = p + 1;
+    }
+  }
   parts.push(text.slice(copied));
   return parts.join('');
 }
