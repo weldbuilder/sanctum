@@ -121,3 +121,27 @@ export class VoiceRecording {
     this.bytes = 0;
   }
 }
+
+/** The part of a socket the recording needs: somewhere to send, and its own close and error events. */
+export interface VoiceSocket {
+  readyState: number;
+  OPEN: number;
+  send(data: string): void;
+  once(event: 'close' | 'error', listener: () => void): unknown;
+}
+
+/**
+ * Make the recording for one socket. When the server ends it, the client gets a `transcription_status` error carrying the machine-readable
+ * `reason` (the client words its own sentence; the text here is never shown). When the socket closes or errors, everything it held,
+ * and its timer, is freed.
+ */
+export function bindVoiceRecording(ws: VoiceSocket): VoiceRecording {
+  const recording = new VoiceRecording((reason) => {
+    if (ws.readyState !== ws.OPEN) return;
+    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason }));
+  });
+  const free = () => recording.reset();
+  ws.once('close', free);
+  ws.once('error', free);
+  return recording;
+}

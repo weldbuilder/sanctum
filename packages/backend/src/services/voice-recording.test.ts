@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { EventEmitter } from 'node:events';
+import { bindVoiceRecording, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 
@@ -247,5 +248,57 @@ describe('the per-socket voice frame allowance', () => {
     for (let t = 0; t < 45_000; t += 250) { vi.advanceTimersByTime(250); expect(r.allowFrame()).toBe(true); r.audio('a', chunk(8000)); }
     expect(r.allowFrame()).toBe(true); // the stop
     expect(r.stop('a')).toHaveLength(180);
+  });
+});
+
+describe('a socket and its recording', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const socket = () => {
+    const ee = new EventEmitter();
+    const sent: any[] = [];
+    const ws = Object.assign(ee, { OPEN: 1, readyState: 1, send: (d: string) => { sent.push(JSON.parse(d)); } });
+    return { ws, sent };
+  };
+
+  it('tells the client by machine-readable reason when the server ends the recording', () => {
+    vi.useFakeTimers();
+    const { ws, sent } = socket();
+    const r = bindVoiceRecording(ws as any);
+    r.start('a');
+    vi.advanceTimersByTime(VOICE_IDLE_MS);
+    expect(sent).toEqual([{ type: 'transcription_status', status: 'error', error: 'Recording ended', reason: 'idle' }]);
+  });
+  it('frees the audio and the timer when the socket closes, and says nothing to a closed socket', () => {
+    vi.useFakeTimers();
+    const { ws, sent } = socket();
+    const r = bindVoiceRecording(ws as any);
+    r.start('a');
+    r.audio('a', chunk(5000));
+    ws.readyState = 3;
+    ws.emit('close');
+    expect(r.chunks).toHaveLength(0);
+    expect(r.bytes).toBe(0);
+    expect(r.open).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(VOICE_IDLE_MS * 2);
+    expect(sent).toEqual([]);
+  });
+  it('frees the same on a socket error', () => {
+    vi.useFakeTimers();
+    const { ws } = socket();
+    const r = bindVoiceRecording(ws as any);
+    r.start('a');
+    r.audio('a', chunk(5000));
+    ws.emit('error');
+    expect(r.chunks).toHaveLength(0);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('a socket that closes while a recording is idle-pending leaves no timer behind', () => {
+    vi.useFakeTimers();
+    const { ws } = socket();
+    bindVoiceRecording(ws as any).start('a');
+    expect(vi.getTimerCount()).toBe(1);
+    ws.emit('close');
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

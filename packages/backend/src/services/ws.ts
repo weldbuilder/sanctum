@@ -37,7 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -402,12 +402,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     if (rt) extWs.tenant = rt;
     extWs.userId = 'user';
     extWs.voiceModeEnabled = false;
-    extWs.voice = new VoiceRecording((reason) => {
-      // The server ended the recording (see voice-recording.ts). The client words its own sentence from `reason`.
-      if (extWs.readyState !== extWs.OPEN) return;
-      const ended: ServerMessage = { type: 'transcription_status', status: 'error', error: 'Recording ended', reason };
-      extWs.send(JSON.stringify(ended));
-    });
+    extWs.voice = bindVoiceRecording(extWs); // ends and frees itself on close and error
     extWs.audioMimeType = 'audio/webm';
     extWs.userAgent = request.headers['user-agent'] || '';
     extWs.deviceType = parseDeviceType(extWs.userAgent);
