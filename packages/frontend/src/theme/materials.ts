@@ -1026,14 +1026,18 @@ export const HEDGEWITCH_PAPER_PLATES = [
 /** The paper a Hedgewitch plate wears: the rose for "You", the cream for everything else. */
 export const hedgewitchPaperOf = (selector: string): TextureLayer => selector === '.message.user' ? HEDGEWITCH_USER_PAPER : HEDGEWITCH_SUBSTRATE;
 
-/** The composer's notice strip in Hedgewitch: the chat bar's paper (the --composer-bg gradient's two stops), the error ink and the lavender edge. */
-export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'] } as const;
+/** The composer's notice strip in Hedgewitch: the chat bar's paper (the --composer-bg gradient's two stops; Extra readable's flat paper), the error ink and the lavender edge. */
+export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5' } as const;
 
 export function hedgewitchTexturedPairs(): PairSpec[] {
   const notice: PairSpec[] = HEDGEWITCH_NOTICE.paper.flatMap((bg, i) => [
     { id: `notice error ink on the chat bar paper bound ${i}`, fg: HEDGEWITCH_NOTICE.ink, bg, min: TEXT_MIN },
     { id: `notice edge on the chat bar paper bound ${i}`, fg: HEDGEWITCH_NOTICE.edge, bg, min: CONTROL_MIN },
   ]);
+  notice.push(
+    { id: 'notice error ink on the chat bar paper (Extra readable)', fg: HEDGEWITCH_NOTICE.ink, bg: HEDGEWITCH_NOTICE.extraPaper, min: TEXT_MIN },
+    { id: 'notice edge on the chat bar paper (Extra readable)', fg: HEDGEWITCH_NOTICE.edge, bg: HEDGEWITCH_NOTICE.extraPaper, min: CONTROL_MIN },
+  );
   return [...notice, ...HEDGEWITCH_PAPER_PLATES.flatMap(p => textureComposites(p.base, hedgewitchPaperOf(p.selector)).flatMap((bg, i) => [
     ...p.inks.map((fg, n) => ({ id: `${p.selector} ink ${n} paper bound ${i}`, fg, bg, min: TEXT_MIN })),
     ...(p.selector === '.message.user' ? [{ id: `.message.user edited metadata paper bound ${i}`, fg: '#3b2f52', bg, min: TEXT_MIN }] : []),
@@ -1102,6 +1106,8 @@ export function texturedPairs(m: MaterialDef): PairSpec[] {
     const surface = tex.composer ? '--composer-bg' : '--surface-chrome', layer = tex.composer ?? tex.chrome;
     const ink = m.scheme === 'light' ? r.errorChrome : r.error;
     for (const [i, bg] of textureComposites(plateColor(r, surface as PlateSurface), layer).entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
+    // Extra readable (and decorations off) draw no plates: the bar, and the strip, are the flat composer colour, under the skin's own error ink (the Library's is its paper red).
+    out.push({ id: 'notice error ink on the chat bar (Extra readable, flat composer colour)', fg: r.error, bg: r.composer, min: TEXT_MIN });
   }
   if (r.editor && tex.editor) {
     const bg = textureWorst(r.editor.bg, { ink: tex.editor.ink, alpha: 1 });
