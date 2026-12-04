@@ -22,9 +22,9 @@ export type ClientMessage =
   | { type: 'read'; threadId: string; beforeId: string }
   | { type: 'switch_thread'; threadId: string }
   | { type: 'create_thread'; name: string; threadType: 'named' }
-  | { type: 'voice_start' }
-  | { type: 'voice_audio'; data: string }
-  | { type: 'voice_stop' }
+  | { type: 'voice_start'; recordingId?: string }
+  | { type: 'voice_audio'; data: string; recordingId?: string }
+  | { type: 'voice_stop'; recordingId?: string }
   | { type: 'voice_interrupt' }
   | { type: 'voice_mode'; enabled: boolean }
   | { type: 'sync'; lastSeenSequence: number; threadId: string }

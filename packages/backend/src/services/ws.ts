@@ -37,6 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
+import { VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -78,8 +79,7 @@ interface ExtendedWebSocket extends WebSocket {
   isAlive: boolean;
   userId: string;
   voiceModeEnabled: boolean;
-  audioChunks: Buffer[];
-  isRecording: boolean;
+  voice: VoiceRecording;
   audioMimeType: string;
   deviceType: 'mobile' | 'desktop' | 'unknown';
   userAgent: string;
@@ -402,8 +402,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     if (rt) extWs.tenant = rt;
     extWs.userId = 'user';
     extWs.voiceModeEnabled = false;
-    extWs.audioChunks = [];
-    extWs.isRecording = false;
+    extWs.voice = new VoiceRecording();
     extWs.audioMimeType = 'audio/webm';
     extWs.userAgent = request.headers['user-agent'] || '';
     extWs.deviceType = parseDeviceType(extWs.userAgent);
@@ -517,7 +516,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           case 'voice_stop':
             registry.touchUserActivity();
             registry.touchUserWebActivity();
-            await handleVoiceStop(extWs, agent);
+            await handleVoiceStop(extWs, agent, clientMsg);
             break;
           case 'voice_mode':
             handleVoiceMode(extWs, clientMsg);
@@ -958,10 +957,10 @@ async function handleRequestStatus(
 
 function handleVoiceStart(
   ws: ExtendedWebSocket,
-  _msg: Extract<ClientMessage, { type: 'voice_start' }>
+  msg: Extract<ClientMessage, { type: 'voice_start' }>
 ): void {
-  ws.audioChunks = [];
-  ws.isRecording = true;
+  // A malformed recording id is refused: nothing starts.
+  ws.voice.start(msg.recordingId);
   // The mimeType will be inferred from the first audio chunk or set by client
 }
 
@@ -969,15 +968,19 @@ function handleVoiceAudio(
   ws: ExtendedWebSocket,
   msg: Extract<ClientMessage, { type: 'voice_audio' }>
 ): void {
-  if (!ws.isRecording) return;
-  const chunk = Buffer.from(msg.data, 'base64');
-  ws.audioChunks.push(chunk);
+  ws.voice.audio(msg.recordingId, Buffer.from(typeof msg.data === 'string' ? msg.data : '', 'base64'));
 }
 
-async function handleVoiceStop(ws: ExtendedWebSocket, agentService: AgentService): Promise<void> {
-  ws.isRecording = false;
+async function handleVoiceStop(
+  ws: ExtendedWebSocket,
+  agentService: AgentService,
+  msg: Extract<ClientMessage, { type: 'voice_stop' }>
+): Promise<void> {
+  // A stop that does not name the open recording (a late one from an abandoned recording) changes nothing.
+  const chunks = ws.voice.stop(msg.recordingId);
+  if (!chunks) return;
 
-  if (ws.audioChunks.length === 0) {
+  if (chunks.length === 0) {
     const statusMsg: ServerMessage = {
       type: 'transcription_status',
       status: 'error',
@@ -995,8 +998,7 @@ async function handleVoiceStop(ws: ExtendedWebSocket, agentService: AgentService
   ws.send(JSON.stringify(processingMsg));
 
   // Concatenate all chunks
-  const audioBuffer = Buffer.concat(ws.audioChunks);
-  ws.audioChunks = []; // Free memory
+  const audioBuffer = Buffer.concat(chunks);
 
   const voiceServiceInstance = voiceInstance();
   if (!voiceServiceInstance?.canTranscribe) {
