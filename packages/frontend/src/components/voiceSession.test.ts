@@ -1,0 +1,150 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { CHUNK_READ_MS, STOP_WAIT_MS, VoiceSession, type VoiceSessionDeps } from './voiceSession';
+
+// Every test builds its own session and its own list of sent messages: nothing is shared between tests, so a late stop from one test cannot land in another's list.
+function make(readChunk?: VoiceSessionDeps['readChunk']) {
+  const sent: any[] = [];
+  const log = { stopRecorder: 0, releaseMic: 0 };
+  const deps: VoiceSessionDeps = {
+    send: (m) => { sent.push(m); },
+    readChunk: readChunk ?? (async () => 'QUJD'),
+    stopRecorder: () => { log.stopRecorder++; },
+    releaseMic: () => { log.releaseMic++; },
+  };
+  const session = new VoiceSession(deps, 'rec-1');
+  return { session, sent, log };
+}
+const blob = {} as Blob;
+const types = (sent: any[]) => sent.map((m) => m.type);
+const never = () => new Promise<string | null>(() => {});
+
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('VoiceSession', () => {
+  it('sends start, chunks and one stop, every frame carrying the recording id', async () => {
+    const { session, sent } = make();
+    session.begin();
+    session.chunk(blob);
+    await vi.advanceTimersByTimeAsync(0);
+    session.requestStop();
+    session.recorderStopped();
+    expect(types(sent)).toEqual(['voice_start', 'voice_audio', 'voice_stop']);
+    expect(sent.every((m) => m.recordingId === 'rec-1')).toBe(true);
+  });
+
+  it('gives up on a chunk read that hangs after CHUNK_READ_MS, remembers it, and never sends it', async () => {
+    const { session, sent } = make(never);
+    session.begin();
+    session.chunk(blob);
+    await vi.advanceTimersByTimeAsync(CHUNK_READ_MS - 1);
+    expect(session.gaveUp).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(session.gaveUp).toBe(true);
+    expect(types(sent)).toEqual(['voice_start']);
+  });
+
+  it('a chunk read that fails counts as given up', async () => {
+    const { session } = make(() => Promise.reject(new Error('reader failed')));
+    session.chunk(blob);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(session.gaveUp).toBe(true);
+  });
+
+  it('a hung read never blocks the stop: stop goes out within STOP_WAIT_MS in total', async () => {
+    const { session, sent } = make(never);
+    session.begin();
+    session.chunk(blob);
+    session.requestStop();
+    session.recorderStopped();
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS - 1);
+    expect(types(sent)).not.toContain('voice_stop');
+    await vi.advanceTimersByTimeAsync(1);
+    expect(types(sent).filter((t) => t === 'voice_stop')).toHaveLength(1);
+  });
+
+  it('waits at most STOP_WAIT_MS in total however many reads are pending', async () => {
+    const { session, sent } = make(never);
+    session.begin();
+    for (let i = 0; i < 10; i++) { session.chunk(blob); await vi.advanceTimersByTimeAsync(100); }
+    session.requestStop();
+    session.recorderStopped();
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS);
+    expect(types(sent).filter((t) => t === 'voice_stop')).toHaveLength(1);
+  });
+
+  it('a stop goes out as soon as the pending reads are done, without waiting out the deadline', async () => {
+    let release!: (v: string) => void;
+    const { session, sent } = make(() => new Promise((r) => { release = r; }));
+    session.begin();
+    session.chunk(blob);
+    session.requestStop();
+    session.recorderStopped();
+    expect(types(sent)).toEqual(['voice_start']);
+    release('QUJD');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(types(sent)).toEqual(['voice_start', 'voice_audio', 'voice_stop']);
+  });
+
+  it('a late read that finishes after the stop is not sent', async () => {
+    let release!: (v: string) => void;
+    const { session, sent } = make(() => new Promise((r) => { release = r; }));
+    session.begin();
+    session.chunk(blob);
+    session.requestStop();
+    session.recorderStopped();
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS);
+    release('QUJD');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+  });
+
+  it('sends voice_stop once whatever mix of tap, unmount, error and timeout happens', async () => {
+    const { session, sent, log } = make(never);
+    session.begin();
+    session.chunk(blob);
+    session.requestStop(); // tap
+    session.requestStop(); // unmount
+    session.requestStop(); // recorder error
+    session.recorderStopped();
+    session.recorderStopped();
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS * 3);
+    session.requestStop();
+    expect(types(sent).filter((t) => t === 'voice_stop')).toHaveLength(1);
+    expect(log.stopRecorder).toBe(1);
+  });
+
+  it('stops even if the recorder never fires its stop event', async () => {
+    const { session, sent, log } = make();
+    session.begin();
+    session.requestStop();
+    expect(types(sent)).toEqual(['voice_start']);
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS);
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+    expect(log.releaseMic).toBe(1);
+  });
+
+  it('releases the microphone when the recording ends, and sends nothing after a server end', async () => {
+    const { session, sent, log } = make();
+    session.begin();
+    session.serverEndedRecording();
+    session.requestStop();
+    session.recorderStopped();
+    session.chunk(blob);
+    await vi.advanceTimersByTimeAsync(STOP_WAIT_MS * 2);
+    expect(types(sent)).toEqual(['voice_start']);
+    expect(log.releaseMic).toBe(1);
+    expect(session.stopSent).toBe(false);
+  });
+
+  it('a recorder that throws on stop still ends the recording', async () => {
+    const sent: any[] = [];
+    let released = 0;
+    const session = new VoiceSession({ send: (m) => sent.push(m), readChunk: async () => 'x', stopRecorder: () => { throw new Error('InvalidState'); }, releaseMic: () => { released++; } }, 'r');
+    session.begin();
+    session.requestStop();
+    session.recorderStopped();
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+    expect(released).toBe(1);
+  });
+});

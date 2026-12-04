@@ -12,6 +12,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useChatStore } from '../store/chat';
+import { VoiceSession, readBlobBase64 } from './voiceSession';
 
 interface Props {
   onTranscript: (text: string) => void;
@@ -33,7 +34,7 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   const [duration, setDuration] = useState(0);
   const [localError, setLocalError] = useState<string | null>(null);
 
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const sessionRef = useRef<VoiceSession | null>(null);
   const durationIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const processing = transcription.status === 'processing';
@@ -48,9 +49,7 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   }, [transcription.status, transcription.text, onTranscript, clearTranscription]);
 
   const stopRecording = useCallback(() => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
-    }
+    sessionRef.current?.requestStop();
     setRecording(false);
     if (durationIntervalRef.current) {
       clearInterval(durationIntervalRef.current);
@@ -74,25 +73,21 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
         : 'audio/mp4'; // Safari fallback
 
       const mr = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = mr;
+      const session = new VoiceSession({
+        send,
+        readChunk: readBlobBase64,
+        stopRecorder: () => { if (mr.state !== 'inactive') mr.stop(); },
+        releaseMic: () => stream.getTracks().forEach(track => track.stop()),
+      });
+      sessionRef.current = session;
 
-      send({ type: 'voice_start' });
+      session.begin();
 
       mr.ondataavailable = (event) => {
-        if (event.data.size > 0) {
-          const reader = new FileReader();
-          reader.onloadend = () => {
-            const base64 = (reader.result as string).split(',')[1];
-            if (base64) send({ type: 'voice_audio', data: base64 });
-          };
-          reader.readAsDataURL(event.data);
-        }
+        if (event.data.size > 0) session.chunk(event.data);
       };
-
-      mr.onstop = () => {
-        stream.getTracks().forEach(track => track.stop());
-        send({ type: 'voice_stop' });
-      };
+      mr.onstop = () => session.recorderStopped();
+      mr.onerror = () => stopRecording();
 
       mr.start(250);
       setRecording(true);
@@ -105,7 +100,7 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
         setLocalError('Failed to access microphone');
       }
     }
-  }, [send, clearTranscription]);
+  }, [send, clearTranscription, stopRecording]);
 
   const toggle = useCallback(() => {
     if (recording) stopRecording();
@@ -115,9 +110,7 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
   // Clean up on unmount
   useEffect(() => {
     return () => {
-      if (mediaRecorderRef.current?.state !== 'inactive') {
-        mediaRecorderRef.current?.stop();
-      }
+      sessionRef.current?.requestStop();
       if (durationIntervalRef.current) clearInterval(durationIntervalRef.current);
     };
   }, []);
