@@ -25,7 +25,7 @@ export type ClientMessage =
   | { type: 'read'; threadId: string; beforeId: string }
   | { type: 'switch_thread'; threadId: string }
   | { type: 'create_thread'; name: string; threadType: 'named' }
-  | { type: 'voice_start'; recordingId?: string; mode?: 'dictation' }
+  | { type: 'voice_start'; recordingId?: string; mode?: 'dictation'; mimeType?: string }
   | { type: 'voice_audio'; data: string; recordingId?: string }
   | { type: 'voice_stop'; recordingId?: string }
   | { type: 'voice_cancel'; recordingId?: string }

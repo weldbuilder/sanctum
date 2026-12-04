@@ -975,8 +975,15 @@ function handleVoiceStart(
   msg: Extract<ClientMessage, { type: 'voice_start' }>
 ): void {
   // A malformed recording id is refused: nothing starts. `mode: 'dictation'` marks a recording whose words go back to this socket only.
-  ws.voice.start(msg.recordingId, voiceModeOf((msg as { mode?: unknown }).mode));
-  // The mimeType will be inferred from the first audio chunk or set by client
+  const started = ws.voice.start(msg.recordingId, voiceModeOf((msg as { mode?: unknown }).mode));
+  // The client says what its recorder produced (a phone's Safari records mp4, not webm); only a plain audio type is taken, else webm as before.
+  if (started) ws.audioMimeType = audioMimeOf((msg as { mimeType?: unknown }).mimeType);
+}
+
+const AUDIO_MIME = /^audio\/(webm|mp4|mpeg|ogg|wav)(;[A-Za-z0-9=., -]{0,40})?$/;
+/** The audio type a client named, if it is one the transcriber knows; webm otherwise. */
+export function audioMimeOf(given: unknown): string {
+  return typeof given === 'string' && given.length <= 64 && AUDIO_MIME.test(given) ? given : 'audio/webm';
 }
 
 function handleVoiceAudio(

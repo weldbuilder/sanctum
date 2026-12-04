@@ -16,12 +16,13 @@ import type { VoiceService } from './voice.js';
 import { boxAfterDictation, landTranscript } from '@sanctum/shared';
 
 const heard: { bytes: number }[] = [];
+const mimes: string[] = [];
 const prosodyCalls: number[] = [];
 const agentCalls: string[] = [];
 let transcriptOf: () => string | Promise<string> = () => 'hello from Echo';
 const fakeVoice = {
   canTranscribe: true, canTTS: false, canAnalyzeProsody: true,
-  transcribe: async (b: Buffer) => { heard.push({ bytes: b.length }); return transcriptOf(); },
+  transcribe: async (b: Buffer, mime: string) => { heard.push({ bytes: b.length }); mimes.push(mime); return transcriptOf(); },
   analyzeProsody: async () => { prosodyCalls.push(1); return { calm: 0.5 }; },
 } as unknown as VoiceService;
 const fakeAgent = { getPresenceStatus: () => 'online', processMessage: async (_t: string, prompt: string) => { agentCalls.push(prompt); return ''; } };
@@ -78,7 +79,7 @@ afterAll(async () => {
   if (prevDev === undefined) delete process.env.AUTH_DEV_OPEN; else process.env.AUTH_DEV_OPEN = prevDev;
   rmSync(dir, { recursive: true, force: true });
 });
-beforeEach(() => { heard.length = 0; prosodyCalls.length = 0; agentCalls.length = 0; transcriptOf = () => 'hello from Echo'; });
+beforeEach(() => { heard.length = 0; mimes.length = 0; prosodyCalls.length = 0; agentCalls.length = 0; transcriptOf = () => 'hello from Echo'; });
 
 describe('mode: dictation', () => {
   it('returns the words to the recording socket only: nothing stored, nothing sent to the companion, nothing broadcast', async () => {
@@ -129,6 +130,20 @@ describe('mode: dictation', () => {
       mic.send({ type: 'voice_stop', recordingId: 'nokey' });
       expect((await mic.waitFor((m) => m.status === 'error' && m.recordingId === 'nokey')).reason).toBe('not_configured');
     } finally { (fakeVoice as { canTranscribe: boolean }).canTranscribe = true; }
+    mic.ws.close();
+  });
+});
+
+describe('the audio type the recorder names', () => {
+  it('is passed to the transcriber when it is a plain audio type (a phone records mp4), and webm otherwise', async () => {
+    const mic = await open();
+    for (const [id, mimeType] of [['m1', 'audio/mp4'], ['m2', 'audio/webm;codecs=opus'], ['m3', 'text/html'], ['m4', undefined], ['m5', 'audio/mp4;' + 'x'.repeat(80)]] as const) {
+      mic.send({ type: 'voice_start', recordingId: id, mode: 'dictation', ...(mimeType && { mimeType }) });
+      mic.send({ type: 'voice_audio', recordingId: id, data: b64(20) });
+      mic.send({ type: 'voice_stop', recordingId: id });
+      await mic.waitFor((m) => m.status === 'complete' && m.recordingId === id);
+    }
+    expect(mimes).toEqual(['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/webm', 'audio/webm']);
     mic.ws.close();
   });
 });
