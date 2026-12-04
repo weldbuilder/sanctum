@@ -1215,7 +1215,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 const cell = GLYPH_CELL;
                 // Used by more than one person: once, with how many beside it.
                 const withCount = (key: number, n: number, glyph: React.ReactNode) => (
-                  <span key={key} className="inline-flex items-center gap-[2px]">
+                  <span key={key} className="inline-flex min-w-0 max-w-full items-center gap-[2px]">
                     {glyph}
                     {n > 1 && <span className={cn("text-[10px] leading-none tabular-nums font-semibold mr-[3px]", colors.textMuted)}>{n}</span>}
                   </span>
