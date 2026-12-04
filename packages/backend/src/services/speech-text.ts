@@ -15,10 +15,10 @@ export const MAX_READ_ALOUD_INPUT = 100_000;
 
 const FENCE = '```';
 // Private-use characters stand in for what a later rule must not touch. Any that arrive in the text are removed first.
-const CODE_OPEN = '';
-const CODE_CLOSE = '';
-const STAR = '';
-const PRIVATE_USE = /[-]/g;
+const CODE_OPEN = '\uE000';
+const CODE_CLOSE = '\uE001';
+const STAR = '\uE002';
+const PRIVATE_USE = /[\uE000-\uE003]/g;
 
 const isWordChar = (c: string | undefined): boolean => c !== undefined && /[\p{L}\p{N}]/u.test(c);
 const isBlank = (c: string | undefined): boolean => c === undefined || c === ' ' || c === '\t' || c === '\n' || c === '\r';
@@ -137,7 +137,7 @@ function dropEmphasisMarks(line: string): string {
     if (keep) out.push(guarded.slice(i, j));
     i = j;
   }
-  return out.join('').replace(//g, '*');
+  return out.join('').replace(/\uE002/g, '*');
 }
 
 function cleanLine(raw: string): string {
@@ -159,7 +159,7 @@ export function cleanForSpeech(text: string): string {
   out = out.replace(/https?:\/\/[^\s)\]>]+/g, ''); // a bare address is not read either
   out = out.split('\n').map(cleanLine).join('\n');
   out = out.replace(/[ \t]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{2,}/g, '\n').trim();
-  return held.length === 0 ? out : out.replace(/(\d+)/g, (_m, i: string) => held[Number(i)] ?? '');
+  return held.length === 0 ? out : out.replace(/\uE000(\d+)\uE001/g, (_m, i: string) => held[Number(i)] ?? '');
 }
 
 /** Every start of a ``` mark, scanning left to right without overlap, for marks that start before `before`. */

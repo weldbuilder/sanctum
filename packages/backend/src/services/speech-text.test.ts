@@ -48,7 +48,7 @@ describe('what read aloud says', () => {
   it('is empty for nothing, and tolerates a private-use character in the text', () => {
     expect(say('')).toBe('');
     expect(say(undefined as unknown as string)).toBe('');
-    expect(say('a `b` c *d*')).toBe('a b c d');
+    expect(say('a\uE000 `b` \uE001c\uE002 *d*')).toBe('a b c d');
   });
   it('keeps snake_case and a lone tilde, drops strike-through marks', () => {
     expect(say('use snake_case_name here')).toBe('use snake_case_name here');
@@ -134,7 +134,7 @@ describe('every rule is linear (no stall, no stack overflow)', () => {
     'a million hash marks': '#'.repeat(big),
     'a million quote marks': '>'.repeat(big),
     'a million addresses': 'http://'.repeat(big / 7),
-    'private-use characters': ''.repeat(big / 2),
+    'private-use characters': '\uE000\uE001'.repeat(big / 2),
   };
   for (const [name, text] of Object.entries(shapes)) {
     it(`${name}`, () => {
