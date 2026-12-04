@@ -99,3 +99,25 @@ describe('replaceMarkdownLinks on hostile input', () => {
     }
   });
 });
+
+describe('replaceMarkdownLinks is linear on the shapes that make a naive scan quadratic', () => {
+  // A scan that, after a failed attempt, restarts at the next opener (instead of jumping past the shared "]") rereads
+  // the same stretch once per opener: about 3 s at 800,000 characters and 20 s at 2,000,000. Linear takes tens of ms.
+  it('2,000,000 openers sharing one "]" that has no "(" or an empty address after it', () => {
+    for (const { options } of VARIANTS) {
+      const opener = options.picture ? '![' : '[';
+      const shapes = [
+        opener.repeat(2_000_000 / opener.length) + ']a',
+        opener.repeat(2_000_000 / opener.length) + ']()',
+        opener.repeat(2_000_000 / opener.length) + '](x',
+        opener.repeat(1_000_000 / opener.length) + ']' + opener.repeat(1_000_000 / opener.length) + ']',
+      ];
+      for (const text of shapes) {
+        const t = performance.now();
+        replaceMarkdownLinks(text, options);
+        const ms = performance.now() - t;
+        expect(ms, `${opener} ${text.length} chars`).toBeLessThan(1500);
+      }
+    }
+  });
+});
