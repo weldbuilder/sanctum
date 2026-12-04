@@ -593,11 +593,9 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
     landTranscript({
       getValue: () => el.value,
       setValue: (value) => { el.value = value; autoResize(); setHasText(value.trim().length > 0); },
-      hasAttachments: () => attachments.length > 0,
-      submit,
       after: (fn, ms) => { setTimeout(fn, ms); },
     }, text);
-  }, [attachments]);
+  }, []);
 
   // ─── Upload logic ─────────────────────────────────────────────────────────
 
