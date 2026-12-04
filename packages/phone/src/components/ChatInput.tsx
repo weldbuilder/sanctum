@@ -10,6 +10,7 @@ import { CommandPalette } from './CommandPalette';
 import { ShortcodePalette, type ShortcodeMatch } from './ShortcodePalette';
 import { ModelPalette, type ModelOption } from './ModelPalette';
 import { DictationMic } from './DictationMic';
+import { ReadAloudBar } from './ReadAloudBar';
 import { loadStickers, getStickerPacks, subscribeStickers } from '../aerie/stickers';
 import { matchShortcodeToken, applyShortcode } from '../lib/shortcodes';
 import { matchModelArgToken, applyModelArg } from '../lib/model-arg';
@@ -916,6 +917,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
             themeMode={themeMode}
           />
         )}
+        <ReadAloudBar colors={colors} />
         {replyTo && (
           <div
             className={cn(
