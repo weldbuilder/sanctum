@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { marked } from 'marked';
 import { MARKDOWN_CASES } from './markdownCases';
-import { guardMarkdownDepth, MAX_CONTAINER_DEPTH } from './markdownGuard';
+import { guardForRender, guardMarkdownDepth, MAX_CONTAINER_DEPTH } from './markdownGuard';
 
 // No jsdom in this repo and DOMPurify has no sanitize() without a DOM: it is replaced by identity here, so these tests
 // cover marked, the guard and the fallback's own escaping, not DOMPurify's filtering.
@@ -169,5 +169,66 @@ describe('failure net', () => {
   });
   it('an empty message is still an empty string', () => {
     expect(renderMarkdown('')).toBe('');
+  });
+});
+
+describe('the stand-in for a neutralised marker', () => {
+  const Q30 = '> '.repeat(30) + 'x';
+  const N30 = '2) '.repeat(30) + 'x'; // an ordered marker other than 1 cannot interrupt a paragraph, so it can sit inside inline text
+  const quotes = (html: string) => (html.match(/<blockquote>/g) || []).length;
+
+  it('is chosen from numbers the message does not use, so it can never run out', () => {
+    const base = Q30 + '\n';
+    expect(guardForRender(base)?.text).toContain('&#8260;');
+    // A message that already uses 8260 and 8261: the next free number is taken.
+    const used = '&#8260; &#8261;\n' + base;
+    const g = guardForRender(used)!;
+    expect(g.text).toContain('&#8262;');
+    expect(renderMarkdown(used)).toBe(renderMarkdown(used.replace('&#8260; &#8261; ', '⁄ ⁅ ')).replace('⁄ ⁅ ', '⁄ ⁅ '));
+    // The old guard switched itself off with 50 bytes (all ten 3-digit prefixes) or 3,000 references in a row.
+    const prefixes = Array.from({ length: 10 }, (_, i) => `&#82${60 + i * 10}`).join(' ');
+    expect(guardForRender(prefixes + '\n' + base)).not.toBeNull();
+    const many = Array.from({ length: 3000 }, (_, i) => `&#${8000 + i};`).join('');
+    const g2 = guardForRender(many + '\n\n' + base)!;
+    expect(g2).not.toBeNull();
+    expect(g2.text).toContain('&#11000;');
+    const html = renderMarkdown(many + '\n\n' + base);
+    expect(quotes(html)).toBe(24);
+    expect(html).not.toMatch(/&#11000/);
+  });
+  it('is not needed when nothing is neutralised', () => {
+    expect(guardForRender('plain text, **bold**, > quote and - list')).toBeNull();
+  });
+  it('is removed even when marked has trimmed its semicolon, and a different number is left alone', () => {
+    const g = guardForRender(Q30)!;
+    expect(g.restore('a&#8260;b')).toBe('ab');
+    expect(g.restore('a&#8260b')).toBe('ab');
+    expect(g.restore('a&#8260')).toBe('a');
+    expect(g.restore('a&#82601;b &#8261; &#826;')).toBe('a&#82601;b &#8261; &#826;');
+    expect(g.restore('')).toBe('');
+  });
+  it('is put back where marked shows the text as written: inline code, a link title, a link text and an HTML tag that cross lines', () => {
+    const cases: Record<string, string> = {
+      'inline code across lines': 'see `code\n' + N30 + '` here',
+      'a link title across lines': '[a](http://example.com "title\n' + N30 + '") here',
+      'an html tag across lines': 'a <span title="x\n' + N30 + '">b</span> c',
+      'a fenced block': '```\n' + Q30 + '\n```',
+      'an html block': '<div>\n' + Q30 + '\n</div>',
+    };
+    for (const [name, text] of Object.entries(cases)) {
+      const html = renderMarkdown(text);
+      expect(html, name).not.toMatch(/&#82\d\d/);
+      if (name !== 'a link title across lines') expect(html, name).toBe(marked.parse(text));
+    }
+    // The title is restored too: the attribute carries the original text.
+    const title = renderMarkdown(cases['a link title across lines']);
+    expect(title).toContain('title="title\n' + N30.replace(/>/g, '&gt;'));
+  });
+  it('is a single pass: 25,000 neutralised lines in one code block take a fraction of the bound', () => {
+    // A restore that finds one stand-in at a time and rebuilds the string takes about 25 s on this.
+    const text = '```\n' + (Q30 + '\n').repeat(25_000) + '```';
+    let html = '';
+    expect(timed(() => (html = renderMarkdown(text)))[1]).toBeLessThan(1500);
+    expect(html).toBe(marked.parse(text));
   });
 });

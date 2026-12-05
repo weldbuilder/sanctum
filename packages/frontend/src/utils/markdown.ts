@@ -37,20 +37,16 @@ function plainTextFallback(content: string): string {
   }
 }
 
-// Tokens whose text is shown exactly as written: code, raw HTML, and the address and title of a link or picture.
-function restoreVerbatim(tokens: unknown, restore: (s: string) => string): void {
+// marked prints code with every "&" encoded, so a stand-in inside code would show as text: put it back in the tokens.
+// Anywhere else marked leaves the reference as it is, and the pass over the finished HTML removes it.
+function restoreCode(tokens: unknown, restore: (s: string) => string): void {
   if (!Array.isArray(tokens)) return;
   for (const t of tokens) {
     if (!t || typeof t !== 'object') continue;
     const tok = t as Record<string, unknown>;
-    if (tok.type === 'code' || tok.type === 'codespan' || tok.type === 'html') {
-      if (typeof tok.text === 'string') tok.text = restore(tok.text);
-    } else if (tok.type === 'link' || tok.type === 'image') {
-      if (typeof tok.href === 'string') tok.href = restore(tok.href);
-      if (typeof tok.title === 'string') tok.title = restore(tok.title);
-    }
-    restoreVerbatim(tok.tokens, restore);
-    restoreVerbatim(tok.items, restore);
+    if ((tok.type === 'code' || tok.type === 'codespan') && typeof tok.text === 'string') tok.text = restore(tok.text);
+    restoreCode(tok.tokens, restore);
+    restoreCode(tok.items, restore);
   }
 }
 
@@ -58,7 +54,7 @@ function toHtml(content: string): string {
   const guard = guardForRender(content);
   if (!guard) return marked.parse(content) as string;
   const tokens = marked.lexer(guard.text);
-  restoreVerbatim(tokens, guard.restore);
+  restoreCode(tokens, guard.restore);
   return guard.restore(marked.parser(tokens));
 }
 
