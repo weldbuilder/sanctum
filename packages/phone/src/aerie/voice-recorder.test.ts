@@ -123,6 +123,15 @@ describe('the words that never come back', () => {
     expect(next).not.toBe('');
     expect(streams[1].live).toBe(true);
   });
+  it('lets the microphone go at once even when the recorder has not finished stopping (the last chunks still being sent)', async () => {
+    await startVoiceRecording();
+    stopVoiceRecording(); // the stop event has not fired yet: the tracks are still live
+    expect(streams[0].live).toBe(true);
+    processingLost();
+    expect(streams[0].live).toBe(false);
+    await flush();
+    expect(framesOf('voice_stop')).toEqual([]); // and no stop goes out for it afterwards
+  });
   it('is nothing when nothing is being turned into text', async () => {
     await startVoiceRecording();
     processingLost();
