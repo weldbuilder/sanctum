@@ -5,12 +5,7 @@ export const CANVAS_TITLE_SOURCE_CHARS = 1_000_000;
 
 // Title for a note saved from a message: the first non-empty line, stripped of leading heading / quote / list markers
 // and of inline emphasis, code and links, capped at ~60 characters; "Saved note" when nothing is left.
-//
-// Message text has no size cap, so the line is found without splitting the whole message, at most
-// CANVAS_TITLE_SOURCE_CHARS of it are read, and the link rule is a linear scan (the regex it replaces took seconds on a
-// line of 100,000 "["). Every rule runs in its old order over the whole of what is read, so for any first line of up to
-// that length the title is exactly what it always was. Only a first line longer than that is cut, and only a span that
-// opens before the cut and closes after it is affected.
+// Linear: message text has no size cap, so at most CANVAS_TITLE_SOURCE_CHARS of the first line are read.
 export function deriveCanvasTitle(content: string): string {
   const firstText = /\S/g.exec(content); // first character that is not whitespace: where the first non-empty line starts
   let cleaned = '';

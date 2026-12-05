@@ -2330,11 +2330,10 @@ router.post('/tts', async (req, res) => {
     }
 
     // Strip markdown for cleaner speech
-    const cleanText = replaceMarkdownLinks(text
+    const cleanText = replaceMarkdownLinks(text // links → text, by a scan: a regex froze the server on a long run of "["
       .replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1')  // bold/italic
       .replace(/`[^`]+`/g, '')                     // inline code
       .replace(/```[\s\S]*?```/g, ''))             // code blocks
-      // links → text, by a scan: the old regex re-read the text from every "[" and froze the server on a long run of them
       .replace(/^#+\s*/gm, '')                     // headings
       .replace(/^[-*]\s+/gm, '')                   // list markers
       .replace(/\n{2,}/g, '\n')                    // excess newlines
