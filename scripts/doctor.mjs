@@ -19,7 +19,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AUTH_KEY_IGNORED_LINE, authKeyIgnored } from './setup-lib.mjs';
+import { AUTH_KEY_IGNORED_LINE, authKeyIgnored, identityPlaceholders } from './setup-lib.mjs';
 import { readAuthMode } from './setup-discord.mjs';
 import { ownReadFile, tenantFilesProblem } from './own-files-lib.mjs';
 import {
@@ -105,9 +105,8 @@ export function frameResolution(cwd, configured) {
   return { path: '', source: 'none' };
 }
 
-/** The Claude frame line, shared by the process and each tenant. `provider` decides whether a missing frame is worth a WARN. */
 /** The `<< ... >>` blanks left in the files of <home>/identity (the starter ships with them; setup records the starter as ratified and nothing else checks).
- *  An HTML comment block is the starter's instructions and is not looked into. The same reading as packages/backend/src/services/identity/blanks.ts. */
+ *  An HTML comment block is the starter's instructions and is not looked into. Read by `identityPlaceholders`, as the app does. */
 export function identityBlanksIn(home) {
   const dir = join(home, 'identity');
   let names;
@@ -117,7 +116,7 @@ export function identityBlanksIn(home) {
     if (name.startsWith('.') || /\.(?:png|jpe?g|gif|webp|avif|svg|ico|bmp|heic)$/i.test(name)) continue;
     let text;
     try { if (!statSync(join(dir, name)).isFile()) continue; text = readFileSync(join(dir, name), 'utf8'); } catch { continue; }
-    for (const m of text.replace(/<!--[\s\S]*?-->/g, '').replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, '').matchAll(/<<\s*([^<>\n][^\n]*?)\s*>>/g)) out.push({ name, text: m[1].trim() || '...' });
+    for (const blank of identityPlaceholders(text)) out.push({ name, text: blank });
   }
   return out;
 }
@@ -130,6 +129,7 @@ function identityBlanksLine(r, label, home) {
   r.warn(`${label}identity`, `${join(home, 'identity')} still has ${blanks.length} blank${blanks.length === 1 ? '' : 's'} to fill in (${shown}${blanks.length > 3 ? ', ...' : ''}); the companion reads them as they are. Edit the files in Settings, You & them.`);
 }
 
+/** The Claude frame line, shared by the process and each tenant. `provider` decides whether a missing frame is worth a WARN. */
 function frameCheck(r, label, cwd, configured, provider) {
   const found = frameResolution(cwd, configured);
   if (found.source === 'home') r.ok(`${label}frame`, `the Claude frame is the home's own copy, ${found.path}.`);
@@ -418,8 +418,7 @@ function checkOneTenant(r, { id, dir, root, block, base, household, ctx, checked
         const there = !!statOrNull(join(home, sub))?.isDirectory();
         note(there ? 'ok' : 'warn', `home ${sub}/`, `${join(home, sub)} ${there ? 'exists' : 'does not exist'}.`);
       }
-      const blanks = identityBlanksIn(home);
-      if (blanks?.length) note('warn', 'identity', `${join(home, 'identity')} still has ${blanks.length} blank${blanks.length === 1 ? '' : 's'} to fill in; the companion reads them as they are.`);
+      if (checked) identityBlanksLine(r, label, home);
       for (const name of HOME_CONFIG_FILES) if (!existsSync(join(home, 'config', name))) note('warn', `home config/${name}`, `${join(home, 'config', name)} does not exist: a harness that uses it falls back to the shipped copy.`);
     }
     // The frame as this tenant's app would see it: its own key, else the home's copy.
