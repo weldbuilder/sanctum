@@ -541,12 +541,18 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     };
     if (registry.hasRoom('user')) { proceed(true); return; }
     const gone = new AbortController();
-    socket.once('close', () => gone.abort());
-    socket.once('end', () => { gone.abort(); socket.destroy(); }); // (the http server keeps its half open after a hang-up: no 'close' until it ends its side)
+    // A compliant client sends nothing before the 101, so any byte from a waiting newcomer ends it (and frees its waiting place) at once: that also
+    // bounds what a misbehaving one can make the server read to a single chunk. Listening also lets a hang-up (FIN or RST) be seen: an upgraded
+    // socket is otherwise not read until the handshake completes, and the http server keeps its half open after a FIN, so end it ourselves.
+    const hangUp = (): void => { gone.abort(); socket.destroy(); };
+    const onClose = (): void => gone.abort();
+    const settle = (): void => { socket.off('data', hangUp); socket.off('end', hangUp); socket.off('close', onClose); };
+    socket.once('close', onClose);
+    socket.on('end', hangUp);
+    socket.on('data', hangUp);
     socket.on('error', () => {});
-    // An upgraded socket is not read until the handshake completes, so a client that hangs up would go unnoticed: read (and discard; a client sends nothing before the 101) so its close is seen.
-    socket.resume();
-    void registry.admit('user', gone.signal).then((ok) => { if (!gone.signal.aborted && !socket.destroyed) proceed(ok); }, () => socket.destroy());
+    if (head.length > 0) { hangUp(); return; }
+    void registry.admit('user', gone.signal).then((ok) => { settle(); if (!gone.signal.aborted && !socket.destroyed) proceed(ok); }, () => { settle(); socket.destroy(); });
   }
 
   // Connection handler (tenant mode: entered as the tenant the upgrade resolved, whatever store the handshake callback runs in)

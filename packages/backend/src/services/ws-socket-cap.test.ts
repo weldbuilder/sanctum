@@ -1,6 +1,7 @@
 // The cap on open sockets per person, through the real server: a real server on a loopback port, a real client, no model, no network.
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
 import http from 'node:http';
+import net from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { WebSocket } from 'ws';
 
@@ -454,6 +455,91 @@ describe('only when the places are full is anything ended', () => {
     expect(fifth.connected()).toBe(true);
     expect(Date.now() - t0).toBeGreaterThanOrEqual(socketTuning.probeMs - 500);
     expect(registry.getCount()).toBe(1); // none of the quitters got in
+  });
+
+  /** A raw client that sends the upgrade request and nothing else. `extra` bytes are written in the same chunk as the request. */
+  const rawWaiter = (extra = ''): Promise<net.Socket> => new Promise((ok) => {
+    const c = net.connect(port, '127.0.0.1', () => {
+      c.write(`GET /ws HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\nOrigin: http://localhost:5173\r\n\r\n${extra}`);
+      ok(c);
+    });
+    c.on('error', () => {});
+    raws.push(c);
+  });
+  const raws: net.Socket[] = [];
+  afterEach(() => { for (const c of raws.splice(0)) c.destroy(); });
+
+  it('a waiter that hangs up by RST frees its waiting place at once', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ silent: true });
+    const quitters = [];
+    for (let i = 0; i < MAX_WAITING_NEWCOMERS; i++) quitters.push(await rawWaiter());
+    await pause(250);
+    for (const q of quitters) q.resetAndDestroy();
+    await pause(100);
+    const t0 = Date.now();
+    const fifth = await join(); // refused at once if the quitters still held the waiting places
+    expect(fifth.connected()).toBe(true);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(socketTuning.probeMs - 600);
+    expect(registry.getCount()).toBe(1);
+  });
+
+  it('the waiting count never goes negative: after waiters give up and the probe ends, the limit of 4 still holds', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ lag: 700 });
+    for (let i = 0; i < MAX_WAITING_NEWCOMERS; i++) { dial(); }
+    const quitters = sockets.slice(-MAX_WAITING_NEWCOMERS);
+    await pause(100);
+    for (const q of quitters) q.ws.terminate();
+    await pause(1100); // the probe is over (the 12 answered at about 700 ms): each waiter has been released twice if it is released by both paths
+    const t0 = Date.now();
+    const all = await Promise.all(Array.from({ length: 10 }, () => dial()));
+    await waitUntil(() => all.every((s) => s.closed), 5000);
+    expect(all.filter((s) => s.closed!.at - t0 < 350).length).toBe(10 - MAX_WAITING_NEWCOMERS);
+  });
+
+  it('a waiter that sends bytes before the 101 is destroyed at once and its place freed', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ silent: true });
+    const bad = await rawWaiter();
+    let closedAt = 0; let reply = '';
+    bad.on('data', (d) => { reply += String(d); });
+    bad.on('close', () => { closedAt = Date.now(); });
+    await pause(200);
+    const t0 = Date.now();
+    bad.write('x'.repeat(1000));
+    await waitUntil(() => closedAt > 0, 2000);
+    expect(closedAt - t0).toBeLessThan(500);
+    expect(reply).toBe(''); // no HTTP answer: the connection is simply dropped
+    // bytes in the same chunk as the request are early too
+    const early = await rawWaiter('junk');
+    let earlyClosed = false; early.on('close', () => { earlyClosed = true; });
+    await waitUntil(() => earlyClosed, 2000);
+    // and neither held a waiting place: four real newcomers can still wait
+    const crowd = await Promise.all(Array.from({ length: MAX_WAITING_NEWCOMERS }, () => dial()));
+    await waitUntil(() => crowd.every((c) => c.connected() || c.closed), 8000);
+    expect(crowd.every((c) => c.connected())).toBe(true);
+  });
+
+  it('a normal client admitted after a wait, sending 5 frames in the same tick as it opens, gets all 5 answered', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ silent: true });
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: 'http://localhost:5173' } });
+    const pongs: number[] = [];
+    ws.on('message', (d) => { if (JSON.parse(String(d)).type === 'pong') pongs.push(1); });
+    ws.on('error', () => {});
+    ws.on('open', () => { for (let i = 0; i < 5; i++) ws.send(JSON.stringify({ type: 'ping' })); });
+    await waitUntil(() => pongs.length === 5, 6000);
+    ws.terminate();
+    expect(pongs).toHaveLength(5);
+  });
+
+  it('a socket admitted after a wait carries no leftover listeners from the wait', async () => {
+    const direct = await join();
+    const shape = () => { const c = serverSocks().slice(-1)[0]._socket; return ['data', 'end', 'close'].map((e) => c.listenerCount(e)).join('/'); };
+    const directShape = shape();
+    direct.ws.terminate();
+    await waitUntil(() => registry.getCount() === 0);
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ silent: true });
+    const waited = await join();
+    expect(waited.connected()).toBe(true);
+    expect(shape()).toBe(directShape);
   });
 });
 
