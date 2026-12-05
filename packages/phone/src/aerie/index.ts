@@ -48,6 +48,8 @@ export {
   connect,
   disconnect,
   proveAliveOrReconnect,
+  watchLiveness,
+  LIVENESS_PROBE,
   send,
   loadThread,
   loadThreadAround,

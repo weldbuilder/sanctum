@@ -83,9 +83,126 @@ describe('a dead connection', () => {
     expect(store.getState().connectionState).toBe('connected');
     await vi.advanceTimersByTimeAsync(30_000); // the ping goes out
     expect(sent.some((m) => m.type === 'ping')).toBe(true);
-    await vi.advanceTimersByTimeAsync(5_000); // no pong
+    await vi.advanceTimersByTimeAsync(8_000); // no pong
     expect(FakeSocket.last.closeCalls).toBe(1);
     expect(FakeSocket.last.readyState).toBe(2); // still closing: onclose has not run
     expect(store.getState().connectionState).not.toBe('connected');
+  });
+});
+
+// ── the liveness watch: a slow line is not a dead one ──
+describe('watching the line while recording', () => {
+  /** A socket that answers every ping `rtt` ms later (or never, when rtt is null). Returns how many pings it saw. */
+  function answerPings(rtt: number | null) {
+    const seen = { pings: 0 };
+    const real = FakeSocket.prototype.send;
+    FakeSocket.prototype.send = function (d: string) { real.call(this, d); if (JSON.parse(d).type === 'ping') { seen.pings++; if (rtt !== null) setTimeout(() => FakeSocket.last.say({ type: 'pong' }), rtt); } };
+    return { seen, restore: () => { FakeSocket.prototype.send = real; } };
+  }
+  const watch = () => { const died: number[] = []; const w = socket.watchLiveness(() => died.push(Date.now())); return { w, died }; };
+  const open = () => { socket.connect(); FakeSocket.last.open(); };
+
+  it('chosen numbers: a probe is given 8 s, two in a row end it, the first starts within 5 s: a silent death is noticed within 21 s', () => {
+    expect(socket.LIVENESS_PROBE).toEqual({ everyMs: 5000, waitMs: 8000, failsToDie: 2 });
+  });
+  it.each([[3_000], [6_000], [7_500]])('a line with a %i ms round trip survives three minutes, and nothing is ended or closed', async (rtt) => {
+    const { restore } = answerPings(rtt);
+    try {
+      open(); const { w, died } = watch();
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(died).toEqual([]);
+      expect(FakeSocket.last.closeCalls).toBe(0);
+      expect(store.getState().connectionState).toBe('connected');
+      w.stop();
+    } finally { restore(); }
+  });
+  it('a line at 2.4 s with a 1 s spike one time in twenty survives three minutes', async () => {
+    let n = 0;
+    const real = FakeSocket.prototype.send;
+    FakeSocket.prototype.send = function (d: string) { real.call(this, d); if (JSON.parse(d).type === 'ping') setTimeout(() => FakeSocket.last.say({ type: 'pong' }), 2_400 + (++n % 20 === 0 ? 1_000 : 0)); };
+    try {
+      open(); const { w, died } = watch();
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(died).toEqual([]);
+      w.stop();
+    } finally { FakeSocket.prototype.send = real; }
+  });
+  it('a line that stops answering (no FIN, swallowed pongs, a frozen server, a black hole) is given up within 21 s: state out of connected, socket closed, onDead once', async () => {
+    const { seen, restore } = answerPings(null);
+    try {
+      open(); const t0 = Date.now(); const { died } = watch();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(died).toEqual([]); // still in doubt: nothing is said yet
+      await vi.advanceTimersByTimeAsync(1_500);
+      expect(died.length).toBe(1);
+      expect(died[0] - t0).toBeLessThanOrEqual(21_000);
+      expect(seen.pings).toBe(2);
+      expect(FakeSocket.last.closeCalls).toBe(1);
+      expect(store.getState().connectionState).toBe('reconnecting');
+    } finally { restore(); }
+  });
+  it('one unanswered probe is not enough when nothing else suggests the line is gone', async () => {
+    let answerNext = false; const real = FakeSocket.prototype.send; let pings = 0;
+    FakeSocket.prototype.send = function (d: string) { real.call(this, d); if (JSON.parse(d).type === 'ping') { pings++; if (answerNext || pings > 1) setTimeout(() => FakeSocket.last.say({ type: 'pong' }), 100); } };
+    try {
+      open(); const { w, died } = watch();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(died).toEqual([]);
+      w.stop();
+    } finally { FakeSocket.prototype.send = real; }
+  });
+  it('the browser saying offline: probe now, and an unanswered probe is enough; an answered one clears the doubt', async () => {
+    const { restore } = answerPings(null);
+    try {
+      open(); const t0 = Date.now(); const { w, died } = watch();
+      await vi.advanceTimersByTimeAsync(1_000);
+      w.hint();
+      await vi.advanceTimersByTimeAsync(7_900);
+      expect(died).toEqual([]);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(died.length).toBe(1);
+      expect(died[0] - t0).toBeLessThanOrEqual(10_000);
+    } finally { restore(); }
+    const again = answerPings(500);
+    try {
+      FakeSocket.last.readyState = 1; socket.disconnect(); open(); const { w, died } = watch();
+      w.hint();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(died).toEqual([]);
+      w.stop();
+    } finally { again.restore(); }
+  });
+  it('any frame from the house counts as proof of life, not only a pong', async () => {
+    const real = FakeSocket.prototype.send;
+    FakeSocket.prototype.send = function (d: string) { real.call(this, d); if (JSON.parse(d).type === 'ping') setTimeout(() => FakeSocket.last.say({ type: 'presence', presence: 'online' }), 3_000); };
+    try {
+      open(); const { w, died } = watch();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(died).toEqual([]);
+      w.stop();
+    } finally { FakeSocket.prototype.send = real; }
+  });
+  it('stop ends the watch: no more probes', async () => {
+    const { seen, restore } = answerPings(null);
+    try { open(); const { w, died } = watch(); w.stop(); await vi.advanceTimersByTimeAsync(25_000); expect(seen.pings).toBe(0); expect(died).toEqual([]); } finally { restore(); } // (the app's own 30 s heartbeat is another thing)
+  });
+  it('a real close of the socket needs no probe: the state leaves connected at once', async () => {
+    open();
+    FakeSocket.last.onclose?.();
+    expect(store.getState().connectionState).not.toBe('connected');
+  });
+});
+
+describe('proving the line is alive when the person comes back (a short deadline, on purpose)', () => {
+  it('a socket that says open but does not answer within 3 s is dropped, and the state says so', async () => {
+    socket.connect(); FakeSocket.last.open();
+    expect(store.getState().connectionState).toBe('connected');
+    await vi.advanceTimersByTimeAsync(10); // the socket opened a moment ago
+    socket.proveAliveOrReconnect();
+    await vi.advanceTimersByTimeAsync(2_900);
+    expect(store.getState().connectionState).toBe('connected');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(FakeSocket.last.closeCalls).toBe(1);
+    expect(store.getState().connectionState).toBe('reconnecting');
   });
 });

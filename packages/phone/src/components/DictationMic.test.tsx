@@ -8,8 +8,7 @@ const sent: Array<Record<string, unknown>> = [];
 let DictationMic: (props: any) => any;
 let store: typeof import('../aerie/store');
 let recorder: typeof import('../aerie/voice-recorder');
-let proved = 0;
-let intervals: Map<number, () => void>;
+const watches: Array<{ onDead: () => void; hints: number; stopped: boolean }> = [];
 let availability: { kind: string } = { kind: 'ready' };
 
 beforeAll(async () => {
@@ -18,7 +17,7 @@ beforeAll(async () => {
   vi.doMock('../aerie/socket', () => ({ send: (m: Record<string, unknown>) => { sent.push(m); } }));
   store = await import('../aerie/store');
   recorder = await import('../aerie/voice-recorder');
-  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, proveAliveOrReconnect: () => { proved++; }, isRecordingSupported: recorder.isRecordingSupported }));
+  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, watchLiveness: (onDead: () => void) => { const w = { onDead, hints: 0, stopped: false }; watches.push(w); return { stop: () => { w.stopped = true; }, hint: () => { w.hints++; } }; }, isRecordingSupported: recorder.isRecordingSupported }));
   vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability }));
   ({ DictationMic } = await import('./DictationMic'));
 });
@@ -48,10 +47,7 @@ const framesOf = (type: string) => sent.filter((m) => m.type === type);
 const startRecording = async () => { click(mic()); await flush(); expect(store.getState().transcription.status).toBe('recording'); };
 
 beforeEach(() => {
-  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' }; proved = 0; intervals = new Map();
-  let nextInterval = 0;
-  vi.stubGlobal('setInterval', (fn: () => void) => { intervals.set(++nextInterval, fn); return nextInterval; });
-  vi.stubGlobal('clearInterval', (id: number) => { intervals.delete(id); });
+  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' }; watches.length = 0;
   docListeners = {}; winListeners = {};
   doc = { visibilityState: 'visible', addEventListener: (n, f) => { (docListeners[n] ??= []).push(f); }, removeEventListener: (n, f) => { docListeners[n] = (docListeners[n] ?? []).filter((x) => x !== f); } };
   vi.stubGlobal('document', doc);
@@ -129,33 +125,38 @@ describe('a connection that goes while recording', () => {
     expect(streams[0].live).toBe(false);
     expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
   });
-  it('the browser going offline does the same, at once, even while the socket still says connected', async () => {
+  it('the browser saying offline is only a hint to probe: the recording goes on, and the watch is told', async () => {
     view = mount(DictationMic, props());
     await startRecording();
     fire(winListeners, 'offline');
-    expect(streams[0].live).toBe(false);
-    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
+    expect(watches[0].hints).toBe(1);
+    expect(streams[0].live).toBe(true);
+    expect(store.getState().transcription.status).toBe('recording');
+  });
+  it('navigator.onLine false on a healthy line, at the start of a recording, is also only a hint', async () => {
+    (navigator as unknown as { onLine: boolean }).onLine = false;
+    view = mount(DictationMic, props());
+    await startRecording();
+    expect(watches[0].hints).toBe(1);
+    expect(streams[0].live).toBe(true);
   });
 });
 
 describe('a line that dies without saying so', () => {
-  it('while recording it is checked on a timer: the socket is made to prove it is alive, and the browser saying offline lets the mic go', async () => {
+  it('is watched while recording, and when the watch gives the line up the mic is let go with the connection sentence', async () => {
     view = mount(DictationMic, props());
     await startRecording();
-    expect(intervals.size).toBeGreaterThan(0);
-    for (const tick of [...intervals.values()]) tick();
-    expect(proved).toBeGreaterThan(0);
+    expect(watches.length).toBe(1);
     expect(streams[0].live).toBe(true);
-    (navigator as unknown as { onLine: boolean }).onLine = false;
-    for (const tick of [...intervals.values()]) tick();
+    watches[0].onDead();
     expect(streams[0].live).toBe(false);
     expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
   });
-  it('and the timer is gone when the recording is', async () => {
+  it('and the watch is stopped when the recording ends', async () => {
     view = mount(DictationMic, props());
     await startRecording();
     view.rerender(props({ active: false }));
-    expect([...intervals.values()].length).toBe(0);
+    expect(watches[0].stopped).toBe(true);
   });
 });
 

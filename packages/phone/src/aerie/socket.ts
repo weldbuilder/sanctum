@@ -169,6 +169,55 @@ function clearTimers(): void {
 }
 
 
+/**
+ * How a dead line is told from a slow one while someone is recording. A probe is a ping; it is answered if ANY frame comes back within `waitMs`.
+ * 8 s: a round trip of 6 s (a poor mobile link, a relayed path) is answered with room to spare. The line is given up on only after `failsToDie` probes
+ * in a row go unanswered, probes follow one another at once and the first starts at most `everyMs` after the last answer, so a silent death is noticed
+ * within everyMs + 2 x waitMs = 21 s. The browser saying it is offline is a hint to probe now and then one unanswered probe is enough. Nothing is
+ * shown while a probe is outstanding: the only notice there is comes when the line is given up on.
+ */
+export const LIVENESS_PROBE = { everyMs: 5000, waitMs: 8000, failsToDie: 2 } as const;
+
+/**
+ * Watch the line while something that cannot be redone is using it (a recording). `onDead` runs once when the line is given up on, after the
+ * connection state has left 'connected' and the socket has been told to close. `hint()` says the browser reports offline: probe now, and a single
+ * unanswered probe is then enough. Returns `stop`.
+ */
+export function watchLiveness(onDead: () => void): { stop: () => void; hint: () => void } {
+  let stopped = false;
+  let fails = 0;
+  let hinted = false;
+  let idle: ReturnType<typeof setTimeout> | null = null;
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+
+  const dead = () => {
+    stopped = true;
+    setState({ connectionState: 'reconnecting' });
+    try { ws?.close(); } catch { /* already going */ }
+    onDead();
+  };
+  const probe = () => {
+    idle = null;
+    if (stopped) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) { schedule(); return; } // not open: the connection state already says so
+    const sentAt = Date.now();
+    try { ws.send(JSON.stringify({ type: 'ping' })); } catch { dead(); return; }
+    waiting = setTimeout(() => {
+      waiting = null;
+      if (stopped) return;
+      if (lastInboundAt >= sentAt) { fails = 0; hinted = false; schedule(); return; }
+      fails++;
+      if (fails >= (hinted ? 1 : LIVENESS_PROBE.failsToDie)) dead(); else probe();
+    }, LIVENESS_PROBE.waitMs);
+  };
+  const schedule = () => { if (!stopped) idle = setTimeout(probe, LIVENESS_PROBE.everyMs); };
+  schedule();
+  return {
+    stop: () => { stopped = true; if (idle) clearTimeout(idle); if (waiting) clearTimeout(waiting); },
+    hint: () => { if (stopped) return; hinted = true; if (idle) { clearTimeout(idle); probe(); } },
+  };
+}
+
 function startHeartbeat(): void {
   heartbeatInterval = setInterval(() => {
     if (ws?.readyState === WebSocket.OPEN) {
@@ -179,7 +228,7 @@ function startHeartbeat(): void {
         // state would stay 'connected' (a recording would keep its microphone live with nothing able to carry it).
         setState({ connectionState: 'reconnecting' });
         ws?.close();
-      }, 5000);
+      }, LIVENESS_PROBE.waitMs);
     }
   }, 30000);
 }
@@ -225,7 +274,11 @@ function showLocalNotification(title: string, body: string): void {
   note.onclick = () => { window.focus(); note.close(); };
 }
 
+/** When the house last said anything at all (any frame, a pong included): proof the line is alive. */
+let lastInboundAt = Date.now();
+
 function handleMessage(event: MessageEvent): void {
+  lastInboundAt = Date.now();
   let msg: ServerMessage;
   try {
     msg = JSON.parse(event.data);
@@ -769,6 +822,7 @@ export function connect(): void {
       setState({ connectionState: 'connected', lastError: null });
       reconnectAttempt = 0;
       lastPongAt = Date.now();
+      lastInboundAt = Date.now(); // a socket that has just opened has just proved itself
       startHeartbeat();
 
       send({ type: 'visibility', visible: !document.hidden });
