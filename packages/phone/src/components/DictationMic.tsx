@@ -40,11 +40,16 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
   useEffect(() => {
     const letGo = () => cancelVoiceRecording();
     const onVisibility = () => { if (document.visibilityState === 'hidden') letGo(); };
+    // The browser says the network is gone: a recording cannot reach the house, and the socket may take minutes to notice (a heartbeat that timed
+    // out leaves it closing). Let the mic go now and say so.
+    const onOffline = () => connectionLostWhileRecording();
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', letGo);
+    window.addEventListener('offline', onOffline);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', letGo);
+      window.removeEventListener('offline', onOffline);
       letGo();
     };
   }, []);

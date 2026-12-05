@@ -205,6 +205,7 @@
   "aerie/gif-message.test.ts",
   "aerie/speaker.test.ts",
   "aerie/voice-recorder.test.ts",
+  "components/DictationMic.test.tsx",
   "components/DictationMic.tsx",
   "components/ErrorToast.tsx",
   "components/ReadAloudBar.tsx",
@@ -238,6 +239,7 @@
   "lib/voice-lines.test.ts",
   "lib/voice-lines.ts",
   "lib/voice-status.test.ts",
-  "lib/voice-status.ts"
+  "lib/voice-status.ts",
+  "test-helpers/hookRuntime.ts"
  ]
 }

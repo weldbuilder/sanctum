@@ -175,6 +175,9 @@ function startHeartbeat(): void {
       ws.send(JSON.stringify({ type: 'ping' }));
       heartbeatTimeout = setTimeout(() => {
         console.warn('Heartbeat timeout — no pong received');
+        // The socket is dead: say so now. close() only starts a handshake that a dead connection may not finish for minutes, and until it does the
+        // state would stay 'connected' (a recording would keep its microphone live with nothing able to carry it).
+        setState({ connectionState: 'reconnecting' });
         ws?.close();
       }, 5000);
     }

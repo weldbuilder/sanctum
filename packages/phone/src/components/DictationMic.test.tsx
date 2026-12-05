@@ -1,0 +1,167 @@
+// The mic as it runs: the real DictationMic, its hooks and effects really executing (test-helpers/hookRuntime.ts), over the real store and the real
+// recorder, with a fake microphone, a fake MediaRecorder, a fake socket, and fake document and window event hooks. Each test builds its own
+// everything. This is where "the mic lets go" is pinned: every trigger has a test that goes red when it is removed.
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
+import { mount, findAll, click, hooks, type Mounted } from '../test-helpers/hookRuntime';
+
+const sent: Array<Record<string, unknown>> = [];
+let DictationMic: (props: any) => any;
+let store: typeof import('../aerie/store');
+let recorder: typeof import('../aerie/voice-recorder');
+let availability: { kind: string } = { kind: 'ready' };
+
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock('react', async () => { const actual = await vi.importActual<typeof import('react')>('react'); return { ...actual, ...hooks, default: { ...actual, ...hooks } }; });
+  vi.doMock('../aerie/socket', () => ({ send: (m: Record<string, unknown>) => { sent.push(m); } }));
+  store = await import('../aerie/store');
+  recorder = await import('../aerie/voice-recorder');
+  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, isRecordingSupported: recorder.isRecordingSupported }));
+  vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability }));
+  ({ DictationMic } = await import('./DictationMic'));
+});
+afterAll(() => { vi.doUnmock('react'); vi.doUnmock('../aerie/socket'); vi.doUnmock('../aerie'); vi.doUnmock('../lib/voice-status'); vi.resetModules(); });
+
+class Track { readyState: 'live' | 'ended' = 'live'; stop() { this.readyState = 'ended'; } }
+class Stream { tracks = [new Track()]; getAudioTracks() { return this.tracks; } getTracks() { return this.tracks; } get live() { return this.tracks.every((t) => t.readyState === 'live'); } }
+class FakeRecorder {
+  state: 'inactive' | 'recording' = 'inactive'; mimeType = 'audio/webm'; private on: Record<string, Array<(e?: unknown) => void>> = {};
+  constructor(public stream: Stream) {}
+  static isTypeSupported() { return true; }
+  addEventListener(n: string, f: (e?: unknown) => void) { (this.on[n] ??= []).push(f); }
+  start() { this.state = 'recording'; }
+  stop() { if (this.state === 'inactive') return; this.state = 'inactive'; queueMicrotask(() => this.on.stop?.forEach((f) => f())); }
+}
+let streams: Stream[];
+let docListeners: Record<string, Array<() => void>>;
+let winListeners: Record<string, Array<() => void>>;
+let doc: { visibilityState: string; addEventListener: (n: string, f: () => void) => void; removeEventListener: (n: string, f: () => void) => void };
+let view: Mounted | null;
+let words: string[];
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); };
+const props = (over: object = {}) => ({ active: true, disabled: false, generating: false, colors: { textMuted: 'm', textMain: 't', accent: 'a', panelBg: 'b', panelBorder: 'c' }, onWords: (w: string) => words.push(w), ...over });
+const mic = () => findAll(view!.tree(), (e) => typeof e.props['aria-label'] === 'string' && /^(Voice typing|Stop recording|Turning)/.test(e.props['aria-label']))[0];
+const fire = (map: Record<string, Array<() => void>>, name: string) => { for (const f of [...(map[name] ?? [])]) f(); };
+const framesOf = (type: string) => sent.filter((m) => m.type === type);
+const startRecording = async () => { click(mic()); await flush(); expect(store.getState().transcription.status).toBe('recording'); };
+
+beforeEach(() => {
+  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' };
+  docListeners = {}; winListeners = {};
+  doc = { visibilityState: 'visible', addEventListener: (n, f) => { (docListeners[n] ??= []).push(f); }, removeEventListener: (n, f) => { docListeners[n] = (docListeners[n] ?? []).filter((x) => x !== f); } };
+  vi.stubGlobal('document', doc);
+  vi.stubGlobal('window', { setTimeout, clearTimeout, addEventListener: (n: string, f: () => void) => { (winListeners[n] ??= []).push(f); }, removeEventListener: (n: string, f: () => void) => { winListeners[n] = (winListeners[n] ?? []).filter((x) => x !== f); } });
+  vi.stubGlobal('navigator', { onLine: true, mediaDevices: { getUserMedia: async () => { const s = new Stream(); streams.push(s); return s; } } });
+  vi.stubGlobal('MediaRecorder', class extends FakeRecorder {});
+  store.setState({ connectionState: 'connected', transcription: { status: 'idle' } });
+});
+afterEach(() => { view?.unmount(); recorder.cancelVoiceRecording(); vi.unstubAllGlobals(); });
+
+describe('the mic lets go', () => {
+  it('leaving Messages (active turns false: Back, Home, the Lock control, another app) cancels the recording and ends the tracks', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    const id = store.getState().transcription.recordingId;
+    view.rerender(props({ active: false }));
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_cancel')).toEqual([{ type: 'voice_cancel', recordingId: id }]);
+    expect(framesOf('voice_stop')).toEqual([]);
+    expect(store.getState().transcription).toEqual({ status: 'idle' });
+    expect(words).toEqual([]);
+  });
+  it('and while Messages stays in front the mic is not touched', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    view.rerender(props({ generating: true }));
+    expect(streams[0].live).toBe(true);
+    expect(framesOf('voice_cancel')).toEqual([]);
+  });
+  it('hiding the page cancels it; showing it again does not', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    doc.visibilityState = 'visible'; fire(docListeners, 'visibilitychange');
+    expect(streams[0].live).toBe(true);
+    doc.visibilityState = 'hidden'; fire(docListeners, 'visibilitychange');
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_cancel').length).toBe(1);
+  });
+  it('pagehide (closing, or a browser that skips visibilitychange) cancels it', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    fire(winListeners, 'pagehide');
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_cancel').length).toBe(1);
+  });
+  it('unmounting the mic cancels it', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    view.unmount();
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_cancel').length).toBe(1);
+    view = null;
+  });
+  it('leaving while the permission prompt is up hands the microphone back the moment it arrives', async () => {
+    let allow!: (s: Stream) => void;
+    (navigator.mediaDevices as unknown as { getUserMedia: () => Promise<Stream> }).getUserMedia = () => new Promise<Stream>((r) => { allow = r; });
+    view = mount(DictationMic, props());
+    click(mic());
+    await flush();
+    view.rerender(props({ active: false }));
+    const late = new Stream(); streams.push(late);
+    allow(late);
+    await flush();
+    expect(late.live).toBe(false);
+    expect(framesOf('voice_start')).toEqual([]);
+  });
+});
+
+describe('a connection that goes while recording', () => {
+  it('the connection state leaving connected lets the mic go and says the connection dropped', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    store.setState({ connectionState: 'reconnecting' });
+    await flush();
+    expect(streams[0].live).toBe(false);
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
+  });
+  it('the browser going offline does the same, at once, even while the socket still says connected', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    fire(winListeners, 'offline');
+    expect(streams[0].live).toBe(false);
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
+  });
+});
+
+describe('the words', () => {
+  it('land in the box, once, while Messages is in front, and nothing is sent', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    click(mic()); await flush();
+    const id = store.getState().transcription.recordingId;
+    store.setState({ transcription: { status: 'complete', text: ' hello Echo ', recordingId: id } });
+    await flush();
+    expect(words).toEqual(['hello Echo']);
+    expect(store.getState().transcription).toEqual({ status: 'idle' });
+    expect(framesOf('message')).toEqual([]);
+  });
+  it('are dropped when Messages is no longer in front', async () => {
+    view = mount(DictationMic, props({ active: false }));
+    store.setState({ transcription: { status: 'complete', text: 'late words', recordingId: 'x' } });
+    await flush();
+    expect(words).toEqual([]);
+  });
+});
+
+describe('when voice is off or has no key', () => {
+  it.each(['off', 'no_key'])('%s: the mic stays, marked, a tap says why and starts nothing', async (kind) => {
+    availability = { kind };
+    view = mount(DictationMic, props());
+    expect(JSON.stringify(view.tree())).toContain('data-voice-marker');
+    click(mic()); await flush();
+    const line = findAll(view.tree(), (e) => 'data-voice-line' in e.props)[0];
+    expect(JSON.stringify(line)).toMatch(kind === 'off' ? /switched off/ : /speech key/);
+    expect(streams.length).toBe(0);
+    expect(framesOf('voice_start')).toEqual([]);
+  });
+});
