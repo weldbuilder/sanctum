@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { Mic, Square, X, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
-  useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, isRecordingSupported,
+  useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, isRecordingSupported, proveAliveOrReconnect,
 } from '../aerie';
 import { measureHeaderBottom } from './ErrorToast';
 import { setFloatReserve } from '../lib/float-reserve';
@@ -22,6 +22,9 @@ export interface DictationMicProps {
   colors: { textMuted: string; textMain: string; accent: string; panelBg: string; panelBorder: string };
   onWords: (text: string) => void;
 }
+
+/** How often a recording checks that its line is alive. */
+export const CONNECTION_WATCH_MS = 4000;
 
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 
@@ -58,6 +61,18 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
 
   // A connection that drops mid-recording cannot carry it: let the mic go and say so.
   useEffect(() => { if (recording && connection !== 'connected') connectionLostWhileRecording(); }, [recording, connection]);
+
+  // While recording, do not wait for the 30-second heartbeat to find out the line is dead: every few seconds ask whether the browser still has a
+  // network and make the socket prove it is alive (a dead one is dropped at once, which lets the mic go above). A microphone that is live with
+  // nothing able to carry it, and nobody told, is the worst this screen can do.
+  useEffect(() => {
+    if (!recording) return;
+    const watch = setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) connectionLostWhileRecording();
+      else proveAliveOrReconnect();
+    }, CONNECTION_WATCH_MS);
+    return () => clearInterval(watch);
+  }, [recording]);
 
   // The words arrive: into the box, for the person to read. Only while Messages is in front.
   useEffect(() => {
