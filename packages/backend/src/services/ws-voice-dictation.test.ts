@@ -148,6 +148,21 @@ describe('the audio type the recorder names', () => {
   });
 });
 
+describe('the audio type belongs to its own recording', () => {
+  it('a recording that waits its turn is sent as the type it was recorded in, even after another type started', async () => {
+    let first = true;
+    transcriptOf = async () => { if (first) { first = false; await new Promise((r) => setTimeout(r, 250)); } return 'words'; };
+    const mic = await open();
+    const rec = (id: string, mimeType: string) => { mic.send({ type: 'voice_start', recordingId: id, mode: 'dictation', mimeType }); mic.send({ type: 'voice_audio', recordingId: id, data: b64(30) }); };
+    rec('t1', 'audio/webm'); mic.send({ type: 'voice_stop', recordingId: 't1' });
+    rec('t2', 'audio/mp4'); mic.send({ type: 'voice_stop', recordingId: 't2' });
+    mic.send({ type: 'voice_start', recordingId: 't3', mode: 'dictation', mimeType: 'audio/ogg' }); // started while t2 waits
+    await mic.waitFor((m) => m.status === 'complete' && m.recordingId === 't2', 5000);
+    expect(mimes).toEqual(['audio/webm', 'audio/mp4']);
+    mic.ws.close();
+  });
+});
+
 describe('without the mode (the old behaviour, unchanged)', () => {
   it('posts the words to the companion once, stored and broadcast, with prosody', async () => {
     const mic = await open();
@@ -192,6 +207,33 @@ describe('dictation goes through the same slot as every recording', () => {
     await mic.waitFor((m) => m.status === 'complete' && m.recordingId === 'q2', 5000);
     expect(most).toBe(1);
     expect(statuses(mic).filter((m) => m.status === 'complete').map((m) => m.recordingId)).toEqual(['q1', 'q2']);
+    mic.ws.close();
+  });
+});
+
+describe('a cancel is never dropped by a limiter, and a flood of cancels draws no replies', () => {
+  it('twenty thousand cancels that name nothing open are ignored in silence, and the socket still works', async () => {
+    const mic = await open();
+    for (let i = 0; i < 20_000; i++) mic.send({ type: 'voice_cancel', recordingId: 'nothing' + (i % 7) });
+    await mic.quiet(600);
+    expect(mic.got.filter((m) => m.type === 'error')).toEqual([]);
+    mic.send({ type: 'voice_start', recordingId: 'after', mode: 'dictation' });
+    mic.send({ type: 'voice_audio', recordingId: 'after', data: b64(40) });
+    mic.send({ type: 'voice_stop', recordingId: 'after' });
+    expect((await mic.waitFor((m) => m.status === 'complete' && m.recordingId === 'after', 5000)).text).toBe('hello from Echo');
+    mic.ws.close();
+  }, 30_000);
+  it('a cancel for the open recording is honoured after the general message limit is spent', async () => {
+    const mic = await open();
+    mic.send({ type: 'voice_start', recordingId: 'late', mode: 'dictation' });
+    mic.send({ type: 'voice_audio', recordingId: 'late', data: b64(40) });
+    for (let i = 0; i < 140; i++) mic.send({ type: 'ping' }); // past 120 messages a minute
+    await mic.waitFor((m) => m.type === 'error' && m.code === 'rate_limited', 5000);
+    mic.send({ type: 'voice_cancel', recordingId: 'late' });
+    mic.send({ type: 'voice_stop', recordingId: 'late' }); // dropped by the limit, which is fine: nothing was left open to stop
+    await mic.quiet(300);
+    expect(heard).toEqual([]);
+    expect(statuses(mic)).toEqual([]);
     mic.ws.close();
   });
 });

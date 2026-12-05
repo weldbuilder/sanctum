@@ -102,6 +102,10 @@ export class VoiceRecording {
   id: string | undefined;
   /** What the open recording is for (see VoiceMode). */
   mode: VoiceMode | undefined;
+  /** The audio type the client said it recorded (kept with the recording, not with the socket). */
+  mime: string | undefined;
+  /** Cancels that named no open recording (a late one, or a flood): counted, never answered. */
+  cancelsIgnored = 0;
   chunks: Buffer[] = [];
   /** Bytes held in `chunks`. */
   bytes = 0;
@@ -140,12 +144,13 @@ export class VoiceRecording {
   }
 
   /** Begin a new recording, dropping whatever the last one held. False (and nothing changes) when the id is malformed. */
-  start(id: unknown, mode?: VoiceMode): boolean {
+  start(id: unknown, mode?: VoiceMode, mime?: string): boolean {
     if (id !== undefined && !validRecordingId(id)) return false;
     this.reset();
     this.open = true;
     this.id = id;
     this.mode = mode;
+    this.mime = mime;
     if (id !== undefined) { this.known.push(id); if (this.known.length > 32) this.known.shift(); }
     this.startedAt = Date.now();
     this.armIdle();
@@ -262,6 +267,7 @@ export class VoiceRecording {
     this.open = false;
     this.id = undefined;
     this.mode = undefined;
+    this.mime = undefined;
     this.chunks = [];
     this.bytes = 0;
   }

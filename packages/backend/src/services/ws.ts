@@ -82,7 +82,6 @@ interface ExtendedWebSocket extends WebSocket {
   userId: string;
   voiceModeEnabled: boolean;
   voice: VoiceRecording;
-  audioMimeType: string;
   deviceType: 'mobile' | 'desktop' | 'unknown';
   userAgent: string;
   tabVisible: boolean;
@@ -405,7 +404,6 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     extWs.userId = 'user';
     extWs.voiceModeEnabled = false;
     extWs.voice = bindVoiceRecording(extWs); // ends and frees itself on close and error
-    extWs.audioMimeType = 'audio/webm';
     extWs.userAgent = request.headers['user-agent'] || '';
     extWs.deviceType = parseDeviceType(extWs.userAgent);
     extWs.tabVisible = true;
@@ -452,6 +450,17 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           msgType = peek?.type;
         } catch {
           sendError(extWs, 'invalid_message', 'Invalid JSON');
+          return;
+        }
+
+        // A cancel is answered before any limiter, and never refused: it frees memory and it is a privacy action, so a cancel that names the open
+        // recording is always honoured, however busy the socket has been. Any other cancel (a flood of them, a late one) is counted and ignored in
+        // silence: no reply per frame, so it costs the server one small parse and nothing else.
+        if (msgType === 'voice_cancel') {
+          if (data.length <= MAX_TEXT_MESSAGE_SIZE) {
+            const m = JSON.parse(rawMessage) as Extract<ClientMessage, { type: 'voice_cancel' }>;
+            if (!extWs.voice.cancel(m.recordingId)) extWs.voice.cancelsIgnored++;
+          }
           return;
         }
 
@@ -532,9 +541,6 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
             registry.touchUserActivity();
             registry.touchUserWebActivity();
             await handleVoiceStop(extWs, agent, clientMsg);
-            break;
-          case 'voice_cancel':
-            handleVoiceCancel(extWs, clientMsg);
             break;
           case 'voice_mode':
             handleVoiceMode(extWs, clientMsg);
@@ -978,9 +984,9 @@ function handleVoiceStart(
   msg: Extract<ClientMessage, { type: 'voice_start' }>
 ): void {
   // A malformed recording id is refused: nothing starts. `mode: 'dictation'` marks a recording whose words go back to this socket only.
-  const started = ws.voice.start(msg.recordingId, voiceModeOf((msg as { mode?: unknown }).mode));
   // The client says what its recorder produced (a phone's Safari records mp4, not webm); only a plain audio type is taken, else webm as before.
-  if (started) ws.audioMimeType = audioMimeOf((msg as { mimeType?: unknown }).mimeType);
+  // It belongs to THIS recording, kept with it, so a recording that waits its turn is not sent as the type of one that started after it.
+  ws.voice.start(msg.recordingId, voiceModeOf((msg as { mode?: unknown }).mode), audioMimeOf((msg as { mimeType?: unknown }).mimeType));
 }
 
 const AUDIO_MIME = /^audio\/(webm|mp4|mpeg|ogg|wav)(;[A-Za-z0-9=., -]{0,40})?$/;
@@ -996,14 +1002,6 @@ function handleVoiceAudio(
   ws.voice.audio(msg.recordingId, Buffer.from(typeof msg.data === 'string' ? msg.data : '', 'base64'));
 }
 
-/** The client throws the open recording away: it is freed, nothing is transcribed, and nothing is said back. */
-function handleVoiceCancel(
-  ws: ExtendedWebSocket,
-  msg: Extract<ClientMessage, { type: 'voice_cancel' }>
-): void {
-  ws.voice.cancel(msg.recordingId);
-}
-
 async function handleVoiceStop(
   ws: ExtendedWebSocket,
   agentService: AgentService,
@@ -1012,6 +1010,7 @@ async function handleVoiceStop(
   // What the open recording is for, and its id, are read before the stop frees them.
   const dictation = ws.voice.mode === 'dictation';
   const recordingId = ws.voice.id;
+  const mime = ws.voice.mime ?? 'audio/webm';
   // A stop that does not name the open recording (a late one from an abandoned recording) changes nothing.
   const chunks = ws.voice.stop(msg.recordingId);
   if (!chunks) return;
@@ -1047,7 +1046,7 @@ async function handleVoiceStop(
     // nothing stored.
     if (dictation) {
       try {
-        const transcript = await voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType);
+        const transcript = await voiceServiceInstance.transcribe(audioBuffer, mime);
         if (!transcript.trim()) { tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' }); return; }
         tell({ status: 'complete', text: transcript });
       } catch (error) {
@@ -1075,9 +1074,9 @@ async function handleVoiceStop(
       let prosody: Record<string, number> | null;
       try {
       [transcript, prosody] = await Promise.race([timedOut, Promise.all([
-        voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType, give.signal),
+        voiceServiceInstance.transcribe(audioBuffer, mime, give.signal),
         voiceServiceInstance.canAnalyzeProsody
-          ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
+          ? voiceServiceInstance.analyzeProsody(audioBuffer, mime, prosodyAbort.signal).catch(err => {
               if (err?.name === 'AbortError') return null;
               console.warn('[Voice] Prosody analysis failed (continuing):', err);
               return null;
