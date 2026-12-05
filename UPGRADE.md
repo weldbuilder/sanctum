@@ -330,7 +330,3 @@ Its `imagegen` line is OK with a provider and its key, a WARN naming the variabl
 INFO line when pictures are off. Its `summarizer` lines warn when `openai-compat` lacks its model, base URL or key, and when the model
 looks small-tier (haiku, mini, small, lite, nano, or 8b and under). It reads `sanctum.yaml` and `.env`; a value saved in Settings is not
 read, so check Settings too.
-
-# Very long messages in the rooms thread
-
-A paragraph with more than 1,000 emphasis marks (`*`, `_`, `~`) now draws marks that have no partner as plain text (it keeps the first 1,000 of them at most), and does the same for the characters of a run longer than three, so one message cannot freeze the rooms thread; ordinary messages draw exactly as before.

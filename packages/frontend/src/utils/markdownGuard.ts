@@ -1,18 +1,14 @@
 // marked (and the DOM that DOMPurify builds afterwards) recurse once per nested list or blockquote, so a short message
 // that stacks thousands of markers ("* " x 2000, "> " x 4000, "1. " x 2000) overflows the stack. This guard makes one
 // linear pass over the text and, on a line that stacks more than MAX_CONTAINER_DEPTH markers, neutralises the first
-// marker over the limit so the rest of that line draws as ordinary text; markdownEmphasis.ts does the same for emphasis
-// delimiters that would make marked slow. Anything else comes back as the very same string.
+// marker over the limit so the rest of that line draws as ordinary text. Anything else comes back as the very same
+// string.
 //
 // The guard does not try to know which lines marked will treat as code or raw HTML (that is marked's whole block
 // grammar). It neutralises every such line, and renderMarkdown then puts back what it touched inside any code or HTML
-// token, so a neutralised marker can never show up in code. That is why the code is only a hint here: it decides what
-// counts towards the emphasis limit, never what is shown.
-import { EmphasisBlocks } from './markdownEmphasis';
+// token, so a neutralised marker can never show up in code.
 
 export const MAX_CONTAINER_DEPTH = 24;
-
-const ENTITIES: Record<number, string> = { 42: '&#42;', 95: '&#95;', 126: '&#126;' };
 
 const isBlank = (c: number) => c === 32 || c === 9;
 const isSpace = (c: number) => c === 32 || c === 9 || c === 13;
@@ -44,8 +40,6 @@ interface Scan {
   indent: number;
   /** The line is a horizontal rule. */
   rule: boolean;
-  /** How many of the markers are list markers. */
-  lists: number;
 }
 
 function scanLine(text: string, s: number, e: number): Scan {
@@ -55,7 +49,7 @@ function scanLine(text: string, s: number, e: number): Scan {
     indent = text.charCodeAt(i) === 9 ? indent + 4 - (indent % 4) : indent + 1;
     i++;
   }
-  const r: Scan = { at: -1, rest: i, depth: 0, indent, rule: false, lists: 0 };
+  const r: Scan = { at: -1, rest: i, depth: 0, indent, rule: false };
   if (i >= e) return r;
   const first = text.charCodeAt(i);
   if ((first === 42 || first === 45) && isHorizontalRule(text, i, e)) {
@@ -81,7 +75,6 @@ function scanLine(text: string, s: number, e: number): Scan {
     }
     if (next < 0) break;
     r.depth++;
-    if (c !== 62) r.lists++;
     if (r.depth > MAX_CONTAINER_DEPTH) {
       r.at = at;
       return r;
@@ -93,46 +86,11 @@ function scanLine(text: string, s: number, e: number): Scan {
   return r;
 }
 
-// A fence marker at `from`: three or more backticks or tildes. A backtick fence cannot have a backtick in its info string.
-function openingFence(text: string, from: number, e: number): { ch: number; len: number } | null {
-  const ch = text.charCodeAt(from);
-  if (ch !== 96 && ch !== 126) return null;
-  let j = from;
-  while (j < e && text.charCodeAt(j) === ch) j++;
-  if (j - from < 3) return null;
-  if (ch === 96) {
-    const tick = text.indexOf('`', j);
-    if (tick >= 0 && tick < e) return null;
-  }
-  return { ch, len: j - from };
-}
-
-function closesFence(text: string, s: number, e: number, fence: { ch: number; len: number }): boolean {
-  let i = s;
-  while (i < e && (isBlank(text.charCodeAt(i)) || text.charCodeAt(i) === 62)) i++;
-  let j = i;
-  while (j < e && text.charCodeAt(j) === fence.ch) j++;
-  if (j - i < fence.len) return false;
-  while (j < e && isSpace(text.charCodeAt(j))) j++;
-  return j >= e;
-}
-
-export interface GuardPlan {
-  /** Indexes in the text that need a backslash in front of them (a marker over the nesting limit). */
-  ins: number[];
-  /** Indexes of an emphasis delimiter that must be drawn as a plain character. */
-  rep: number[];
-}
-
-/** What to change, or null when the message needs nothing (the usual case). One linear pass. */
-export function planGuard(text: string): GuardPlan | null {
+/** Indexes in the text that need a backslash in front of them (a marker over the nesting limit), or null for none. */
+export function planGuard(text: string): number[] | null {
   if (!text) return null;
   const n = text.length;
   const ins: number[] = [];
-  const rep: number[] = [];
-  const blocks = new EmphasisBlocks(text, ins, rep);
-  let inList = false;
-  let fence: { ch: number; len: number } | null = null;
   let nl = text.indexOf('\n');
   let cr = text.indexOf('\r');
   let s = 0;
@@ -142,101 +100,60 @@ export function planGuard(text: string): GuardPlan | null {
     let e = n;
     if (nl >= 0 && nl < e) e = nl;
     if (cr >= 0 && cr < e) e = cr;
-    const next = e < n ? (text.charCodeAt(e) === 13 && text.charCodeAt(e + 1) === 10 ? e + 2 : e + 1) : n + 1;
-
-    if (fence !== null) {
-      blocks.endBlock();
-      if (closesFence(text, s, e, fence)) fence = null;
-      else {
-        // Inside what looks like a fence: a marker over the limit is still neutralised, in case marked disagrees.
-        const scan = scanLine(text, s, e);
-        if (scan.at >= 0) ins.push(scan.at);
-      }
-    } else {
-      const scan = scanLine(text, s, e);
-      if (scan.rule) {
-        blocks.endBlock();
-      } else if (scan.at < 0 && scan.rest >= e) {
-        blocks.endBlock(); // a blank line ends the paragraph
-      } else {
-        const f = openingFence(text, scan.rest, e);
-        if (f) {
-          fence = f;
-          blocks.endBlock();
-        } else if (scan.indent >= 4 && !inList && blocks.empty) {
-          // Indented code (a hint: see the header). A marker over the limit is still neutralised.
-          blocks.endBlock();
-          if (scan.at >= 0) ins.push(scan.at);
-        } else {
-          if (scan.lists > 0 && scan.indent < 4) inList = true;
-          else if (scan.indent < 2 && scan.lists === 0 && blocks.empty) inList = false;
-          blocks.addLine(scan.rest, e, scan.at);
-        }
-      }
-    }
-    if (next > n) break;
-    s = next;
+    const scan = scanLine(text, s, e);
+    if (scan.at >= 0) ins.push(scan.at);
+    if (e >= n) break;
+    s = text.charCodeAt(e) === 13 && text.charCodeAt(e + 1) === 10 ? e + 2 : e + 1;
   }
-  blocks.endBlock();
-  return ins.length === 0 && rep.length === 0 ? null : { ins, rep };
+  return ins.length === 0 ? null : ins;
 }
 
-/** Build the text with `before` put in front of each `ins` index and `replace(char)` in place of each `rep` character. */
-function applyPlan(text: string, plan: GuardPlan, before: string, replace: (code: number) => string): string {
-  const { ins, rep } = plan;
+/** Build the text with `before` put in front of each index in `ins`. */
+function applyPlan(text: string, ins: number[], before: string): string {
   const parts: string[] = [];
   let copied = 0;
-  let a = 0;
-  let b = 0;
-  while (a < ins.length || b < rep.length) {
-    if (b >= rep.length || (a < ins.length && ins[a] <= rep[b])) {
-      const p = ins[a++];
-      if (b < rep.length && rep[b] === p) b++; // already neutralised
-      parts.push(text.slice(copied, p), before);
-      copied = p;
-    } else {
-      const p = rep[b++];
-      parts.push(text.slice(copied, p), replace(text.charCodeAt(p)));
-      copied = p + 1;
-    }
+  for (const p of ins) {
+    parts.push(text.slice(copied, p), before);
+    copied = p;
   }
   parts.push(text.slice(copied));
   return parts.join('');
 }
 
-/** The text as markdown, with a backslash before each marker over the limit and a character reference for each delimiter given up. */
+/** The text as markdown, with a backslash before each marker over the limit. */
 export function guardMarkdownDepth(text: string): string {
-  const plan = planGuard(text);
-  return plan ? applyPlan(text, plan, '\\', (code) => ENTITIES[code]) : text;
+  const ins = planGuard(text);
+  return ins ? applyPlan(text, ins, '\\') : text;
 }
 
 export interface RenderGuard {
-  /** The text to lex: every change is a numeric character reference (below) that is not in the text. */
+  /** The text to lex: a numeric character reference (below) stands in front of each marker over the limit. */
   text: string;
-  /** Turn the references back into the original text (nothing for a backslash, the delimiter for a replaced one). */
+  /** Turn the stand-in back into nothing (inside code, raw HTML and link addresses that is the original text). */
   restore(s: string): string;
 }
 
-/** Four consecutive numbers; the matching `&#NNNN;` are the stand-ins, so none of them may already be in the message. */
-const SENTINEL_BASES = [8260, 8270, 8280, 8290, 8300, 8310, 8320, 8330, 8340, 8350];
+const REFERENCE = /&#(\d{1,7});/g;
 
 /**
- * The same change as guardMarkdownDepth, but marked with character references that are not in the text, so that after
+ * The same change as guardMarkdownDepth, but marked with a character reference that is not in the text, so that after
  * lexing anything inside code, raw HTML or a link address can be put back exactly as written and the rest drawn as
- * plain characters. (A reference, like the `&#42;` of guardMarkdownDepth, is part of the surrounding text for marked;
- * a lone symbol is not, and made some messages ten times slower.) Null when the message needs no change.
+ * plain characters. (A reference is part of the surrounding text for marked; a lone symbol is not, and made some
+ * messages ten times slower.) The number is the smallest from 8260 up that the message does not use itself, so it can
+ * never run out. Null when the message needs no change.
  */
 export function guardForRender(text: string): RenderGuard | null {
-  const plan = planGuard(text);
-  if (!plan) return null;
-  const base = SENTINEL_BASES.find((b) => !text.includes(`&#${String(b).slice(0, 3)}`));
-  if (base === undefined) return null; // a message that uses them all: leave it to the fallback
-  const [depth, star, under, tilde] = [0, 1, 2, 3].map((k) => `&#${base + k};`);
-  const delimiter: Record<number, string> = { 42: star, 95: under, 126: tilde };
-  const back: Record<string, string> = { [star]: '*', [under]: '_', [tilde]: '~', [depth]: '' };
-  const re = new RegExp(`&#(?:${[0, 1, 2, 3].map((k) => base + k).join('|')});`, 'g');
+  const ins = planGuard(text);
+  if (!ins) return null;
+  const used = new Set<number>();
+  for (const m of text.matchAll(REFERENCE)) used.add(Number(m[1]));
+  let id = 8260;
+  while (used.has(id)) id++;
+  const standIn = `&#${id}`;
+  // A stand-in that marked's autolink trimming left without its ";" is restored too.
+  const re = new RegExp(`&#${id}(?:;|(?!\\d))`, 'g');
   return {
-    text: applyPlan(text, plan, depth, (code) => delimiter[code]),
-    restore: (s) => (s ? s.replace(re, (m) => back[m]) : s),
+    text: applyPlan(text, ins, `${standIn};`),
+    restore: (s) => (s ? s.replace(re, '') : s),
   };
 }

@@ -107,14 +107,6 @@ describe('inputs that used to slip past the guard', () => {
     rendersAsMarkdown('```a`\n' + '* '.repeat(3000) + 'x');
     expect(guardMarkdownDepth('```a`\n' + D2())).toContain('\\');
   });
-  it('a run of delimiters around a letter no longer overflows marked', () => {
-    for (const text of ['*'.repeat(6000) + 'x' + '*'.repeat(6000), '_'.repeat(10000) + 'x' + '_'.repeat(10000)]) {
-      expect(() => marked.parse(text)).toThrow(RangeError);
-      const html = renderMarkdown(text);
-      expect(html).not.toBe(escapeToHtml(text));
-      expect(html).toContain('x');
-    }
-  });
   it('a ``` inside an HTML block is not a fence', () => {
     rendersAsMarkdown('<div>\n```\n</div>\n\n' + '* '.repeat(3000) + 'x');
   });
