@@ -208,6 +208,32 @@ describe('watching the line while recording', () => {
   });
 });
 
+describe('the probes follow one another quickly and forgive a missed one', () => {
+  it('an answered probe ends its wait at once: the next one goes out about 5 s after the answer, not after the whole 8 s', async () => {
+    const real = FakeSocket.prototype.send; let pings = 0;
+    FakeSocket.prototype.send = function (d: string) { real.call(this, d); if (JSON.parse(d).type === 'ping') { pings++; setTimeout(() => FakeSocket.last.say({ type: 'pong' }), 100); } };
+    try {
+      socket.connect(); FakeSocket.last.open();
+      const w = socket.watchLiveness(() => {});
+      await vi.advanceTimersByTimeAsync(11_000);
+      expect(pings).toBe(2); // at 5 s and about 10.1 s (if each wait lasted the full 8 s the second would not come before 18 s)
+      w.stop();
+    } finally { FakeSocket.prototype.send = real; }
+  });
+  it('a miss followed by an answer is forgiven: misses separated by answers never add up to a dead line', async () => {
+    const real = FakeSocket.prototype.send; let pings = 0;
+    FakeSocket.prototype.send = function (d: string) { real.call(this, d); if (JSON.parse(d).type === 'ping') { pings++; if (pings % 2 === 0) setTimeout(() => FakeSocket.last.say({ type: 'pong' }), 100); } }; // every other probe is lost
+    try {
+      socket.connect(); FakeSocket.last.open();
+      const died: number[] = []; const w = socket.watchLiveness(() => died.push(1));
+      await vi.advanceTimersByTimeAsync(150_000);
+      expect(died).toEqual([]);
+      expect(pings).toBeGreaterThan(10);
+      w.stop();
+    } finally { FakeSocket.prototype.send = real; }
+  });
+});
+
 describe('proving the line is alive when the person comes back (a short deadline, on purpose)', () => {
   it('a socket that says open but does not answer within 3 s is dropped, and the state says so', async () => {
     socket.connect(); FakeSocket.last.open();

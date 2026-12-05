@@ -100,3 +100,19 @@ describe('asking again', () => {
     expect(asked).toBe(2);
   });
 });
+
+describe('a sign-out that races a refresh', () => {
+  it('an answer that arrives after sign-out is not kept, and what was known is forgotten', async () => {
+    let release!: (v: unknown) => void; let auth = signedIn; let watcher = () => {};
+    let first = true;
+    const status = createVoiceStatus({ getAuth: () => auth, watchAuth: (fn) => { watcher = fn; return () => {}; }, fetchAnswer: () => (first ? ((first = false), Promise.resolve(typingAnswer({ switch: 'on', speechKey: true }))) : new Promise((res) => { release = res; })) });
+    status.start(); await settle();
+    expect(status.get().kind).toBe('ready');
+    const pending = status.refresh(); // in flight
+    auth = signedOut; watcher(); // the person signs out
+    expect(status.get().kind).toBe('unknown');
+    release(typingAnswer({ switch: 'off', speechKey: true }));
+    await pending; await settle();
+    expect(status.get().kind).toBe('unknown'); // the late answer is not kept
+  });
+});

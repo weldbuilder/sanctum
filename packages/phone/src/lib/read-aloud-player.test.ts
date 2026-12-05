@@ -110,6 +110,11 @@ describe('which audio addresses are played', () => {
       `/c/Echo/api/files/${U}`, `/c/-x/api/files/${U}`, `/c/${'a'.repeat(33)}/api/files/${U}`, `/c/echo/extra/api/files/${U}`, `/c//api/files/${U}`, `/c/ec ho/api/files/${U}`, `/c/echo/../api/files/${U}`, `/c/api/files/${U}`,
     ]) expect(safeAudioUrl(bad), String(bad)).toBeNull();
   });
+  it('an uppercase uuid is not the shape the server makes (it makes lowercase), and a lowercase one with an uppercase letter anywhere is refused', () => {
+    expect(safeAudioUrl('/api/files/ABCDEF12-0D2B-4C55-9D1E-0A1B2C3D4E5F')).toBeNull();
+    expect(safeAudioUrl('/api/files/abcdef12-0d2b-4c55-9d1e-0a1b2c3d4e5F')).toBeNull();
+    expect(safeAudioUrl('/api/files/abcdef12-0d2b-4c55-9d1e-0a1b2c3d4e5f')).not.toBeNull();
+  });
   it('the sums of the player', () => {
     expect(formatClock(83.4)).toBe('1:23');
     expect(formatClock(NaN)).toBe('0:00');
