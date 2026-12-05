@@ -330,3 +330,7 @@ Its `imagegen` line is OK with a provider and its key, a WARN naming the variabl
 INFO line when pictures are off. Its `summarizer` lines warn when `openai-compat` lacks its model, base URL or key, and when the model
 looks small-tier (haiku, mini, small, lite, nano, or 8b and under). It reads `sanctum.yaml` and `.env`; a value saved in Settings is not
 read, so check Settings too.
+
+# Very long messages in the rooms thread
+
+A line that stacks more than 24 list or quote markers is drawn with the extra markers as plain text, and a message with thousands of emphasis marks (`*`, `_`, `~`) that never close, or one run of them thousands long, is shown whole as plain text instead of formatted, so neither can freeze or crash the thread; every other message draws exactly as before. Some long mixes of links, `<` and `](` (seconds at about 10 KB) are still slow in the markdown library itself, and only rendering off the main thread with a time limit would cure that, which this change does not do.

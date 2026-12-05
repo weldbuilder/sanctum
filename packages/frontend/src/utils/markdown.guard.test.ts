@@ -196,6 +196,13 @@ describe('the stand-in for a neutralised marker', () => {
     expect(quotes(html)).toBe(24);
     expect(html).not.toMatch(/&#11000/);
   });
+  it('cannot end up at the end of an address: it only ever follows the markers at the start of a line', () => {
+    const text = 'see http://a.b/c_ and ftp://x.y/z*\n' + '2) '.repeat(30) + 'http://a.b/c_d_ www.example.com/x_';
+    const html = renderMarkdown(text);
+    expect(html).not.toMatch(/&#82\d\d/);
+    const hrefs = (h: string) => [...h.matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
+    expect(hrefs(html)).toEqual(hrefs(marked.parse(text) as string)); // the same addresses main makes
+  });
   it('is not needed when nothing is neutralised', () => {
     expect(guardForRender('plain text, **bold**, > quote and - list')).toBeNull();
   });
