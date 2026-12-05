@@ -103,9 +103,10 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
     if (recording) { stopVoiceRecording(); return; }
     setNotice(null);
     if (!isRecordingSupported()) { setNotice(plainVoiceError(undefined, 'unsupported')); return; }
-    // A marked mic asks the house again before it answers: the person may just have switched voice on in Settings, and fixing it should not need a reload.
-    let now = availability.kind;
-    if (now === 'off' || now === 'no_key') now = (await refreshVoiceAvailability()).kind;
+    // Every tap that would start a recording asks the house again first, in both directions: the person may just have switched voice on in Settings (a
+    // marked mic then records at once, no reload), or off (an unmarked mic then says so instead of recording). A recording already in progress is never
+    // touched by this: it is stopped by its own tap, above.
+    const now = (await refreshVoiceAvailability()).kind;
     if (now === 'off') { setNotice(VOICE_OFF_LINE); return; }
     if (now === 'no_key') { setNotice(VOICE_NO_KEY_LINE); return; }
     try { await startVoiceRecording(); } catch { /* the reason is already in the store, and the line shows it */ }

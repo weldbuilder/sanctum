@@ -234,11 +234,25 @@ describe('a marked mic asks again before it answers', () => {
     expect(store.getState().transcription.status).toBe('recording');
     expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props)).toEqual([]);
   });
-  it('and a ready mic does not ask', async () => {
+  it('and an unmarked mic asks too: if Settings has since switched voice off, the tap says so and records nothing', async () => {
+    availability = { kind: 'ready' }; nextAvailability = { kind: 'off' };
     view = mount(DictationMic, props());
     const asked = refreshed;
+    click(mic()); await flush();
+    expect(refreshed).toBe(asked + 1);
+    expect(streams.length).toBe(0);
+    expect(framesOf('voice_start')).toEqual([]);
+    expect(JSON.stringify(findAll(view.tree(), (e) => 'data-voice-line' in e.props)[0])).toMatch(/switched off/);
+  });
+  it('a recording already in progress is not ended by Settings switching voice off: the stop tap does not ask, and the words land', async () => {
+    view = mount(DictationMic, props());
     await startRecording();
+    nextAvailability = { kind: 'off' }; availability = { kind: 'off' };
+    const asked = refreshed;
+    click(mic()); await flush(); // the stop tap
     expect(refreshed).toBe(asked);
+    expect(store.getState().transcription.status).toBe('processing');
+    expect(framesOf('voice_stop').length).toBe(1);
   });
 });
 
