@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { Mic, Square, X, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
-  useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, processingLost, isRecordingSupported, watchLiveness,
+  useAerie, getState, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, processingLost, isRecordingSupported, watchLiveness,
 } from '../aerie';
 import { measureHeaderBottom } from './ErrorToast';
 import { setFloatReserve } from '../lib/float-reserve';
@@ -24,6 +24,9 @@ export interface DictationMicProps {
 }
 
 
+/** An answer that says voice is off ends the recording its own tap started only if it comes this soon after the tap. */
+export const FIRST_SECONDS_MS = 2000;
+
 const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 
 export function DictationMic({ active, disabled, generating, colors, onWords }: DictationMicProps) {
@@ -34,16 +37,26 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
   const transcribing = transcription.status === 'processing';
   const [notice, setNotice] = useState<string | null>(null); // a line of the phone's own: voice off, not set up, no recorder here
   const [seconds, setSeconds] = useState(0);
+  // The question about the switch is asked in the BACKGROUND and never sits between a tap and the recording. Every late result checks `token` (taken at the tap,
+  // and spent by anything that lets the mic go) and that Messages is still mounted, in front and visible before it does anything.
+  const tokenRef = useRef(0);
+  const mountedRef = useRef(true);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const tapAtRef = useRef(0);
+  const availabilityRef = useRef<{ kind: string }>({ kind: 'unknown' });
   const hintRef = useRef<(() => void) | null>(null); // says the browser reports offline, to the liveness watch of a recording in progress
   const onWordsRef = useRef(onWords);
   onWordsRef.current = onWords;
 
   // The mic lets go: leaving Messages (Back, Home, the Lock control, another app), hiding the page, closing, or leaving while the permission
   // prompt is up. The recording is cancelled and thrown away: the tracks end, nothing reaches the speech service, the box stays as it was.
-  useEffect(() => { if (!active) cancelVoiceRecording(); else void refreshVoiceAvailability(); }, [active]); // coming back to Messages asks the house again: Settings may have changed
+  useEffect(() => { if (!active) { tokenRef.current++; cancelVoiceRecording(); } else void refreshVoiceAvailability(); }, [active]);
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; tokenRef.current++; }; }, []); // coming back to Messages asks the house again: Settings may have changed
   useEffect(() => {
-    const letGo = () => cancelVoiceRecording();
-    const onVisibility = () => { if (document.visibilityState === 'hidden') letGo(); };
+    const letGo = () => { tokenRef.current++; cancelVoiceRecording(); };
+    // Hidden lets go; visible again asks the house in the background (Settings may have changed while the page was away).
+    const onVisibility = () => { if (document.visibilityState === 'hidden') letGo(); else if (activeRef.current) void refreshVoiceAvailability(); };
     // The browser says the network is gone: probe the line now (watchLiveness), and if that probe is not answered the mic is let go.
     const onOffline = () => hintRef.current?.();
     document.addEventListener('visibilitychange', onVisibility);
@@ -99,18 +112,34 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
     return () => clearInterval(t);
   }, [recording]);
 
-  const tap = useCallback(async () => {
+  availabilityRef.current = availability;
+
+  /** An answer from the background question. It does nothing unless it is still the answer to the latest tap and Messages is still here, in front and visible. */
+  const onAnswer = useCallback((token: number, kind: string) => {
+    if (token !== tokenRef.current || !mountedRef.current || !activeRef.current || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) return;
+    if (kind === 'ready' || kind === 'unknown') { setNotice((n) => (n === VOICE_OFF_LINE || n === VOICE_NO_KEY_LINE ? null : n)); return; }
+    const line = kind === 'off' ? VOICE_OFF_LINE : VOICE_NO_KEY_LINE;
+    // Off, or no key. A recording this very tap just started (the answer came within a couple of seconds) is ended, cleanly, with the sentence: it would not
+    // have been allowed. One that has been running longer is never ended by an answer: the person is speaking, and stopping them is theirs to do.
+    const st = getState().transcription.status;
+    if (st === 'recording' && Date.now() - tapAtRef.current <= FIRST_SECONDS_MS) { tokenRef.current++; cancelVoiceRecording(); setNotice(line); }
+  }, []);
+
+  const tap = useCallback(() => {
+    // A tap while recording stops it; while the microphone is still being asked for it cancels that start (the mic that arrives is handed back).
     if (recording) { stopVoiceRecording(); return; }
     setNotice(null);
     if (!isRecordingSupported()) { setNotice(plainVoiceError(undefined, 'unsupported')); return; }
-    // Every tap that would start a recording asks the house again first, in both directions: the person may just have switched voice on in Settings (a
-    // marked mic then records at once, no reload), or off (an unmarked mic then says so instead of recording). A recording already in progress is never
-    // touched by this: it is stopped by its own tap, above.
-    const now = (await refreshVoiceAvailability()).kind;
-    if (now === 'off') { setNotice(VOICE_OFF_LINE); return; }
-    if (now === 'no_key') { setNotice(VOICE_NO_KEY_LINE); return; }
-    try { await startVoiceRecording(); } catch { /* the reason is already in the store, and the line shows it */ }
-  }, [recording, availability.kind]);
+    const token = ++tokenRef.current;
+    tapAtRef.current = Date.now();
+    // The switch is asked about in the background, in parallel, with a time limit; the tap itself never waits for it.
+    void refreshVoiceAvailability().then((a) => onAnswer(token, a.kind), () => {});
+    // From what is known already (as before): marked off or without its key, a tap says why. Otherwise it starts recording, right here in the tap.
+    const known = availabilityRef.current.kind;
+    if (known === 'off') { setNotice(VOICE_OFF_LINE); return; }
+    if (known === 'no_key') { setNotice(VOICE_NO_KEY_LINE); return; }
+    startVoiceRecording().catch(() => { /* the reason is already in the store, and the line shows it */ });
+  }, [recording, onAnswer]);
 
   // What the line says: a failed recording (by its reason) first, else the phone's own notice.
   const errorLine = transcription.status === 'error' ? plainVoiceError(transcription.error, transcription.reason) : null;

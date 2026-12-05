@@ -12,6 +12,11 @@ const watches: Array<{ onDead: () => void; hints: number; stopped: boolean }> = 
 let availability: { kind: string } = { kind: 'ready' };
 let nextAvailability: { kind: string } | null = null;
 let refreshed = 0;
+let refreshMode: 'instant' | 'late' | 'never' = 'instant';
+const answers: Array<(kind: string) => void> = [];
+let gumCalls = 0;
+let gumLate = false;
+let releaseGum: (() => void) | null = null;
 
 beforeAll(async () => {
   vi.resetModules();
@@ -19,8 +24,8 @@ beforeAll(async () => {
   vi.doMock('../aerie/socket', () => ({ send: (m: Record<string, unknown>) => { sent.push(m); } }));
   store = await import('../aerie/store');
   recorder = await import('../aerie/voice-recorder');
-  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, processingLost: recorder.processingLost, watchLiveness: (onDead: () => void) => { const w = { onDead, hints: 0, stopped: false }; watches.push(w); return { stop: () => { w.stopped = true; }, hint: () => { w.hints++; } }; }, isRecordingSupported: recorder.isRecordingSupported }));
-  vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability, refreshVoiceAvailability: async () => { refreshed++; availability = nextAvailability ?? availability; return availability; } }));
+  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, getState: store.getState, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, processingLost: recorder.processingLost, watchLiveness: (onDead: () => void) => { const w = { onDead, hints: 0, stopped: false }; watches.push(w); return { stop: () => { w.stopped = true; }, hint: () => { w.hints++; } }; }, isRecordingSupported: recorder.isRecordingSupported }));
+  vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability, refreshVoiceAvailability: () => { refreshed++; if (refreshMode === 'never') return new Promise(() => {}); if (refreshMode === 'late') return new Promise((res) => { answers.push((kind) => { availability = { kind }; res(availability); }); }); availability = nextAvailability ?? availability; return Promise.resolve(availability); } }));
   ({ DictationMic } = await import('./DictationMic'));
 });
 afterAll(() => { vi.doUnmock('react'); vi.doUnmock('../aerie/socket'); vi.doUnmock('../aerie'); vi.doUnmock('../lib/voice-status'); vi.resetModules(); });
@@ -49,12 +54,12 @@ const framesOf = (type: string) => sent.filter((m) => m.type === type);
 const startRecording = async () => { click(mic()); await flush(); expect(store.getState().transcription.status).toBe('recording'); };
 
 beforeEach(() => {
-  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' }; watches.length = 0; nextAvailability = null; refreshed = 0;
+  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' }; watches.length = 0; nextAvailability = null; refreshed = 0; refreshMode = 'instant'; answers.length = 0; gumCalls = 0; gumLate = false; releaseGum = null;
   docListeners = {}; winListeners = {};
   doc = { visibilityState: 'visible', addEventListener: (n, f) => { (docListeners[n] ??= []).push(f); }, removeEventListener: (n, f) => { docListeners[n] = (docListeners[n] ?? []).filter((x) => x !== f); } };
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', { setTimeout, clearTimeout, addEventListener: (n: string, f: () => void) => { (winListeners[n] ??= []).push(f); }, removeEventListener: (n: string, f: () => void) => { winListeners[n] = (winListeners[n] ?? []).filter((x) => x !== f); } });
-  vi.stubGlobal('navigator', { onLine: true, mediaDevices: { getUserMedia: async () => { const s = new Stream(); streams.push(s); return s; } } });
+  vi.stubGlobal('navigator', { onLine: true, mediaDevices: { getUserMedia: () => { gumCalls++; const make = () => { const s = new Stream(); streams.push(s); return s; }; if (gumLate) return new Promise<Stream>((res) => { releaseGum = () => res(make()); }); return Promise.resolve(make()); } } });
   vi.stubGlobal('MediaRecorder', class extends FakeRecorder {});
   store.setState({ connectionState: 'connected', transcription: { status: 'idle' } });
 });
@@ -224,35 +229,147 @@ describe('coming back to Messages asks the house again', () => {
   });
 });
 
-describe('a marked mic asks again before it answers', () => {
-  it.each(['off', 'no_key'])('%s: if the house now says ready (the person switched it on in Settings), the tap records, with no reload', async (kind) => {
-    availability = { kind }; nextAvailability = { kind: 'ready' };
+describe('the switch is asked about in the background, and a tap never waits for it', () => {
+  it('an unmarked mic starts the microphone inside the tap itself, whatever the question is doing (never answered here)', () => {
+    refreshMode = 'never';
     view = mount(DictationMic, props());
-    const asked = refreshed; // (mounting in front reads it once)
+    click(mic()); // no await: getUserMedia must already have been called
+    expect(gumCalls).toBe(1);
+    expect(refreshed).toBeGreaterThan(0); // and the question was asked, in parallel
+  });
+  it('a recording started that way goes on while the question is still unanswered', async () => {
+    refreshMode = 'never';
+    view = mount(DictationMic, props());
     click(mic()); await flush();
-    expect(refreshed).toBe(asked + 1);
     expect(store.getState().transcription.status).toBe('recording');
-    expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props)).toEqual([]);
+    expect(streams[0].live).toBe(true);
   });
-  it('and an unmarked mic asks too: if Settings has since switched voice off, the tap says so and records nothing', async () => {
-    availability = { kind: 'ready' }; nextAvailability = { kind: 'off' };
+  it.each(['off', 'no_key'])('a mic already marked %s says why on the tap and records nothing; when the background answer says ready the line goes, and the next tap records', async (kind) => {
+    availability = { kind }; refreshMode = 'late';
     view = mount(DictationMic, props());
-    const asked = refreshed;
     click(mic()); await flush();
-    expect(refreshed).toBe(asked + 1);
-    expect(streams.length).toBe(0);
-    expect(framesOf('voice_start')).toEqual([]);
-    expect(JSON.stringify(findAll(view.tree(), (e) => 'data-voice-line' in e.props)[0])).toMatch(/switched off/);
+    expect(gumCalls).toBe(0);
+    expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props).length).toBe(1);
+    answers.at(-1)!('ready'); await flush();
+    view.rerender(props());
+    expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props)).toEqual([]);
+    refreshMode = 'instant';
+    click(mic()); await flush();
+    expect(store.getState().transcription.status).toBe('recording');
   });
-  it('a recording already in progress is not ended by Settings switching voice off: the stop tap does not ask, and the words land', async () => {
+  it('coming back to Messages, and the page becoming visible again, each ask in the background', async () => {
     view = mount(DictationMic, props());
-    await startRecording();
-    nextAvailability = { kind: 'off' }; availability = { kind: 'off' };
-    const asked = refreshed;
-    click(mic()); await flush(); // the stop tap
-    expect(refreshed).toBe(asked);
-    expect(store.getState().transcription.status).toBe('processing');
-    expect(framesOf('voice_stop').length).toBe(1);
+    const before = refreshed;
+    doc.visibilityState = 'visible'; fire(docListeners, 'visibilitychange');
+    expect(refreshed).toBe(before + 1);
+    doc.visibilityState = 'hidden'; fire(docListeners, 'visibilitychange');
+    expect(refreshed).toBe(before + 1); // hiding asks nothing
+  });
+});
+
+describe('leaving during the wait: nothing is left live, nothing is sent', () => {
+  type Trigger = [string, () => void];
+  const triggers = (): Trigger[] => [
+    ['Back or Lock (Messages not in front)', () => view!.rerender(props({ active: false }))],
+    ['the page hidden', () => { doc.visibilityState = 'hidden'; fire(docListeners, 'visibilitychange'); }],
+    ['pagehide', () => fire(winListeners, 'pagehide')],
+    ['the mic unmounted', () => { view!.unmount(); view = null; }],
+  ];
+  const audioFrames = () => framesOf('voice_audio').length;
+
+  it.each([0, 1, 2, 3])('while the QUESTION is unanswered (%i): the microphone is already being cancelled, and the late answer starts nothing', async (i) => {
+    refreshMode = 'late';
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    const [, trigger] = triggers()[i];
+    trigger(); await flush();
+    for (const answer of answers) answer('off'); // the answers arrive afterwards
+    await flush();
+    expect(streams.every((x) => !x.live)).toBe(true);
+    expect(audioFrames()).toBe(0);
+    expect(store.getState().transcription.status === 'recording').toBe(false);
+  });
+  it.each([0, 1, 2, 3])('while the MICROPHONE is still being asked for (%i): when it arrives its tracks end at once, and no recording or audio goes out', async (i) => {
+    gumLate = true;
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    expect(gumCalls).toBe(1);
+    const [, trigger] = triggers()[i];
+    trigger(); await flush();
+    releaseGum!(); await flush(); // the permission prompt is answered after the person has gone
+    expect(streams.length).toBe(1);
+    expect(streams.every((x) => !x.live)).toBe(true);
+    expect(audioFrames()).toBe(0);
+    expect(framesOf('voice_start')).toEqual([]);
+    expect(store.getState().transcription.status === 'recording').toBe(false);
+  });
+  it('both waits at once (the question and the microphone both late): still nothing live and nothing sent', async () => {
+    gumLate = true; refreshMode = 'late';
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    view.rerender(props({ active: false })); await flush();
+    releaseGum!(); answers.forEach((a) => a('ready')); await flush();
+    expect(streams.every((x) => !x.live)).toBe(true);
+    expect(audioFrames()).toBe(0);
+  });
+});
+
+describe('a second tap while the microphone is being asked for', () => {
+  it('cancels that start: never a second start; the mic that arrives is handed back, and nothing is sent', async () => {
+    gumLate = true;
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    expect(store.getState().transcription.status).toBe('recording'); // the control shows the start
+    click(mic()); await flush(); // meant as stop
+    releaseGum!(); await flush();
+    expect(gumCalls).toBe(1);
+    expect(streams.every((x) => !x.live)).toBe(true);
+    expect(framesOf('voice_start')).toEqual([]);
+    expect(store.getState().transcription.status === 'recording').toBe(false);
+  });
+});
+
+describe('a background answer that says voice is off', () => {
+  const realNow = Date.now;
+  afterEach(() => { Date.now = realNow; });
+  const startAt = async (t: number) => { Date.now = () => t; view = mount(DictationMic, props()); refreshMode = 'late'; click(mic()); await flush(); expect(store.getState().transcription.status).toBe('recording'); };
+
+  it('arriving within the first couple of seconds ends the recording its own tap started, cleanly, with the voice-is-off sentence', async () => {
+    await startAt(1_000_000);
+    Date.now = () => 1_000_500; // 0.5 s into the recording
+    answers.at(-1)!('off'); await flush();
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_cancel').length).toBe(1);
+    expect(JSON.stringify(findAll(view!.tree(), (e) => 'data-voice-line' in e.props)[0])).toMatch(/switched off/);
+    expect(store.getState().transcription.status).toBe('idle');
+  });
+  it('arriving 10 seconds in never ends it: the person is speaking, and the recording goes on', async () => {
+    await startAt(2_000_000);
+    Date.now = () => 2_010_000;
+    answers.at(-1)!('off'); await flush();
+    expect(streams[0].live).toBe(true);
+    expect(framesOf('voice_cancel')).toEqual([]);
+    expect(store.getState().transcription.status).toBe('recording');
+  });
+  it('an answer to an older tap does nothing: the token was spent by leaving and coming back', async () => {
+    await startAt(3_000_000);
+    view!.rerender(props({ active: false })); await flush(); // cancels, spends the token
+    view!.rerender(props({ active: true })); await flush();
+    refreshMode = 'instant'; click(mic()); await flush(); // a new tap, a new recording
+    expect(store.getState().transcription.status).toBe('recording');
+    Date.now = () => 3_000_400;
+    answers[0]('off'); await flush(); // the first tap's answer, late
+    expect(streams.at(-1)!.live).toBe(true);
+    expect(store.getState().transcription.status).toBe('recording');
+  });
+  it('an answer that arrives while the page is hidden, or after the mic is gone, does nothing', async () => {
+    await startAt(4_000_000);
+    const live = streams[0];
+    Date.now = () => 4_000_300;
+    doc.visibilityState = 'hidden';
+    answers.at(-1)!('off'); await flush();
+    expect(live.live).toBe(true); // (the let-go for hiding is a separate trigger, not fired here)
+    expect(findAll(view!.tree(), (e) => 'data-voice-line' in e.props)).toEqual([]);
   });
 });
 

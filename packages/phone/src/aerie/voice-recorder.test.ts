@@ -111,6 +111,23 @@ describe('leaving while the words are being turned into text', () => {
   });
 });
 
+describe('a tap while the microphone is still being asked for', () => {
+  it('cancels the start: the mic that arrives is handed back, nothing is sent, and the state is idle', async () => {
+    let allow!: (s: Stream) => void;
+    askMic = () => new Promise<Stream>((r) => { allow = r; });
+    const starting = startVoiceRecording();
+    await flush();
+    expect(getState().transcription.status).toBe('recording');
+    stopVoiceRecording();
+    expect(getState().transcription).toEqual({ status: 'idle' });
+    const late = new Stream(); streams.push(late);
+    allow(late);
+    expect(await starting).toBe('');
+    expect(late.live).toBe(false);
+    expect(framesOf('voice_start')).toEqual([]);
+  });
+});
+
 describe('the words that never come back', () => {
   const stopped = async (fake = false) => { const id = await startVoiceRecording(); stopVoiceRecording(); if (fake) await vi.advanceTimersByTimeAsync(10); else await flush(); expect(getState().transcription.status).toBe('processing'); return id; };
   it('processingLost lets go of everything, says the words were lost, drops a late answer, and the next tap records', async () => {

@@ -761,6 +761,9 @@ function handleMessage(event: MessageEvent): void {
       if (!ownsRecording(msg.recordingId)) break;
       // Any error frame that names the recording being made ends it here, whatever its reason: a recording the server has answered with an error is over, and
       // its microphone must not stay live under a hidden control. (A well-behaved server only sends the end reasons below while a recording is open.)
+      // A frame that says processing or complete while a recording is still being made cannot be about it: it must not take the recording's place in the
+      // store (the control would hide over a live microphone), so it is ignored.
+      if (msg.status !== 'error' && isRecordingInProgress(msg.recordingId)) break;
       if (msg.status === 'error' && isRecordingInProgress(msg.recordingId)) { serverEndedRecording(msg.recordingId, isVoiceReason(msg.reason) ? msg.reason : 'failed'); break; }
       if (msg.status === 'error' && (msg.reason === 'idle' || msg.reason === 'too_long' || msg.reason === 'busy' || msg.reason === 'lost' || msg.reason === 'too_fast' || msg.reason === 'server_busy')) { serverEndedRecording(msg.recordingId, msg.reason); break; }
       setState({

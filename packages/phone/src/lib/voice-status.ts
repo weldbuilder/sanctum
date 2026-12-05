@@ -39,8 +39,11 @@ export const VOICE_NO_KEY_LINE = 'Voice typing needs a speech key. Add GROQ_API_
 export interface VoiceStatusDeps {
   getAuth(): { checking: boolean; authenticated: boolean; required: boolean };
   watchAuth(fn: () => void): () => void;
-  fetchAnswer(): Promise<unknown>;
+  fetchAnswer(signal?: AbortSignal): Promise<unknown>;
 }
+
+/** The longest a background refresh is waited for: a question that is not answered by then is dropped, and what was known stands. */
+export const REFRESH_TIMEOUT_MS = 5000;
 
 export function createVoiceStatus(deps: VoiceStatusDeps) {
   let state: VoiceAvailability = UNKNOWN;
@@ -63,11 +66,21 @@ export function createVoiceStatus(deps: VoiceStatusDeps) {
       set(UNKNOWN);
     }
   }
-  /** Ask again now (the person has just fixed what the marker said); resolves to what is known afterwards. Signed out, nothing is asked. */
-  async function refresh(): Promise<VoiceAvailability> {
+  /**
+   * Ask again, in the background (a recording never waits for this). It has a time limit; a failure or a timeout changes nothing (what was known
+   * stands) and is not reported. Resolves to what is known afterwards. Signed out, nothing is asked.
+   */
+  async function refresh(timeoutMs: number = REFRESH_TIMEOUT_MS): Promise<VoiceAvailability> {
     if (!signedInFrom(deps.getAuth())) return state;
     const mine = ++generation;
-    try { const a = await deps.fetchAnswer(); if (mine === generation) set(voiceAvailabilityFrom(a)); } catch { if (mine === generation) set(UNKNOWN); }
+    const ctl = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, bad) => { timer = setTimeout(() => { ctl.abort(); bad(new Error('timed out')); }, timeoutMs); });
+    timedOut.catch(() => {});
+    try {
+      const a = await Promise.race([deps.fetchAnswer(ctl.signal), timedOut]);
+      if (mine === generation) set(voiceAvailabilityFrom(a));
+    } catch { /* ignored: what was known stands */ } finally { clearTimeout(timer); }
     return state;
   }
   return {
@@ -82,7 +95,7 @@ export function createVoiceStatus(deps: VoiceStatusDeps) {
 const live = createVoiceStatus({
   getAuth: () => getState().auth,
   watchAuth: (fn) => subscribeStore(fn),
-  fetchAnswer: async () => { const r = await apiFetch('/api/setup-status'); if (!r.ok) throw new Error(String(r.status)); return r.json(); },
+  fetchAnswer: async (signal) => { const r = await apiFetch('/api/setup-status', { signal }); if (!r.ok) throw new Error(String(r.status)); return r.json(); },
 });
 
 /** Read the status again (a tap on a marked mic: the person may just have switched voice on in Settings). */

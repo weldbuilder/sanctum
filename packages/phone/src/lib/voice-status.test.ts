@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { createVoiceStatus, voiceAvailabilityFrom } from './voice-status';
+import { createVoiceStatus, voiceAvailabilityFrom, REFRESH_TIMEOUT_MS } from './voice-status';
 
 const signedOut = { checking: false, authenticated: false, required: true };
 const signedIn = { checking: false, authenticated: true, required: true };
@@ -83,6 +83,26 @@ describe('when it asks', () => {
     await settle();
     expect(r.status.get().kind).toBe('unknown');
   });
+});
+
+describe('a background refresh has a limit and forgives failure', () => {
+  const setup = (fetchAnswer: () => Promise<unknown>) => { const status = createVoiceStatus({ getAuth: () => signedIn, watchAuth: () => () => {}, fetchAnswer }); return status; };
+  it('a question that is never answered is dropped at the limit, and what was known stands', async () => {
+    let n = 0;
+    const status = setup(() => (++n === 1 ? Promise.resolve(typingAnswer({ switch: 'off', speechKey: true })) : new Promise(() => {})));
+    status.start(); await settle();
+    expect(status.get().kind).toBe('off');
+    const t = Date.now();
+    expect((await status.refresh(60)).kind).toBe('off');
+    expect(Date.now() - t).toBeLessThan(1000);
+  });
+  it('a failed question changes nothing either (it does not turn what was known back into unknown)', async () => {
+    let n = 0;
+    const status = setup(() => (++n === 1 ? Promise.resolve(typingAnswer({ switch: 'on', speechKey: true })) : Promise.reject(new Error('offline'))));
+    status.start(); await settle();
+    expect((await status.refresh()).kind).toBe('ready');
+  });
+  it('the real limit is a few seconds', () => { expect(REFRESH_TIMEOUT_MS).toBe(5000); });
 });
 
 describe('asking again', () => {

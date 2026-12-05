@@ -647,7 +647,8 @@ export async function startVoiceRecording(options: VoiceRecordingOptions = {}): 
 }
 
 export function stopVoiceRecording(): void {
-  if (!mediaRecorder || !activeRecordingId) return;
+  // A tap while the microphone is still being asked for is a cancel of that start (never a second start, never nothing): the mic that arrives is handed back.
+  if (!mediaRecorder || !activeRecordingId) { if (startingGeneration !== null) cancelVoiceRecording(); return; }
   // A deliberate tap on a capture that never heard a word goes the same way an
   // auto-stop does: discarded, not transcribed.
   if (activeVoicedMs !== null && activeMinVoicedMs > 0 && activeVoicedMs < activeMinVoicedMs) {
@@ -686,7 +687,9 @@ export function cancelVoiceRecording(): void {
  */
 /** Is this the recording being made right now (its microphone open, its audio going out)? */
 export function isRecordingInProgress(recordingId: string | undefined): boolean {
-  return recordingId !== undefined && recordingId === activeRecordingId && getState().transcription.status === 'recording';
+  if (getState().transcription.status !== 'recording') return false;
+  // A frame that names no recording is about the one in progress (an older server names none).
+  return recordingId === undefined || recordingId === activeRecordingId || recordingId === startingRecordingId;
 }
 
 export function serverEndedRecording(recordingId: string | undefined, reason: VoiceReason): void {
