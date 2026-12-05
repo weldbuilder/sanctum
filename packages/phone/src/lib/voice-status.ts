@@ -8,24 +8,33 @@ import { signedInFrom } from './signed-in';
 export type VoiceAvailability =
   | { kind: 'unknown' }
   | { kind: 'ready' }
-  | { kind: 'needs_setup' }
+  | { kind: 'no_key' }
   | { kind: 'off' };
 
 const UNKNOWN: VoiceAvailability = { kind: 'unknown' };
 
-/** The `voice` item of a setup-status answer, read defensively: anything unexpected is unknown. */
+/**
+ * `voice_typing` of a setup-status answer, read defensively (anything unexpected, or an older house that does not send it, is unknown and the mic
+ * simply tries):
+ *  - the switch explicitly off: off;
+ *  - otherwise (set on, or never set) without the speech-to-text key: no_key;
+ *  - otherwise: ready.
+ * Never set follows the keys: only an explicit off means off.
+ */
 export function voiceAvailabilityFrom(answer: unknown): VoiceAvailability {
-  const items = (answer as { items?: unknown } | null)?.items;
-  if (!Array.isArray(items)) return UNKNOWN;
-  const voice = items.find((i) => (i as { id?: unknown } | null)?.id === 'voice') as { state?: unknown } | undefined;
-  if (voice?.state === 'ready') return { kind: 'ready' };
-  if (voice?.state === 'needs_setup') return { kind: 'needs_setup' };
-  if (voice?.state === 'off') return { kind: 'off' };
-  return UNKNOWN;
+  const typing = (answer as { voice_typing?: unknown } | null)?.voice_typing as { switch?: unknown; speechKey?: unknown } | null | undefined;
+  if (!typing || typeof typing !== 'object') return UNKNOWN;
+  if (typing.switch === 'off') return { kind: 'off' };
+  if (typing.switch !== 'on' && typing.switch !== 'unset') return UNKNOWN;
+  if (typeof typing.speechKey !== 'boolean') return UNKNOWN;
+  return typing.speechKey ? { kind: 'ready' } : { kind: 'no_key' };
 }
 
 /** The one line that says where to switch voice on. */
 export const VOICE_OFF_LINE = 'Voice is switched off. Switch it on in Sanctum\'s Settings, on the Channels tab.';
+/** Voice typing needs the speech key; where to add it. */
+export const VOICE_NO_KEY_LINE = 'Voice typing needs a speech key. Add GROQ_API_KEY to Sanctum\'s .env file and restart it, then tap the mic again.';
+
 export interface VoiceStatusDeps {
   getAuth(): { checking: boolean; authenticated: boolean; required: boolean };
   watchAuth(fn: () => void): () => void;

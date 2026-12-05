@@ -5,7 +5,7 @@ const signedOut = { checking: false, authenticated: false, required: true };
 const signedIn = { checking: false, authenticated: true, required: true };
 const checking = { checking: true, authenticated: false, required: true };
 
-function rig(answer: () => Promise<unknown> = async () => ({ items: [{ id: 'voice', state: 'off' }] })) {
+function rig(answer: () => Promise<unknown> = async () => (typingAnswer({ switch: 'off', speechKey: true }))) {
   let auth = checking;
   let watcher = () => {};
   let asked = 0;
@@ -15,11 +15,22 @@ function rig(answer: () => Promise<unknown> = async () => ({ items: [{ id: 'voic
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-describe('reading the voice item', () => {
-  it('takes ready, needs_setup and off, and everything else as unknown', () => {
-    const of = (state: unknown) => voiceAvailabilityFrom({ items: [{ id: 'mind', state: 'off' }, { id: 'voice', state }] }).kind;
-    expect([of('ready'), of('needs_setup'), of('off'), of('degraded'), of(undefined), of(5)]).toEqual(['ready', 'needs_setup', 'off', 'unknown', 'unknown', 'unknown']);
-    for (const bad of [null, undefined, 'x', {}, { items: 'no' }, { items: [] }, { items: [null] }]) expect(voiceAvailabilityFrom(bad).kind, JSON.stringify(bad)).toBe('unknown');
+const typingAnswer = (typing: unknown) => ({ items: [], voice_typing: typing });
+describe('reading voice_typing: the four states', () => {
+  it('explicitly off: off, whatever the key', () => {
+    expect(voiceAvailabilityFrom(typingAnswer({ switch: 'off', speechKey: true })).kind).toBe('off');
+    expect(voiceAvailabilityFrom(typingAnswer({ switch: 'off', speechKey: false })).kind).toBe('off');
+  });
+  it('never set or on, with the speech key: ready (the mic records)', () => {
+    expect(voiceAvailabilityFrom(typingAnswer({ switch: 'unset', speechKey: true })).kind).toBe('ready');
+    expect(voiceAvailabilityFrom(typingAnswer({ switch: 'on', speechKey: true })).kind).toBe('ready');
+  });
+  it('never set or on, without the speech key: no_key, not off', () => {
+    expect(voiceAvailabilityFrom(typingAnswer({ switch: 'unset', speechKey: false })).kind).toBe('no_key');
+    expect(voiceAvailabilityFrom(typingAnswer({ switch: 'on', speechKey: false })).kind).toBe('no_key');
+  });
+  it('anything unreadable, and an older house that sends no voice_typing: unknown (the mic tries)', () => {
+    for (const bad of [null, undefined, 'x', {}, { items: [] }, typingAnswer(null), typingAnswer('on'), typingAnswer({}), typingAnswer({ switch: 'maybe', speechKey: true }), typingAnswer({ switch: 'on', speechKey: 'yes' }), { items: [{ id: 'voice', state: 'off' }] }]) expect(voiceAvailabilityFrom(bad).kind, JSON.stringify(bad)).toBe('unknown');
   });
 });
 
@@ -62,7 +73,7 @@ describe('when it asks', () => {
     const r = rig(() => new Promise((res) => { release = res; }));
     r.set(signedIn);
     r.set(signedOut);
-    release({ items: [{ id: 'voice', state: 'off' }] });
+    release(typingAnswer({ switch: 'off', speechKey: true }));
     await settle();
     expect(r.status.get().kind).toBe('unknown');
   });

@@ -8,7 +8,7 @@ import {
   useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, isRecordingSupported,
 } from '../aerie';
 import { plainVoiceError } from '../lib/voice-lines';
-import { useVoiceAvailability, VOICE_OFF_LINE } from '../lib/voice-status';
+import { useVoiceAvailability, VOICE_OFF_LINE, VOICE_NO_KEY_LINE } from '../lib/voice-status';
 
 export interface DictationMicProps {
   /** Messages is the screen in front. Anything else (Back, Home, Lock, another app) lets the mic go. */
@@ -76,6 +76,7 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
     setNotice(null);
     if (!isRecordingSupported()) { setNotice(plainVoiceError(undefined, 'unsupported')); return; }
     if (availability.kind === 'off') { setNotice(VOICE_OFF_LINE); return; }
+    if (availability.kind === 'no_key') { setNotice(VOICE_NO_KEY_LINE); return; }
     try { await startVoiceRecording(); } catch { /* the reason is already in the store, and the line shows it */ }
   }, [recording, availability.kind]);
 
@@ -84,8 +85,8 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
   const line = errorLine ?? notice;
   const dismiss = () => { setNotice(null); if (transcription.status === 'error') clearTranscription(); };
 
-  const marked = availability.kind === 'off' || connection !== 'connected' || !isRecordingSupported();
-  const why = availability.kind === 'off' ? ' (switched off)' : connection !== 'connected' ? ' (offline)' : '';
+  const marked = availability.kind === 'off' || availability.kind === 'no_key' || connection !== 'connected' || !isRecordingSupported();
+  const why = availability.kind === 'off' ? ' (switched off)' : availability.kind === 'no_key' ? ' (needs a speech key)' : connection !== 'connected' ? ' (offline)' : '';
   const label = transcribing ? 'Turning your words into text' : recording ? 'Stop recording' : `Voice typing${why}`;
 
   return (
