@@ -12,6 +12,8 @@
 export const NOTICE_RESERVE_VAR = '--notice-reserve';
 /** How far from the bottom still counts as "at the bottom" (sub-pixel and touch rounding, nothing more). */
 export const BOTTOM_SLACK = 8;
+/** Without a scroll of the reader's own, "at the end of the list" means the browser put them there: about 0 px. */
+export const END_EPS = 0.5;
 /** A reader who is at the bottom because the list followed growing content keeps the hold while the content is still growing (ms). */
 export const GROWTH_QUIET_MS = 400;
 
@@ -35,15 +37,15 @@ export function atBottom(s: ScrollBox, slack = BOTTOM_SLACK): boolean {
  * never less than what keeps the reader's scroll position valid (the published padding may drop by at most the room
  * below them, less the slack, so they stay outside it), so nothing they are looking at moves.
  */
-export function nextPublished(i: { published: number; measured: number; fromBottom: number; slack?: number }): { published: number; pin: boolean } {
-  if (i.fromBottom <= (i.slack ?? BOTTOM_SLACK)) return { published: i.measured, pin: true };
+export function nextPublished(i: { published: number; measured: number; fromBottom: number; slack?: number; pinSlack?: number }): { published: number; pin: boolean } {
+  if (i.fromBottom <= (i.pinSlack ?? i.slack ?? BOTTOM_SLACK)) return { published: i.measured, pin: true };
   // Leave the reader just outside the at-bottom slack, so a notice that comes and goes again (a replaced upload error
   // clears for a moment) never makes them look pinned.
   const room = Math.max(0, Math.floor(i.fromBottom) - ((i.slack ?? BOTTOM_SLACK) + 1));
   return { published: Math.max(i.measured, i.published - room), pin: false };
 }
 
-interface State { measured: number; published: number; lastGrow?: number; timer?: ReturnType<typeof setTimeout> }
+interface State { measured: number; published: number; lastGrow?: number; switching?: boolean; timer?: ReturnType<typeof setTimeout> }
 const states = new WeakMap<object, State>();
 
 function boxOf(el: HTMLElement): Box {
@@ -67,7 +69,10 @@ export function syncNoticeReserve(composer: HTMLElement, area: HTMLElement | nul
   const list = area.querySelector<HTMLElement>('.message-list-container');
   // Decide before the padding changes.
   const fromBottom = list ? list.scrollHeight - list.scrollTop - list.clientHeight : 0;
-  const next = nextPublished({ published: st.published, measured, fromBottom });
+  // A reader who is holding padding counts as pinned only at the very end: within a few px after a resize or a content
+  // shrink they are still reading where they were, and must not be moved.
+  const holding = st.published > st.measured;
+  const next = nextPublished({ published: st.published, measured, fromBottom, pinSlack: holding ? END_EPS : BOTTOM_SLACK });
   st.measured = measured;
   st.published = next.published;
   states.set(area, st);
@@ -76,20 +81,24 @@ export function syncNoticeReserve(composer: HTMLElement, area: HTMLElement | nul
 }
 
 /**
- * Let go of padding held for a notice that has gone, once that moves nothing the reader is looking at:
- * the reader is at the bottom (however they got there: scrolling either way, or the browser clamping them when the
- * chat area got taller), or the list is at the top and cannot scroll without the held padding.
- * (There is no direction test: a hold is only ever made with the reader outside the at-bottom slack, so a reader
- * inside it has arrived, and a clamp lands them there with no scroll left to make.)
+ * Let go of padding held for a notice that has gone, once that moves nothing the reader is looking at.
+ *  - By a scroll event (the reader scrolled, or the list followed a reply): at the bottom means within the slack,
+ *    whichever way the scroll went.
+ *  - Without a scroll (the chat area got taller, content changed): only when the browser has put the reader at the
+ *    very end, about 0 px. A reader merely within a few px after a resize or a shrink has not moved and must not be
+ *    moved; the next scroll of their own releases it.
+ *  - Or the list is at the top and cannot scroll without the held padding.
+ * A held reader is parked 9 px up, so neither rule can fire for a reader who has not scrolled or been clamped.
  */
-export function releaseHoldIfDue(area: HTMLElement): void {
+export function releaseHoldIfDue(area: HTMLElement, by: 'scroll' | 'layout' = 'layout'): void {
   const st = states.get(area);
   if (!st || st.published <= st.measured) return;
   const list = area.querySelector<HTMLElement>('.message-list-container');
   if (!list) return;
   const held = st.published - st.measured;
   const cannotScroll = list.scrollTop <= 1 && list.scrollHeight - held <= list.clientHeight + 1;
-  const bottom = atBottom(list);
+  const fromBottom = list.scrollHeight - list.scrollTop - list.clientHeight;
+  const bottom = fromBottom <= (by === 'scroll' ? BOTTOM_SLACK : END_EPS);
   if (!bottom && !cannotScroll) return;
   // The list follows a reply as it streams in, which lands a held reader at the bottom on the first token. While the
   // content is still growing into the hold, let it: releasing now would slide the whole thread down. Look again once it
@@ -129,13 +138,20 @@ export function fillHoldWithContent(area: HTMLElement): void {
   const st = states.get(area);
   if (before === undefined || !st || st.published <= st.measured) return;
   const grew = now - before;
+  if (st.switching && grew !== 0) {
+    // The new thread's messages are on screen now: the hold belonged to the old thread's reader.
+    st.switching = false;
+    st.published = st.measured;
+    publish(area, st.published);
+    return;
+  }
   if (grew <= 0) return;
   st.lastGrow = Date.now();
   st.published = Math.max(st.measured, st.published - grew);
   publish(area, st.published);
 }
 
-/** A new thread starts with no hold: the padding held for the old thread's reader means nothing to the new one. */
+/** Sending takes the reader to the bottom as it always did: any padding held for a notice goes first. */
 export function releaseNoticeHold(composer: HTMLElement): void {
   const area = composer.parentElement;
   const st = area && states.get(area);
@@ -145,12 +161,22 @@ export function releaseNoticeHold(composer: HTMLElement): void {
   publish(area, st.published);
 }
 
+/**
+ * The thread changed: the hold means nothing to the new thread's reader, but the old messages are still on screen
+ * until the new ones render, so dropping it now would slide them. It goes when the list's content changes.
+ */
+export function holdEndsWithThread(composer: HTMLElement): void {
+  const area = composer.parentElement;
+  const st = area && states.get(area);
+  if (st && st.published > st.measured) st.switching = true;
+}
+
 /** Watch the composer (a notice appearing, going, or re-wrapping all change its height). Returns the cleanup. */
 export function watchNoticeReserve(composer: HTMLElement): () => void {
   const area = composer.parentElement; // read once: the cleanup must not depend on where the composer is by then
   if (!area) return () => {};
   const sync = () => { syncNoticeReserve(composer, area); fillHoldWithContent(area); releaseHoldIfDue(area); };
-  const scroll = (ev: Event) => { if ((ev.target as HTMLElement | null)?.classList?.contains('message-list-container')) releaseHoldIfDue(area); };
+  const scroll = (ev: Event) => { if ((ev.target as HTMLElement | null)?.classList?.contains('message-list-container')) releaseHoldIfDue(area, 'scroll'); };
   const e0 = contentExtent(area);
   if (e0 !== null) extents.set(area, e0);
   sync();

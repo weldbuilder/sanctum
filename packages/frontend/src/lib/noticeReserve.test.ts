@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, NOTICE_RESERVE_VAR, BOTTOM_SLACK, GROWTH_QUIET_MS } from './noticeReserve';
+import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, holdEndsWithThread, NOTICE_RESERVE_VAR, BOTTOM_SLACK, END_EPS, GROWTH_QUIET_MS } from './noticeReserve';
 
 // A small stand-in for the DOM: elements with classes, children, inline style, listeners, and the two selectors the
 // code uses. A selector it does not understand matches nothing, so a changed selector fails a test.
@@ -284,12 +284,21 @@ describe('releasing the held padding', () => {
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
     stop();
   });
-  it('lets go on a scroll that ends at the bottom whichever way it went, but not while the reader is still above it', () => {
+  it('lets go on the reader\'s own scroll DOWN into the bottom band', () => {
     const { c, stop } = watching();
     const held = c.reserve();
-    c.list.scrollTop -= 100; fire(c.area, c.list); // up, well outside the band
+    c.list.scrollTop -= 100; fire(c.area, c.list); // up, well outside the band: nothing
     expect(c.reserve()).toBe(held);
-    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight - 3; fire(c.area, c.list); // here by scrolling UP, inside the band
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight - 3; fire(c.area, c.list); // down, into the band
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('lets go on a scroll that goes UP and still ends inside the band (no direction test for scroll events)', () => {
+    const { c, made, stop } = watching();
+    c.list.clientHeight += 6; c.relayout(); made[0].cb(); // 6 taller: 3 px from the end, nobody scrolled
+    expect(c.reserve()).toBeGreaterThan(0);
+    const t = c.list.scrollTop;
+    c.list.scrollTop = t - 1; fire(c.area, c.list);       // the reader nudges UP by 1 px, still inside the band
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
     stop();
   });
@@ -303,6 +312,15 @@ describe('releasing the held padding', () => {
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
     stop();
   });
+  it('the list-cannot-scroll release needs the reader at the top: one scrolled into the blank is not moved', () => {
+    const { c, made, stop } = watching();
+    c.setThread(650);
+    c.list.scrollTop = 30; // inside the held blank, not at the top, not at the bottom
+    expect(c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight).toBeGreaterThan(BOTTOM_SLACK);
+    made[0].cb();
+    expect(c.reserve()).toBeGreaterThan(0);
+    stop();
+  });
   it('does not let go for a reader who is in the middle of the thread, whatever else changes', () => {
     const { c, made, stop } = watching();
     c.list.scrollTop -= 200; const held = c.reserve();
@@ -311,7 +329,7 @@ describe('releasing the held padding', () => {
     expect(c.reserve()).toBe(held - 50);
     stop();
   });
-  it('clears the hold on a thread change, and keeps what a showing notice measures', () => {
+  it('sending clears the hold at once, and keeps what a showing notice measures', () => {
     const { c, stop } = watching();
     expect(c.reserve()).toBeGreaterThan(0);
     releaseNoticeHold(asEl(c.composer));
@@ -458,5 +476,93 @@ describe('releasing into new content', () => {
   it('with no sentinel in the list it does nothing', () => {
     const c = chat(); c.content.children.length = 0;
     expect(() => { const stop = watchNoticeReserve(asEl(c.composer)); stop(); }).not.toThrow();
+  });
+});
+
+describe('a reader who did not scroll is not moved (B3)', () => {
+  function parked(upMore = 0, h = 800) {
+    const made: { cb: () => void }[] = [];
+    class RO { constructor(cb: () => void) { made.push({ cb }); } observe() {} disconnect() {} }
+    vi.stubGlobal('ResizeObserver', RO);
+    const c = chat(); c.list.clientHeight = h; c.relayout();
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight;
+    c.notice(137);
+    const stop = watchNoticeReserve(asEl(c.composer));
+    c.up(20);
+    c.composer.children.length = 0; sync(c);
+    if (upMore) { c.list.scrollTop -= upMore; fire(c.area, c.list); }
+    const fb = () => c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight;
+    return { c, cb: () => made[0].cb(), stop, fb };
+  }
+  const resize = (c: ReturnType<typeof chat>, g: number, cb: () => void) => {
+    const t = c.list.scrollTop;
+    c.list.clientHeight += g; c.relayout();
+    if (c.list.scrollTop !== t) fire(c.area, c.list); // the browser fires a scroll event when it clamps
+    cb();
+  };
+  for (const h of [800, 640, 900]) for (const [upMore, label] of [[0, '9 px up'], [21, '30 px up']] as const) for (const g of [1, 2, 4, 8, 25, 40]) {
+    it(`chat area ${g} px taller (${h} high), reader ${label}: nothing moves unless the browser clamped them to the end`, () => {
+      const { c, cb, stop, fb } = parked(upMore, h);
+      const hold = c.reserve();
+      expect(hold).toBeGreaterThan(0);
+      const before = c.list.scrollTop, fbBefore = fb();
+      resize(c, g, cb);
+      const clamped = fbBefore - g <= END_EPS;
+      if (!clamped) {
+        expect(c.list.scrollTop, 'scrollTop').toBe(before);
+        expect(c.reserve(), 'hold kept').toBe(hold);
+      } else {
+        expect(c.area.vars.has(NOTICE_RESERVE_VAR), 'clamped to the end: released').toBe(false);
+      }
+      stop();
+    });
+  }
+  for (const [upMore, shrink, clamps] of [[21, 23, false], [21, 5, false], [0, 23, true], [0, 5, false]] as const) {
+    it(`the last message ${shrink} px shorter, reader ${upMore ? '30' : '9'} px up: ${clamps ? 'the browser clamps, so it releases' : 'no clamp, nothing moves, hold kept'}`, () => {
+      const { c, cb, stop, fb } = parked(upMore);
+      const hold = c.reserve(), before = c.list.scrollTop;
+      c.grow(-shrink);
+      const t = c.list.scrollTop;
+      if (c.list.scrollTop !== before) fire(c.area, c.list);
+      cb();
+      expect(fb() <= END_EPS).toBe(clamps);
+      if (clamps) expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+      else { expect(c.list.scrollTop).toBe(before); expect(c.reserve()).toBe(hold); expect(t).toBe(before); }
+      stop();
+    });
+  }
+  it('the pass 2 stuck case still releases: taller by 20, 60, 200 from 9 and 20 px up', () => {
+    for (const d of [0, 11]) for (const g of [20, 60, 200]) {
+      const { c, cb, stop } = parked(0); // parked 9 px up whichever way the reader got there
+      void d;
+      resize(c, g, cb);
+      expect(c.area.vars.has(NOTICE_RESERVE_VAR), `+${g}`).toBe(false);
+      stop();
+    }
+  });
+  it('a reader inside the band after a resize is not re-pinned by a notice that comes', () => {
+    const { c, cb, stop } = parked(0);
+    resize(c, 4, cb); // 5 px from the end, hold kept
+    const before = c.list.scrollTop;
+    c.notice(30); sync(c); cb();
+    expect(c.list.scrollTop).toBe(before);
+    expect(c.reserve()).toBeGreaterThanOrEqual(36);
+    stop();
+  });
+  it('a thread change keeps the hold until the new messages are on screen, then drops it', () => {
+    const { c, cb, stop } = parked(0);
+    const hold = c.reserve(), before = c.list.scrollTop;
+    holdEndsWithThread(asEl(c.composer));
+    expect(c.reserve()).toBe(hold);          // the old messages are still showing: nothing moves
+    cb();
+    expect(c.reserve()).toBe(hold);          // no content change yet
+    expect(c.list.scrollTop).toBe(before);
+    c.grow(30); cb();                        // the new thread renders (a plain growth would only eat 30)
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('a thread change with no hold does nothing', () => {
+    const c = chat(); c.notice(0);
+    expect(() => holdEndsWithThread(asEl(c.composer))).not.toThrow();
   });
 });
