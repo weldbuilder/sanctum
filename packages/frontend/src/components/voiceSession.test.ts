@@ -33,22 +33,25 @@ describe('VoiceSession', () => {
     expect(sent.every((m) => m.recordingId === 'rec-1')).toBe(true);
   });
 
-  it('gives up on a chunk read that hangs after CHUNK_READ_MS, remembers it, and never sends it', async () => {
-    const { session, sent } = make(never);
+  it('gives up on a chunk read that hangs after CHUNK_READ_MS, and never sends it, even if it finishes later', async () => {
+    let late!: (b64: string) => void;
+    const { session, sent } = make(() => new Promise<string | null>((ok) => { late = ok; }));
     session.begin();
     session.chunk(blob);
-    await vi.advanceTimersByTimeAsync(CHUNK_READ_MS - 1);
-    expect(session.gaveUp).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(session.gaveUp).toBe(true);
+    await vi.advanceTimersByTimeAsync(CHUNK_READ_MS);
+    late('QUJD');
+    await vi.advanceTimersByTimeAsync(0);
     expect(types(sent)).toEqual(['voice_start']);
   });
 
-  it('a chunk read that fails counts as given up', async () => {
-    const { session } = make(() => Promise.reject(new Error('reader failed')));
+  it('a chunk read that fails is given up on at once, so the stop is not held back', async () => {
+    const { session, sent } = make(() => Promise.reject(new Error('reader failed')));
+    session.begin();
     session.chunk(blob);
+    session.requestStop();
+    session.recorderStopped();
     await vi.advanceTimersByTimeAsync(0);
-    expect(session.gaveUp).toBe(true);
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
   });
 
   it('a hung read never blocks the stop: stop goes out within STOP_WAIT_MS in total', async () => {
@@ -134,7 +137,6 @@ describe('VoiceSession', () => {
     await vi.advanceTimersByTimeAsync(STOP_WAIT_MS * 2);
     expect(types(sent)).toEqual(['voice_start']);
     expect(log.releaseMic).toBe(1);
-    expect(session.stopSent).toBe(false);
   });
 
   it('a recorder that throws on stop still ends the recording', async () => {

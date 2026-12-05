@@ -39,9 +39,6 @@ export interface VoiceSessionDeps {
 
 export class VoiceSession {
   readonly id: string;
-  /** A chunk read was given up on (it took longer than CHUNK_READ_MS or failed). */
-  gaveUp = false;
-  stopSent = false;
   finished = false;
   serverEnded = false;
   private stopping = false;
@@ -63,17 +60,16 @@ export class VoiceSession {
     if (this.finished || this.serverEnded) return;
     this.pending++;
     let settled = false;
-    const settle = (b64: string | null, gaveUp: boolean) => {
+    const settle = (b64: string | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (gaveUp) this.gaveUp = true;
       this.pending--;
       if (b64 && !this.finished && !this.serverEnded) this.deps.send({ type: 'voice_audio', data: b64, recordingId: this.id });
       this.maybeFinish();
     };
-    const timer = setTimeout(() => settle(null, true), CHUNK_READ_MS);
-    this.deps.readChunk(blob).then((b64) => settle(b64, false), () => settle(null, true));
+    const timer = setTimeout(() => settle(null), CHUNK_READ_MS);
+    this.deps.readChunk(blob).then(settle, () => settle(null));
   }
 
   /** The person tapped stop, or the screen is going away, or the recorder reported an error. */
@@ -113,8 +109,7 @@ export class VoiceSession {
     if (this.finished) return;
     this.finished = true;
     if (this.deadline) { clearTimeout(this.deadline); this.deadline = null; }
-    if (!this.stopSent && !this.serverEnded) {
-      this.stopSent = true;
+    if (!this.serverEnded) {
       this.deps.send({ type: 'voice_stop', recordingId: this.id });
     }
     try { this.deps.releaseMic(); } catch { /* tracks already gone */ }
