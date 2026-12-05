@@ -16,7 +16,7 @@ describe('normaliseLine', () => {
 });
 
 describe('inLiveWindow', () => {
-  const win = liveWindowKey('Sam: we should paint the lighthouse door blue\n\nEcho: blue, like the sea at dusk?', 'could we also repaint the gate');
+  const win = liveWindowKey('Sam: we should paint the lighthouse door blue\n\nEcho: blue, like the sea at dusk?\n\ncould we also repaint the gate');
   it('is true for a line that is still in the window word for word, whatever its spacing and case', () => {
     expect(inLiveWindow('- Could we  ALSO repaint the gate', win)).toBe(true);
   });

@@ -25,8 +25,8 @@ function turnParts(text: string): string[] {
 const MIN_PART = 8;
 
 /** The live window as it will be compared: the verbatim tail of the thread plus the current message, normalised. */
-export function liveWindowKey(...texts: Array<string | undefined>): string {
-  return texts.filter(Boolean).map((t) => String(t).replace(/\s+/g, ' ').trim().toLowerCase()).join(' ');
+export function liveWindowKey(text?: string): string {
+  return String(text ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 /** True when the recalled text is still present, word for word, in the live window (a window made by liveWindowKey).

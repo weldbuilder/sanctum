@@ -39,8 +39,7 @@ function noteFailure(url: string, err: unknown): void {
     return;
   }
   if (!setRevienHealth('down', 'Revien did not answer')) return;
-  const then = 'lines recalled earlier stand in from the scratch pad';
-  console.warn(`[revien] daemon not reachable at ${url} (${err instanceof Error ? err.message : String(err)}); ${then}, will retry quietly`);
+  console.warn(`[revien] daemon not reachable at ${url} (${err instanceof Error ? err.message : String(err)}); lines recalled earlier stand in from the scratch pad, will retry quietly`);
 }
 
 /** Revien answered a recall: healthy, or answering without its semantic search (degraded). Each change is logged once. */
