@@ -4,7 +4,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { SETUP_CSS, SetupDot, SetupNoticeView } from './SetupDot';
 import { useSetupStatus } from '../store/setupStatus';
 import { useHidden } from '../store/hidden';
-import { noticeFor, type SetupItem } from '../lib/setupStatus';
+import type { SetupItem } from '@sanctum/shared';
+import { noticeFor } from '../lib/setupStatus';
 
 const it_ = (id: string, state: SetupItem['state'], tab: SetupItem['settings_tab'] = 'mind', hint = `${id} hint.`): SetupItem => ({ id, label: id, state, hint, settings_tab: tab });
 

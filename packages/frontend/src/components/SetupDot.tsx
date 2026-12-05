@@ -9,7 +9,8 @@
  */
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { MARKER_WORDS, noticeFor, type MarkerState, type SetupItem } from '../lib/setupStatus';
+import type { SetupItem } from '@sanctum/shared';
+import { MARKER_WORDS, noticeFor, type MarkerState } from '../lib/setupStatus';
 import { useSetupStatus } from '../store/setupStatus';
 import { useHidden } from '../store/hidden';
 

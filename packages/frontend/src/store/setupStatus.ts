@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { BASE } from '../lib/base';
-import type { SetupItem } from '../lib/setupStatus';
+import type { SetupItem } from '@sanctum/shared';
 
 /** GET /api/setup-status, read once when the app opens and again when a Settings save may have changed it. A failed read keeps what was known. */
 interface SetupStatusState {

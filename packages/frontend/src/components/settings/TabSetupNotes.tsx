@@ -4,7 +4,8 @@
  */
 import React from 'react';
 import { SetupDot } from '../SetupDot';
-import { tabItems, type SettingsTabId, type SetupItem } from '../../lib/setupStatus';
+import type { SettingsTabId, SetupItem } from '@sanctum/shared';
+import { tabItems } from '../../lib/setupStatus';
 import { useSetupStatus } from '../../store/setupStatus';
 import { useHidden } from '../../store/hidden';
 

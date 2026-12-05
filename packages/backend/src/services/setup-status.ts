@@ -6,7 +6,7 @@
 //
 // States: ready (nothing to show), needs_setup (the person has not finished it), degraded (set up, but not working right now), off
 // (deliberately off, or an optional extra nobody has begun: never a marker).
-import { PICTURES_NEEDS_SETUP, type MindState } from '@sanctum/shared';
+import { PICTURES_NEEDS_SETUP, type MindState, type SettingsTabId, type SetupItem, type SetupState } from '@sanctum/shared';
 import { getSanctumConfig } from '../config.js';
 import { envFor } from '../tenancy/context.js';
 import { imagegenStatusReason } from './imagegen/index.js';
@@ -21,21 +21,6 @@ import { getStatus as googleStatus } from './google-auth.js';
 import { checkSummarizerConfig } from './summarizer/config.js';
 import { fallbackReady } from './providers/router.js';
 import { reachable } from './reachable.js';
-
-export type SetupState = 'ready' | 'needs_setup' | 'degraded' | 'off';
-export type SettingsTab = 'you' | 'mind' | 'rhythm' | 'channels' | 'permissions' | 'look' | 'status';
-
-export interface SetupItem {
-  id: string;
-  label: string;
-  state: SetupState;
-  /** One plain sentence: what is needed, or what is wrong. */
-  hint: string;
-  /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files; push and the fallback brain are set in .env and sanctum.yaml). */
-  settings_tab: SettingsTab | null;
-  /** identity only, while blanks remain: the first three, as written in the file. */
-  blanks?: string[];
-}
 
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }
 
@@ -61,7 +46,7 @@ export interface SetupFacts {
   password: boolean;
 }
 
-const item = (id: string, label: string, state: SetupState, hint: string, settings_tab: SettingsTab | null): SetupItem => ({ id, label, state, hint, settings_tab });
+const item = (id: string, label: string, state: SetupState, hint: string, settings_tab: SettingsTabId | null): SetupItem => ({ id, label, state, hint, settings_tab });
 
 function channel(id: 'discord' | 'telegram', label: string, f: ChannelFacts): SetupItem {
   if (!f.enabled && !f.token) return item(id, label, 'off', `${label} is not connected.`, 'channels');

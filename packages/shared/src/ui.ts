@@ -37,3 +37,19 @@ export function knownHidden(value: unknown): { ids: string[]; dropped: string[] 
   const set = new Set(list.filter((v): v is string => typeof v === 'string'));
   return { ids: HIDEABLE_IDS.filter((id) => set.has(id)), dropped };
 }
+
+// The shape of GET /api/setup-status: what is set up, what is not, what is not working right now (the server writes it, the app's markers and notices read it).
+export type SetupState = 'ready' | 'needs_setup' | 'degraded' | 'off';
+export type SettingsTabId = 'you' | 'mind' | 'rhythm' | 'channels' | 'permissions' | 'look' | 'status';
+
+export interface SetupItem {
+  id: string;
+  label: string;
+  state: SetupState;
+  /** One plain sentence: what is needed, or what is wrong. */
+  hint: string;
+  /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files; push and the fallback brain are set in .env and sanctum.yaml). */
+  settings_tab: SettingsTabId | null;
+  /** identity only, while blanks remain: the first three, as written in the file. */
+  blanks?: string[];
+}
