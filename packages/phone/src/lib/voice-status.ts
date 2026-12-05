@@ -31,7 +31,7 @@ export function voiceAvailabilityFrom(answer: unknown): VoiceAvailability {
 }
 
 /** The one line that says where to switch voice on. */
-export const VOICE_OFF_LINE = 'Voice is switched off. Switch it on in Sanctum\'s Settings, on the Channels tab.';
+export const VOICE_OFF_LINE = 'Voice is switched off. Switch it on in Sanctum\'s Settings, on the Channels tab, then tap the mic again.';
 /** Voice typing needs the speech key; where to add it. */
 export const VOICE_NO_KEY_LINE = 'Voice typing needs a speech key. Add GROQ_API_KEY to Sanctum\'s .env file and restart it, then tap the mic again.';
 
@@ -62,7 +62,15 @@ export function createVoiceStatus(deps: VoiceStatusDeps) {
       set(UNKNOWN);
     }
   }
+  /** Ask again now (the person has just fixed what the marker said); resolves to what is known afterwards. Signed out, nothing is asked. */
+  async function refresh(): Promise<VoiceAvailability> {
+    if (!signedInFrom(deps.getAuth())) return state;
+    const mine = ++generation;
+    try { const a = await deps.fetchAnswer(); if (mine === generation) set(voiceAvailabilityFrom(a)); } catch { if (mine === generation) set(UNKNOWN); }
+    return state;
+  }
   return {
+    refresh,
     get: () => state,
     subscribe: (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
     /** Start watching sign-in. Returns the stop function. */
@@ -75,6 +83,9 @@ const live = createVoiceStatus({
   watchAuth: (fn) => subscribeStore(fn),
   fetchAnswer: async () => { const r = await apiFetch('/api/setup-status'); if (!r.ok) throw new Error(String(r.status)); return r.json(); },
 });
+
+/** Read the status again (a tap on a marked mic: the person may just have switched voice on in Settings). */
+export function refreshVoiceAvailability(): Promise<VoiceAvailability> { return live.refresh(); }
 
 /** In a component: the voice availability, and the watch on sign-in for as long as the component is mounted. */
 export function useVoiceAvailability(): VoiceAvailability {

@@ -10,7 +10,7 @@ import {
 import { measureHeaderBottom } from './ErrorToast';
 import { setFloatReserve } from '../lib/float-reserve';
 import { plainVoiceError } from '../lib/voice-lines';
-import { useVoiceAvailability, VOICE_OFF_LINE, VOICE_NO_KEY_LINE } from '../lib/voice-status';
+import { useVoiceAvailability, refreshVoiceAvailability, VOICE_OFF_LINE, VOICE_NO_KEY_LINE } from '../lib/voice-status';
 
 export interface DictationMicProps {
   /** Messages is the screen in front. Anything else (Back, Home, Lock, another app) lets the mic go. */
@@ -94,8 +94,11 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
     if (recording) { stopVoiceRecording(); return; }
     setNotice(null);
     if (!isRecordingSupported()) { setNotice(plainVoiceError(undefined, 'unsupported')); return; }
-    if (availability.kind === 'off') { setNotice(VOICE_OFF_LINE); return; }
-    if (availability.kind === 'no_key') { setNotice(VOICE_NO_KEY_LINE); return; }
+    // A marked mic asks the house again before it answers: the person may just have switched voice on in Settings, and fixing it should not need a reload.
+    let now = availability.kind;
+    if (now === 'off' || now === 'no_key') now = (await refreshVoiceAvailability()).kind;
+    if (now === 'off') { setNotice(VOICE_OFF_LINE); return; }
+    if (now === 'no_key') { setNotice(VOICE_NO_KEY_LINE); return; }
     try { await startVoiceRecording(); } catch { /* the reason is already in the store, and the line shows it */ }
   }, [recording, availability.kind]);
 

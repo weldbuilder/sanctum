@@ -10,6 +10,8 @@ let store: typeof import('../aerie/store');
 let recorder: typeof import('../aerie/voice-recorder');
 const watches: Array<{ onDead: () => void; hints: number; stopped: boolean }> = [];
 let availability: { kind: string } = { kind: 'ready' };
+let nextAvailability: { kind: string } | null = null;
+let refreshed = 0;
 
 beforeAll(async () => {
   vi.resetModules();
@@ -18,7 +20,7 @@ beforeAll(async () => {
   store = await import('../aerie/store');
   recorder = await import('../aerie/voice-recorder');
   vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, watchLiveness: (onDead: () => void) => { const w = { onDead, hints: 0, stopped: false }; watches.push(w); return { stop: () => { w.stopped = true; }, hint: () => { w.hints++; } }; }, isRecordingSupported: recorder.isRecordingSupported }));
-  vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability }));
+  vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability, refreshVoiceAvailability: async () => { refreshed++; availability = nextAvailability ?? availability; return availability; } }));
   ({ DictationMic } = await import('./DictationMic'));
 });
 afterAll(() => { vi.doUnmock('react'); vi.doUnmock('../aerie/socket'); vi.doUnmock('../aerie'); vi.doUnmock('../lib/voice-status'); vi.resetModules(); });
@@ -47,7 +49,7 @@ const framesOf = (type: string) => sent.filter((m) => m.type === type);
 const startRecording = async () => { click(mic()); await flush(); expect(store.getState().transcription.status).toBe('recording'); };
 
 beforeEach(() => {
-  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' }; watches.length = 0;
+  sent.length = 0; streams = []; words = []; view = null; availability = { kind: 'ready' }; watches.length = 0; nextAvailability = null; refreshed = 0;
   docListeners = {}; winListeners = {};
   doc = { visibilityState: 'visible', addEventListener: (n, f) => { (docListeners[n] ??= []).push(f); }, removeEventListener: (n, f) => { docListeners[n] = (docListeners[n] ?? []).filter((x) => x !== f); } };
   vi.stubGlobal('document', doc);
@@ -177,6 +179,22 @@ describe('the words', () => {
     store.setState({ transcription: { status: 'complete', text: 'late words', recordingId: 'x' } });
     await flush();
     expect(words).toEqual([]);
+  });
+});
+
+describe('a marked mic asks again before it answers', () => {
+  it.each(['off', 'no_key'])('%s: if the house now says ready (the person switched it on in Settings), the tap records, with no reload', async (kind) => {
+    availability = { kind }; nextAvailability = { kind: 'ready' };
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    expect(refreshed).toBe(1);
+    expect(store.getState().transcription.status).toBe('recording');
+    expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props)).toEqual([]);
+  });
+  it('and a ready mic does not ask', async () => {
+    view = mount(DictationMic, props());
+    await startRecording();
+    expect(refreshed).toBe(0);
   });
 });
 

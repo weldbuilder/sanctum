@@ -84,3 +84,19 @@ describe('when it asks', () => {
     expect(r.status.get().kind).toBe('unknown');
   });
 });
+
+describe('asking again', () => {
+  it('re-reads on demand and keeps the new answer; signed out it asks nothing', async () => {
+    let answerNow: unknown = typingAnswer({ switch: 'off', speechKey: true });
+    let asked = 0; let auth = signedIn; const watchers: Array<() => void> = [];
+    const status = createVoiceStatus({ getAuth: () => auth, watchAuth: (fn) => { watchers.push(fn); return () => {}; }, fetchAnswer: async () => { asked++; return answerNow; } });
+    status.start(); await settle();
+    expect(status.get().kind).toBe('off');
+    answerNow = typingAnswer({ switch: 'on', speechKey: true });
+    expect((await status.refresh()).kind).toBe('ready');
+    expect(asked).toBe(2);
+    auth = signedOut;
+    expect((await status.refresh()).kind).toBe('ready'); // unchanged, and nothing asked
+    expect(asked).toBe(2);
+  });
+});
