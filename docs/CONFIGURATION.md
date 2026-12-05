@@ -774,12 +774,14 @@ You rarely edit this by hand: Settings, Look, "What shows" has one switch per it
 
 ### Setup markers: `GET /api/setup-status`
 
-The app asks one route what is set up. It answers `{ items: [{ id, label, state, hint, settings_tab }] }` for pictures, voice, stickers, references, memory, the Mind, the browser seat, Discord, Telegram, Google, push, the summarizer, the fallback brain, the identity files and the password. `state` is one of:
+The app asks one route what is set up. It answers `{ items: [{ id, label, state, hint, settings_tab }], voice_typing: { switch, speechKey } }` for pictures, voice, stickers, references, memory, the Mind, the browser seat, Discord, Telegram, Google, push, the summarizer, the fallback brain, the identity files and the password. `state` is one of:
 
 - `ready`: nothing to show.
 - `needs_setup`: you have not finished it. The room (or the Settings tab that fixes it) carries a small ring, and opening the room says in one line what it needs, with a link to that tab.
 - `degraded`: it is set up but not working right now (Revien not answering, the Mind refusing its key, a channel not connected). It carries a small filled dot instead of a ring.
 - `off`: switched off, or an optional extra nobody has begun (voice, Discord, Telegram, Google, push, the fallback brain). Never a marker.
+
+`voice_typing` is for the phone layout: `switch` is `off` only when `voice.enabled` has been set to false (read from the configuration file as Settings left it, so a toggle shows on the next answer with no restart), `on` when it was set to true, and `unset` when nobody ever set it; `speechKey` is whether `GROQ_API_KEY` is present (read when Sanctum starts, so adding it needs a restart). The `voice` item keeps its meaning for the rooms (the companion's voice: the switch and the ElevenLabs key).
 
 Memory asks Revien's address with a short request, remembered for 30 seconds. The `identity` item stays `needs_setup` while the files in `identity/` still have `<< ... >>` blanks; `npm run doctor` prints the same as a WARN. Setup still records the starter files as ratified: the blanks do not stop the app, and what is ratified does not change. A comment block (`<!-- ... -->`) in an identity file is left out of what your companion reads, but it is still part of the file, so it is part of the ratified digest.
 
@@ -993,7 +995,7 @@ EXTRA_WRITE_PATHS=       # Comma-separated
 # ── Internal loopback token ───────────────────────────
 INTERNAL_TOKEN=          # Auto-generated if unset (data/.internal-token). Only pin it if you know why.
 
-# ── Voice (also needs voice.enabled: true) ────────────
+# ── Voice (speech-out needs the ElevenLabs key and voice id; voice typing needs only GROQ_API_KEY) ────────────
 ELEVENLABS_API_KEY=      # Text-to-speech
 ELEVENLABS_VOICE_ID=     # Which voice to speak in
 GROQ_API_KEY=            # Speech-to-text (Groq Whisper)
@@ -1043,7 +1045,7 @@ of these are optional; the only thing you truly must have is a Claude credential
 |---|---|---|
 | **Claude (Anthropic)** — *required* | Your AI itself — every reply, every thought. | Either be logged into Claude Code on the machine (a subscription login the app can borrow) **or** set `ANTHROPIC_API_KEY` in `.env`. Without one of these, it cannot think. |
 | **ElevenLabs** | Text-to-speech — giving your AI a spoken voice. | `voice.enabled: true` in `sanctum.yaml`, then `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID` in `.env`. |
-| **Groq** | Speech-to-text — transcribing your voice messages (Groq Whisper). | `voice.enabled: true`, then `GROQ_API_KEY` in `.env`. |
+| **Groq** | Speech-to-text — transcribing your voice messages (Groq Whisper). | `GROQ_API_KEY` in `.env`. That key alone turns on voice typing (dictation) on the phone layout and in the rooms; `voice.enabled: false` is the one thing that switches it off on the phone, and nothing on the server is gated on it. |
 | **Hume** | Optional emotional prosody layer for the voice. | `voice.enabled: true`, then `HUME_API_KEY` in `.env`. |
 | **Runware / Replicate** | Image generation (FLUX) for the companion. | `imagegen.provider` in `sanctum.yaml`, then `RUNWARE_API_KEY` or `REPLICATE_API_TOKEN` in `.env`. |
 | **Google Workspace** | Calendar, Tasks, Gmail, Health data feeding the house "outlook." | Create a desktop OAuth client in Google Cloud, set `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` (in `.env` or the Settings UI), then connect from Settings. |
@@ -1053,10 +1055,12 @@ of these are optional; the only thing you truly must have is a Claude credential
 | **Mind memory** | A sanctum-mind long-term memory service your Sanctum Mobile reads from: orientation at wake, recall for each message. It never writes to it. | `integrations.mind_cloud.enabled: true` + `mind_cloud.mcp_url` + `mind_cloud.mind_id` in `sanctum.yaml` (or the Mind card in Settings); the API key is set in the Settings UI (stored in the DB) or comes from `MIND_API_KEY` in `.env` when Settings has none. If one of the three is missing, the log says which, once, and the Mind stays off. |
 | **Command Center** | The care/day dashboard (calendar, care, cycle, finances, lists, pets, planner, stats). | `command_center.enabled: true` in `sanctum.yaml`. |
 
-Note on how voice "self-gates": setting `voice.enabled: true` turns the feature on,
-but the individual pieces only actually work if their key is present. No
-ElevenLabs key means no speech-out even with voice enabled; no Groq key means no
-transcription. Set the keys for the pieces you want.
+Note on how voice "self-gates": each piece works when its own key is present.
+Speech-out (read aloud, voice notes) needs the ElevenLabs key and voice id; voice
+typing needs only the Groq key. `voice.enabled` is a switch the Settings page shows;
+the server does not act on it. The phone layout honours one thing about it: an explicit
+`voice.enabled: false` marks its mic as switched off (the rooms do not). Never set, or
+`true`, follows the keys.
 
 **Limits on a voice recording.** These are fixed in the app, not settings. A recording that gets no audio for 60 seconds is dropped and the person is told so. One recording holds at most 24 MB of audio, 10,000 chunks and 30 minutes (the time is checked when a chunk arrives); past any of them it is ended, and its audio is thrown away rather than transcribed, because posting the start of a longer message as if it were the whole would say something the person did not finish saying. In each case the composer shows one short sentence and the mic is released; the server's own wording, and the speech provider's, are never shown. Each connection may send 600 voice frames a minute (start and audio together), counted over any 60 seconds rather than in fixed minutes; starting a new recording does not reset that, and empty audio frames count but are never stored. A stop for the recording that is open is always taken, by that allowance and by the general 120 messages a minute (it only ends work); any other stop is still counted. If audio frames are refused, up to 5 of them in 60 seconds are dropped and the recording goes on (a small gap in the audio, nothing stored); past that the recording is ended with a notice that it was arriving too fast, instead of being left to go quiet. Voice audio frames count against the voice allowance instead of the general 120 a minute, which a recording of more than 30 seconds at four chunks a second would otherwise have used up.
 
@@ -1068,7 +1072,7 @@ transcription. Set the keys for the pieces you want.
 
 Every voice frame carries the id of its recording, and a chunk or stop that does not name the open recording is ignored, so a late one from an abandoned recording cannot land in the next. A chunk or stop that names a recording this connection never had (the connection dropped and came back mid-recording) is answered once with a notice that the recording was lost; the app remembers the last 32 such ids, so an id older than that could be answered again. One the server itself ended, or the client replaced, gets no second notice. The room also ends a recording itself, with the same notice, as soon as it sees the connection drop. A voice start with a malformed id changes nothing: the recording already open keeps going. When a connection closes, whatever it held and its timers are freed (except a transcription already running, above). In the browser, a chunk that cannot be read within 3 seconds is given up on, stopping waits at most 3 seconds in all, and the stop is sent once.
 
-**Dictation and read aloud.** A `voice_start` with `mode: "dictation"` gives the words back to the connection that recorded them and does nothing else: they are not sent to the companion, not stored, and no prosody request is made. Without the mode the words are posted as the person's message, as before. A `voice_cancel` (with the recording's id, or none from an older client) throws the open recording away without a notice. `voice_start` may also name the audio type the recorder produced (`mimeType`, plain `audio/webm`, `mp4`, `mpeg`, `ogg` or `wav`); anything else is read as webm. Error notices carry a machine-readable `reason` (`no_audio`, `not_configured`, `no_speech`, `failed`, besides `idle`, `too_long`, `busy`, `lost`) and the recording's id, and a client words its own sentence from the reason. `POST /api/tts` cleans the text first (emphasis marks go but the words stay, a star between numbers stays, labels like "Price: $5" stay, link text is read and its address is not, code blocks are not read) and looks at the first 100,000 characters only; it then speaks at most 5,000 characters, as before. There is no `voice_out` consent check on that route, and nothing on the server is gated on `voice.enabled`: the speech key alone turns on voice typing.
+**Dictation and read aloud.** A `voice_start` with `mode: "dictation"` gives the words back to the connection that recorded them and does nothing else: they are not sent to the companion, not stored, and no prosody request is made. Without the mode the words are posted as the person's message, as before. A `voice_cancel` (with the recording's id, or none from an older client) throws the open recording away without a notice; for a dictation already being turned into text it stops that transcription (its request to the speech service is closed and its place in the queue given up), and for a recording posted to the companion it changes nothing. A cancel is answered before any limiter, so a cancel for the open recording is never dropped; others are counted and ignored in silence. `voice_start` may also name the audio type the recorder produced (`mimeType`, plain `audio/webm`, `mp4`, `mpeg`, `ogg` or `wav`); anything else is read as webm. Error notices carry a machine-readable `reason` (`no_audio`, `not_configured`, `no_speech`, `failed`, besides `idle`, `too_long`, `busy`, `server_busy`, `lost`, `too_fast`) and the recording's id, and a client words its own sentence from the reason. `POST /api/tts` cleans the text first (emphasis marks go but the words stay, a star between numbers stays, labels like "Price: $5" stay, link text is read and its address is not, code blocks are not read) and looks at the first 100,000 characters only; it then speaks at most 5,000 characters, as before. There is no `voice_out` consent check on that route, and nothing on the server is gated on `voice.enabled`: the speech key alone turns on voice typing.
 
 ---
 
