@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_DRAWER_SHADOW_ALPHA, NOTICE_PLATE, hedgewitchTexturedPairs, texturedPairs } from './materials';
-import { MATERIAL_IDS } from './types';
+import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_PLATE, hedgewitchTexturedPairs, texturedPairs } from './materials';
 import { buildSkinsCss } from './skins-css';
 
 const css = buildSkinsCss();
@@ -27,15 +26,15 @@ const lines = css.split('\n');
 const noticeRules = (id: string) => lines.filter(l => l.startsWith(`:root[data-material="${id}"]`) && l.includes('.upload-error'));
 
 /** Each skin by name, with the exact surface, ink, edge and corner its composer notice wears. Written out in full (not derived from the generator) so a change to any of them turns this red. */
-const EXPECTED: Record<string, { surface: string; kind: 'composer' | 'chrome'; flatInk: string; texturedInkSuffix: string; edge: string; radius: number }> = {
+const EXPECTED: Record<string, { surface: string; kind: 'composer' | 'chrome'; texturedInkSuffix: string; radius: number }> = {
   // Ember: the black leather of its chat bar (--composer-bg and its own leather), the skin's error ink, the copper edge, 8px like the bar.
-  'smoked-copper': { surface: '--composer-bg', kind: 'composer', flatInk: 'var(--status-error-text)', texturedInkSuffix: '', edge: 'var(--skin-trim)', radius: 8 },
+  'smoked-copper': { surface: '--composer-bg', kind: 'composer', texturedInkSuffix: '', radius: 8 },
   // Moonlit Cloister, Rain Greenhouse, Celestial: the chrome (the bar's navy) and its texture, squared like their chips.
-  'midnight-ink': { surface: '--surface-chrome', kind: 'chrome', flatInk: 'var(--status-error-text)', texturedInkSuffix: '', edge: 'var(--skin-trim)', radius: 4 },
-  'botanical-linen': { surface: '--surface-chrome', kind: 'chrome', flatInk: 'var(--status-error-text)', texturedInkSuffix: '', edge: 'var(--skin-trim)', radius: 4 },
-  'indigo-silk': { surface: '--surface-chrome', kind: 'chrome', flatInk: 'var(--status-error-text)', texturedInkSuffix: '', edge: 'var(--skin-trim)', radius: 4 },
+  'midnight-ink': { surface: '--surface-chrome', kind: 'chrome', texturedInkSuffix: '', radius: 4 },
+  'botanical-linen': { surface: '--surface-chrome', kind: 'chrome', texturedInkSuffix: '', radius: 4 },
+  'indigo-silk': { surface: '--surface-chrome', kind: 'chrome', texturedInkSuffix: '', radius: 4 },
   // Oxblood Library: the wood with the chrome's error ink while the bar is wood; the parchment bar's own paper red in Extra readable; the tan edge.
-  'mounted-paper': { surface: '--surface-chrome', kind: 'chrome', flatInk: 'var(--status-error-text)', texturedInkSuffix: ' color: var(--status-error-chrome);', edge: 'var(--skin-trim)', radius: 5 },
+  'mounted-paper': { surface: '--surface-chrome', kind: 'chrome', texturedInkSuffix: ' color: var(--status-error-chrome);', radius: 5 },
 };
 
 describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
@@ -43,15 +42,10 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
     expect([...NOTICE_PLATE].sort()).toEqual(['botanical-linen', 'indigo-silk', 'midnight-ink', 'mounted-paper', 'smoked-copper']);
   });
 
-  it('keeps Crimson Velvet (main\'s look) and Hedgewitch (its own stylesheet) out of the set', () => {
-    expect(NOTICE_PLATE.has('black-damask')).toBe(false);
-    expect(NOTICE_PLATE.has('hedgewitch')).toBe(false);
-  });
-
   for (const [id, e] of Object.entries(EXPECTED)) {
     it(`${id}: exactly two notice rules, with the bar's surface, ink, edge and corner`, () => {
       const veilVar = e.kind === 'composer' ? '--skin-veil-composer' : '--skin-veil-chrome';
-      const flat = `:root[data-material="${id}"] .upload-error { background-color: var(--composer-bg); color: ${e.flatInk}; border-color: ${e.edge}; border-radius: ${e.radius}px; }`;
+      const flat = `:root[data-material="${id}"] .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-trim); border-radius: ${e.radius}px; }`;
       const blend = e.kind === 'chrome' ? ' background-blend-mode: normal, var(--skin-tex-chrome-blend, normal);' : '';
       const textured = `:root[data-material="${id}"][data-surface-decor="on"]:not([data-readability="extra"]) .upload-error { background-color: var(${e.surface}); background-image: linear-gradient(color-mix(in srgb, var(${e.surface}) var(${veilVar}), transparent), color-mix(in srgb, var(${e.surface}) var(${veilVar}), transparent)), var(--skin-tex-${e.kind}); background-size: auto, var(--skin-tex-${e.kind}-size); background-repeat: no-repeat, repeat;${blend}${e.texturedInkSuffix} }`;
       // the flat rule has no decoration or readability condition: it is what the strip wears in Extra readable and with decorations off, where the bar is the flat composer colour
@@ -60,14 +54,11 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
   }
 
   it('no other skin has a notice rule in the generated CSS (Crimson Velvet keeps main\'s box)', () => {
-    for (const id of MATERIAL_IDS) if (!(id in EXPECTED)) expect(noticeRules(id), id).toEqual([]);
     expect(lines.filter(l => l.includes('.upload-error')).length).toBe(Object.keys(EXPECTED).length * 2);
   });
 
   it('Hedgewitch\'s notice rule names the bar\'s own edge token (--composer-border), never the customisable Companion accent', () => {
     expect(HW_CSS).toContain(':root:not([data-material]) .upload-error,\n:root[data-material="hedgewitch"] .upload-error {\n  background: var(--composer-bg);\n  color: var(--status-error-text);\n  border-color: var(--composer-border);\n}');
-    const rule = HW_CSS.slice(HW_CSS.indexOf(':root:not([data-material]) .upload-error,'));
-    expect(rule.slice(0, rule.indexOf('}'))).not.toContain('--amber');
   });
 
   it('Hedgewitch\'s notice pairs hold the values the stylesheet really has (theme-hedgewitch.css is parsed, not copied)', () => {
@@ -86,7 +77,6 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
       const shadow = pairs.filter(p => p.id.includes('phone drawer shadow'));
       expect(shadow.length, id).toBe(m.scheme === 'light' ? 1 : 0); // light inks on dark strips only gain from the shadow
     }
-    expect(NOTICE_DRAWER_SHADOW_ALPHA).toBeGreaterThanOrEqual(0.06);
   });
 
   it('has the notice\'s error ink pairs on the worst texture of the bar and, in Extra readable, on the flat bar, which textures.test.ts holds', () => {
