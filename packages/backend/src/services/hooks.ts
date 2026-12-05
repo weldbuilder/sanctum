@@ -12,7 +12,6 @@ import type {
   SessionEndHookInput,
   StopHookInput,
   NotificationHookInput,
-  UserPromptSubmitHookInput,
   HookInput,
 } from '@anthropic-ai/claude-agent-sdk';
 import { createMessage, updateThreadActivity, getMessages, countMessages, getConfig, getConfigBool, getConfigsByPrefix, setConfig, getActiveTriggers, getRecentCompanionActions, getCompanionActionsSince, dailyThreadIdFor } from './db.js';
@@ -67,8 +66,6 @@ export interface HookContext {
   platformContext?: string;
   /** Memory is off for this turn (the public lane): no Mind, no recall. */
   noMemory?: boolean;
-  /** The person's own message for this turn (what Codex/dsh get as userContent). The recall query; hook.prompt is the enriched prompt. */
-  userContent?: string;
   /** The prompt is rebuilt from the thread every turn (Claude rolling), so nothing sent earlier is still in the model's context. */
   rollingPrompt?: boolean;
   toolInsertions: ToolInsertion[];
@@ -1733,20 +1730,8 @@ function buildNotification(ctx: HookContext): HookCallback {
 // query() DOES fire UserPromptSubmit, unlike SessionStart).
 // ---------------------------------------------------------------------------
 
-/** The person's message out of an enriched prompt, for when the raw one is unavailable. */
-export function stripEnrichment(enriched: unknown): string {
-  let text = String(enriched ?? '');
-  const marker = '[Current message]\n';
-  const at = text.lastIndexOf(marker);
-  if (at >= 0) text = text.slice(at + marker.length);
-  else text = text.replace(/^\s*\[Context\][\s\S]*?\[\/Context\]\s*/, '');
-  return text.trim();
-}
-
 function buildUserPromptSubmit(ctx: HookContext): HookCallback {
-  return safeHook('UserPromptSubmit', async (input: HookInput) => {
-    void (input as UserPromptSubmitHookInput);
-
+  return safeHook('UserPromptSubmit', async () => {
     // Skip for autonomous wakes — they have their own context paths.
     if (ctx.isAutonomous) {
       return { continue: true };

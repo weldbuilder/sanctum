@@ -777,7 +777,6 @@ export class AgentService {
       platform,
       platformContext: platformOpts?.platformContext,
       noMemory,
-      userContent: content,
       rollingPrompt: claudeRolling,
       toolInsertions,
       getTextLength: () => fullResponse.length,
