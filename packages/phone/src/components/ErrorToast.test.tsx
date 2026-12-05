@@ -1,6 +1,6 @@
 // The pop-up: what it measures to find its place, when it takes touches, and that it is announced. The measuring runs against a fake document whose
 // elements report where they are; the component draws through the hook runtime.
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
 import { mount, findAll, hooks } from '../test-helpers/hookRuntime';
 import { measureFloorTop, measureHeaderBottom, toastPointerEvents } from './ErrorToast';
 
@@ -57,5 +57,59 @@ describe('it is announced', () => {
     const toast = findAll(shown.tree(), (e) => 'data-toast' in e.props)[0];
     expect(JSON.stringify(toast.props.children)).toContain('Only 8 more documents');
     expect(toast.props.style.pointerEvents).toBe('none');
+  });
+});
+
+// ── on screen: the pop-up finds its place and keeps the messages out from under it ──
+describe('on screen', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  function screen(opts: { wrapTop: number; floats?: number[]; headerBottom: number; vh?: number }) {
+    const vars: Record<string, string> = {};
+    const wrap = { ...box(opts.wrapTop, opts.wrapTop + 100), querySelectorAll: () => (opts.floats ?? []).map((t) => box(t)) };
+    const header = box(opts.headerBottom - 90, opts.headerBottom);
+    vi.stubGlobal('document', { documentElement: { style: { setProperty: (n: string, v: string) => { vars[n] = v; }, removeProperty: (n: string) => { delete vars[n]; } } }, querySelector: (sel: string) => (sel === '.aerie-composer-wrap' ? wrap : sel === '[data-messages-header]' ? header : null) });
+    vi.stubGlobal('window', { innerHeight: opts.vh ?? 844, addEventListener() {}, removeEventListener() {} });
+    return vars;
+  }
+  const toastEl = (v: ReturnType<typeof mount>) => findAll(v.tree(), (e) => 'data-toast' in e.props)[0];
+  const put = (v: ReturnType<typeof mount>, props: { message: string; accent: string }, height = 32) => { const t = toastEl(v); t.props.ref.current = { scrollHeight: height, style: { maxHeight: '' } }; v.rerender({ ...props, message: props.message + ' ' }); /* a changed message runs the measuring again, now that the element is there */ };
+
+  it('lands a gap above the highest float, under the header, and keeps the list clear of the band it covers', () => {
+    const vars = screen({ wrapTop: 700, floats: [650], headerBottom: 100 });
+    const props = { message: 'Only 8 more documents can be added.', accent: '#fff' };
+    const v = mount(ErrorToast, props);
+    put(v, props);
+    const t = toastEl(v);
+    expect(t.props.style.top).toBe(650 - 8 - 32); // a gap over the highest float
+    expect(t.props.style.visibility).toBe('visible');
+    expect(vars['--float-reserve']).toBe(`${700 - (650 - 8 - 32)}px`); // from its top down to the message box
+  });
+  it('gives the room back when the message goes', () => {
+    const vars = screen({ wrapTop: 700, headerBottom: 100 });
+    const props = { message: 'Hello', accent: '#fff' };
+    const v = mount(ErrorToast, props);
+    put(v, props);
+    expect(vars['--float-reserve']).toBeDefined();
+    v.rerender({ message: null, accent: '#fff' });
+    expect(vars['--float-reserve']).toBeUndefined();
+  });
+  it('and when the pop-up is taken off the screen with its message still up (the screen closes), too', () => {
+    const vars = screen({ wrapTop: 700, headerBottom: 100 });
+    const props = { message: 'Hello', accent: '#fff' };
+    const v = mount(ErrorToast, props);
+    put(v, props);
+    expect(vars['--float-reserve']).toBeDefined();
+    v.unmount();
+    expect(vars['--float-reserve']).toBeUndefined();
+  });
+  it('a tall message stays under the header and scrolls in a window above the box, taking touches there', () => {
+    screen({ wrapTop: 700, headerBottom: 100 });
+    const props = { message: 'x'.repeat(800), accent: '#fff' };
+    const v = mount(ErrorToast, props);
+    put(v, props, 900);
+    const t = toastEl(v);
+    expect(t.props.style.top).toBe(108);
+    expect(t.props.style.overflowY).toBe('auto');
+    expect(t.props.style.pointerEvents).toBe('auto');
   });
 });

@@ -26,6 +26,14 @@ describe('setupItems', () => {
     expect(state({ pictures: 'app_write_off' }, 'pictures')).toBe('off');
   });
 
+  it('voice: the state and the sentence for each of the four combinations of the switch and the ElevenLabs keys (what the rooms read)', () => {
+    const item = (enabled: boolean, keys: boolean) => by({ voice: { enabled, keys } }, 'voice');
+    expect([item(true, true).state, item(true, true).hint]).toEqual(['ready', 'Voice is on.']);
+    expect([item(true, false).state, item(true, false).hint]).toEqual(['needs_setup', 'Voice is switched on but is missing its ElevenLabs key or voice id.']);
+    expect([item(false, true).state, item(false, true).hint]).toEqual(['off', 'Voice has its keys but is switched off.']);
+    expect([item(false, false).state, item(false, false).hint]).toEqual(['off', 'Voice is not set up.']);
+    expect(item(true, true).settings_tab).toBe('channels');
+  });
   it('voice: needs setup only once it is switched on without its keys', () => {
     expect(state({ voice: { enabled: true, keys: false } }, 'voice')).toBe('needs_setup');
     expect(state({ voice: { enabled: false, keys: false } }, 'voice')).toBe('off');

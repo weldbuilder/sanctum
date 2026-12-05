@@ -209,6 +209,7 @@
   "components/DictationMic.tsx",
   "components/ErrorToast.test.tsx",
   "components/ErrorToast.tsx",
+  "components/MessageBubble.wiring.test.tsx",
   "components/ReadAloudBar.tsx",
   "components/VoiceNotePlayer.test.tsx",
   "components/VoiceNotePlayer.tsx",

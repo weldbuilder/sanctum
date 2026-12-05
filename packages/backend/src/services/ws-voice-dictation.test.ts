@@ -163,6 +163,21 @@ describe('the audio type belongs to its own recording', () => {
   });
 });
 
+describe('the audio type of a recording posted to the companion (no mode) is its own too', () => {
+  it('a rooms recording that waits its turn is sent as the type it was recorded in, even after another type started', async () => {
+    let first = true;
+    transcriptOf = async () => { if (first) { first = false; await new Promise((r) => setTimeout(r, 250)); } return 'words'; };
+    const mic = await open();
+    const rec = (id: string, mimeType: string) => { mic.send({ type: 'voice_start', recordingId: id, mimeType }); mic.send({ type: 'voice_audio', recordingId: id, data: b64(30) }); };
+    rec('r1', 'audio/webm'); mic.send({ type: 'voice_stop', recordingId: 'r1' });
+    rec('r2', 'audio/mp4'); mic.send({ type: 'voice_stop', recordingId: 'r2' });
+    mic.send({ type: 'voice_start', recordingId: 'r3', mimeType: 'audio/ogg' }); // started while r2 waits
+    await mic.waitFor((m) => m.status === 'complete' && m.recordingId === 'r2', 5000);
+    expect(mimes).toEqual(['audio/webm', 'audio/mp4']);
+    mic.ws.close();
+  });
+});
+
 describe('without the mode (the old behaviour, unchanged)', () => {
   it('posts the words to the companion once, stored and broadcast, with prosody', async () => {
     const mic = await open();

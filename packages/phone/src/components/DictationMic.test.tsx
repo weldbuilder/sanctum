@@ -210,3 +210,43 @@ describe('when voice is off or has no key', () => {
     expect(framesOf('voice_start')).toEqual([]);
   });
 });
+
+describe('the voice line on screen', () => {
+  it('stays under the header (a window that scrolls when the screen is short) and keeps the messages clear of the band it covers', async () => {
+    const vars: Record<string, string> = {};
+    const rect = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom, height: bottom - top }) });
+    Object.assign(doc, {
+      documentElement: { style: { setProperty: (n: string, v: string) => { vars[n] = v; }, removeProperty: (n: string) => { delete vars[n]; } } },
+      querySelector: (sel: string) => (sel === '.aerie-composer-wrap' ? rect(314, 430) : sel === '[data-messages-header]' ? rect(0, 101) : sel === '[data-voice-line]' ? rect(269, 307) : null),
+    });
+    availability = { kind: 'off' };
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    const line = findAll(view.tree(), (e) => 'data-voice-line' in e.props)[0];
+    expect(line).toBeTruthy();
+    // room between the header and the box, less the gap each side: 314 - 101 - 8 - 8 = 197
+    expect(line.props.style.maxHeight).toBe(197);
+    expect(line.props.style.overflowY).toBe('auto');
+    expect(vars['--float-reserve']).toBe(`${314 - 269}px`);
+    view.rerender(props({ generating: true }));
+    expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props)[0].props.style.maxHeight).toBe(197 - 48); // Stop generating is under it
+    // dismissed: the room is given back
+    const dismiss = findAll(view.tree(), (e) => e.props['aria-label'] === 'Dismiss')[0];
+    click(dismiss); await flush();
+    expect(vars['--float-reserve']).toBeUndefined();
+  });
+  it('closing the screen with the line up gives the room back too', async () => {
+    const vars: Record<string, string> = {};
+    const rect = (top: number, bottom: number) => ({ getBoundingClientRect: () => ({ top, bottom, height: bottom - top }) });
+    Object.assign(doc, {
+      documentElement: { style: { setProperty: (n: string, v: string) => { vars[n] = v; }, removeProperty: (n: string) => { delete vars[n]; } } },
+      querySelector: (sel: string) => (sel === '.aerie-composer-wrap' ? rect(314, 430) : sel === '[data-messages-header]' ? rect(0, 101) : sel === '[data-voice-line]' ? rect(269, 307) : null),
+    });
+    availability = { kind: 'off' };
+    view = mount(DictationMic, props());
+    click(mic()); await flush();
+    expect(vars['--float-reserve']).toBeDefined();
+    view.unmount(); view = null;
+    expect(vars['--float-reserve']).toBeUndefined();
+  });
+});
