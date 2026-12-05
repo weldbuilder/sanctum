@@ -73,9 +73,6 @@ export const PROCESS_AUDIO_BUDGET_BYTES = 3 * MAX_RECORDING_BYTES;
  */
 export const VOICE_TRANSCRIBE_TIMEOUT_MS = 300_000;
 
-/** The numbers the voice handlers read at run time. Only tests change them (a real provider timeout is too long to wait for). */
-export const voiceTuning = { transcribeMs: VOICE_TRANSCRIBE_TIMEOUT_MS };
-
 /** Audio frames of one recording that may be refused for rate (and dropped) within 60 s before the recording is ended as too fast. */
 export const VOICE_REFUSED_FRAMES_TOLERATED = 5;
 

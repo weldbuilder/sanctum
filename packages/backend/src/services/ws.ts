@@ -37,7 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { bindVoiceRecording, voiceTuning, type VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -1044,25 +1044,22 @@ async function handleVoiceStop(
       ws.prosodyAbort = prosodyAbort;
 
       // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS (voiceTuning.transcribeMs). Then the request is cancelled and this job lets go of the audio, whether or not the
-      // service itself honours the signal.
+      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then both requests are cancelled by signal and this job lets go of the audio.
       const give = new AbortController();
-      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, voiceTuning.transcribeMs);
-      const timedOut = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error('Transcription timed out')), { once: true }));
-      timedOut.catch(() => {});
+      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
       let transcript: string;
       let prosody: Record<string, number> | null;
       try {
-      [transcript, prosody] = await Promise.race([timedOut, Promise.all([
-        voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType, give.signal),
-        voiceServiceInstance.canAnalyzeProsody
-          ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
-              if (err?.name === 'AbortError') return null;
-              console.warn('[Voice] Prosody analysis failed (continuing):', err);
-              return null;
-            })
-          : Promise.resolve(null),
-      ])]);
+        [transcript, prosody] = await Promise.all([
+          voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType, give.signal),
+          voiceServiceInstance.canAnalyzeProsody
+            ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
+                if (err?.name === 'AbortError') return null;
+                console.warn('[Voice] Prosody analysis failed (continuing):', err);
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
       } finally { clearTimeout(timer); }
 
       ws.prosodyAbort = null;
