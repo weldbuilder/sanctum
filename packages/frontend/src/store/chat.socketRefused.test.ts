@@ -148,4 +148,44 @@ describe('a message typed while the connection is down is not lost to a refused 
     expect(html).toContain(TOO_MANY_WINDOWS_NOTICE);
     expect(html).toContain('1 message queued');
   });
+
+  const connectedMsg = JSON.stringify({ type: 'connected', threads: [], activeThreadId: null, commands: [] });
+
+  it('after an accepted socket closes, the next socket is not trusted until it too is accepted (a message waits)', async () => {
+    const { useChatStore } = await fresh();
+    last().onopen?.();
+    last().onmessage?.({ data: connectedMsg });
+    last().onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(1000);
+    const second = last();
+    second.onopen?.();
+    useChatStore.getState().send(msg);
+    expect(sentMessages(second)).toEqual([]);
+    expect(useChatStore.getState().pendingMessages).toHaveLength(1);
+    second.onmessage?.({ data: connectedMsg });
+    expect(sentMessages(second)).toHaveLength(1);
+  });
+
+  it('the retry counter starts again when the server says connected', async () => {
+    const { useChatStore } = await fresh();
+    openThenClose(1013);
+    vi.advanceTimersByTime(10000);
+    openThenClose(1013);
+    vi.advanceTimersByTime(20000);
+    expect(useChatStore.getState().reconnectAttempt).toBe(2);
+    last().onopen?.();
+    expect(useChatStore.getState().reconnectAttempt).toBe(2); // opening is not being accepted
+    last().onmessage?.({ data: connectedMsg });
+    expect(useChatStore.getState().reconnectAttempt).toBe(0);
+  });
+
+  it('the queued line says "1 message queued" and "2 messages queued"', async () => {
+    const { TOO_MANY_WINDOWS_NOTICE } = await fresh();
+    const { ConnectionStatus } = await import('../components/ConnectionStatus');
+    const html = (n: number) => renderToStaticMarkup(React.createElement(ConnectionStatus, { state: 'disconnected', error: { code: 'too_many_windows', message: TOO_MANY_WINDOWS_NOTICE }, pendingCount: n }));
+    expect(html(1)).toContain('1 message queued');
+    expect(html(1)).not.toContain('1 messages');
+    expect(html(2)).toContain('2 messages queued');
+  });
 });
+
