@@ -4,7 +4,7 @@ import { BASE } from './base';
 export function errorReport(error: unknown, route: string): { route: string; message: string; stack: string } {
   const e = error instanceof Error ? error : new Error(String(error));
   return {
-    route,
+    route: route.split(/[?#]/)[0], // the query can hold what the person typed: it never leaves the browser
     message: String(e.message || e.name || 'error'),
     stack: String(e.stack || ''),
   };
