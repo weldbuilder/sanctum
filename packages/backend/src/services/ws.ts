@@ -196,9 +196,8 @@ class ConnectionRegistry {
     return reaped;
   }
 
-  /** Is there a free place for this user (after ending the sockets the heartbeat already found dead)? */
+  /** Is there a free place for this user? A plain count: nothing is ended to answer it. */
   hasRoom(userId: string): boolean {
-    this.reapGhosts(userId);
     return this.countOpen(userId) < MAX_SOCKETS_PER_USER;
   }
 
@@ -231,9 +230,11 @@ class ConnectionRegistry {
       };
       for (const ws of [...pending]) {
         const answered = (): void => { pending.delete(ws); if (pending.size === 0) finish(); };
+        // Any sign of life counts: a pong, or any frame the socket sent (a busy link may deliver one before the other), or it closing.
         ws.once('pong', answered);
+        ws.once('message', answered);
         ws.once('close', answered);
-        cleanups.push(() => { ws.off('pong', answered); ws.off('close', answered); });
+        cleanups.push(() => { ws.off('pong', answered); ws.off('message', answered); ws.off('close', answered); });
         try { ws.ping(); } catch { pending.delete(ws); }
       }
       // (finish never runs inside this executor: `this.probing` is not assigned yet.)
@@ -243,12 +244,22 @@ class ConnectionRegistry {
     return this.probing;
   }
 
-  /** A place for a newcomer: at once if one is free, otherwise after one probe (if few enough are already waiting), otherwise no. */
-  async admit(userId: string): Promise<boolean> {
+  /**
+   * A place for a newcomer: at once if one is free. Only when the places are full is anything ended: first the sockets the heartbeat has already
+   * waited on for the patience, then (if the newcomer may wait) the ones that stay silent through a probe. A newcomer that gives up (`abort`)
+   * frees its waiting place at once.
+   */
+  async admit(userId: string, abort?: AbortSignal): Promise<boolean> {
     if (this.hasRoom(userId)) return true;
-    if (this.waiting >= MAX_WAITING_NEWCOMERS) return false;
+    this.reapGhosts(userId);
+    if (this.hasRoom(userId)) return true;
+    if (this.waiting >= MAX_WAITING_NEWCOMERS || abort?.aborted) return false;
     this.waiting++;
-    try { await this.probe(userId); } finally { this.waiting--; }
+    let released = false;
+    const release = (): void => { if (!released) { released = true; this.waiting--; } };
+    abort?.addEventListener('abort', release, { once: true });
+    try { await this.probe(userId); } finally { release(); abort?.removeEventListener('abort', release); }
+    if (abort?.aborted) return false;
     return this.hasRoom(userId);
   }
 
@@ -360,7 +371,7 @@ class RegistryFacade {
   reapGhosts(userId: string): number { return reg().reapGhosts(userId); }
   probe(userId: string): Promise<void> { return reg().probe(userId); }
   hasRoom(userId: string): boolean { return reg().hasRoom(userId); }
-  admit(userId: string): Promise<boolean> { return reg().admit(userId); }
+  admit(userId: string, abort?: AbortSignal): Promise<boolean> { return reg().admit(userId, abort); }
   touchUserActivity(): void { reg().touchUserActivity(); }
   touchUserWebActivity(): void { reg().touchUserWebActivity(); }
   minutesSinceLastUserWebActivity(): number { return reg().minutesSinceLastUserWebActivity(); }
@@ -529,10 +540,13 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
       });
     };
     if (registry.hasRoom('user')) { proceed(true); return; }
-    let gone = false;
-    socket.once('close', () => { gone = true; });
+    const gone = new AbortController();
+    socket.once('close', () => gone.abort());
+    socket.once('end', () => { gone.abort(); socket.destroy(); }); // (the http server keeps its half open after a hang-up: no 'close' until it ends its side)
     socket.on('error', () => {});
-    void registry.admit('user').then((ok) => { if (!gone && !socket.destroyed) proceed(ok); }, () => socket.destroy());
+    // An upgraded socket is not read until the handshake completes, so a client that hangs up would go unnoticed: read (and discard; a client sends nothing before the 101) so its close is seen.
+    socket.resume();
+    void registry.admit('user', gone.signal).then((ok) => { if (!gone.signal.aborted && !socket.destroyed) proceed(ok); }, () => socket.destroy());
   }
 
   // Connection handler (tenant mode: entered as the tenant the upgrade resolved, whatever store the handshake callback runs in)

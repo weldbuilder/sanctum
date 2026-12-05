@@ -370,3 +370,90 @@ describe('a slow link is not a ghost', () => {
     for (const s of live) expect(s.closed).toBeNull();
   });
 });
+
+describe('only when the places are full is anything ended', () => {
+  it('below the cap, a socket the heartbeat has waited on for 20 s survives a newcomer connecting', async () => {
+    const held = [];
+    for (let i = 0; i < 5; i++) held.push(await join());
+    const [stalled] = serverSocks();
+    stalled.isAlive = false; stalled.pingedAt = Date.now() - 20_000;
+    const next = await join();
+    expect(next.connected()).toBe(true);
+    await pause(200);
+    for (const h of held) expect(h.closed).toBeNull();
+    expect(registry.getCount()).toBe(6);
+  });
+
+  it('at the cap, a socket the heartbeat pinged just now is not ended (the patience applies), the newcomer is refused', async () => {
+    const held = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) held.push(await join());
+    const [a] = serverSocks();
+    a.isAlive = false; a.pingedAt = Date.now();
+    const extra = await join();
+    await extra.gone();
+    expect(extra.closed!.code).toBe(1013);
+    for (const h of held) expect(h.closed).toBeNull();
+  });
+
+  it('any frame from a socket during the probe counts as alive, even if its pong never comes', async () => {
+    const held = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) held.push(await join({ silent: true }));
+    const pending = dial();
+    await pause(300);
+    for (const h of held) h.send({ type: 'ping' }); // the frames arrive; the pongs do not
+    const extra = await pending;
+    await extra.gone();
+    expect(extra.closed!.code).toBe(1013);
+    for (const h of held) expect(h.closed).toBeNull();
+  });
+
+  it('a socket that closes while it is being probed ends the wait at once', async () => {
+    const ghosts = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) ghosts.push(await join({ silent: true }));
+    socketTuning.probeMs = 3000;
+    try {
+      const t0 = Date.now();
+      const pending = dial();
+      await pause(200);
+      for (const g of ghosts) g.ws.close();
+      const next = await pending;
+      await waitUntil(() => next.connected() || !!next.closed, 5000);
+      expect(next.connected()).toBe(true);
+      expect(Date.now() - t0).toBeLessThan(1500); // not the 3 s patience
+    } finally { socketTuning.probeMs = 1500; }
+  });
+
+  it('probes leave no listeners behind on the sockets they probed', async () => {
+    const live = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) live.push(await join());
+    const counts = () => serverSocks().map((c) => ['pong', 'message', 'close'].map((e) => c.listenerCount(e)).join('/'));
+    const before = counts();
+    for (let i = 0; i < 8; i++) { const x = await join(); await x.gone(); }
+    expect(counts()).toEqual(before);
+  });
+
+  it('the cap holds when several newcomers are told yes together: 9 live, 3 ghosts, 4 newcomers make 12, never 13', async () => {
+    for (let i = 0; i < 9; i++) await join();
+    for (let i = 0; i < 3; i++) await join({ silent: true });
+    const crowd = await Promise.all(Array.from({ length: 4 }, () => dial()));
+    await waitUntil(() => crowd.every((c) => c.connected() || c.closed), 8000);
+    expect(registry.getCount()).toBeLessThanOrEqual(MAX_SOCKETS_PER_USER);
+    expect(crowd.filter((c) => c.connected()).length).toBe(3);
+    expect(crowd.filter((c) => c.closed && c.closed.code === 1013).length).toBe(1);
+  });
+
+  it('a newcomer that gives up while it waits frees its waiting place at once, and is never admitted afterwards', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ silent: true });
+    const quitters = [];
+    for (let i = 0; i < MAX_WAITING_NEWCOMERS; i++) { dial(); quitters.push(sockets[sockets.length - 1]); }
+    await pause(250);
+    for (const q of quitters) q.ws.terminate();
+    await pause(100);
+    const t0 = Date.now();
+    const fifth = await join(); // would have been refused at once if the quitters still held the waiting places
+    expect(fifth.connected()).toBe(true);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(socketTuning.probeMs - 500);
+    expect(registry.getCount()).toBe(1); // none of the quitters got in
+  });
+});
+
