@@ -100,13 +100,13 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
     }
     if (opts.once) markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
     const block = fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
-    recordScratch('revien', fresh.map((f) => ({ nodeId: f.nodeId, text: f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text })), threadId);
+    recordScratch(fresh.map((f) => ({ nodeId: f.nodeId, text: f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text })));
     return block;
   } catch (err) {
     noteFailure(r.url, err);
     // Revien is the chosen memory and did not answer: the scratch pad stands in, plainly marked. (Sanctum's own memory is a choice of
     // its own and is not a stand-in for Revien.)
-    return serveScratch('revien', ask, r.recall_limit, { liveWindow: opts.liveWindow });
+    return serveScratch(ask, r.recall_limit, { liveWindow: opts.liveWindow });
   }
 }
 

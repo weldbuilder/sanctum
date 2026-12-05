@@ -175,7 +175,7 @@ describe('what an archive reaches', () => {
   });
 
   it('removes scratch lines of the cascaded nodes as well as the turn\'s own', async () => {
-    recordScratch('revien', [{ nodeId: 'only-a', text: 'a fact learned only from a' }, { nodeId: 'shared', text: 'a shared fact stays' }, { nodeId: 'ctxA', text: 'the stored turn a' }]);
+    recordScratch([{ nodeId: 'only-a', text: 'a fact learned only from a' }, { nodeId: 'shared', text: 'a shared fact stays' }, { nodeId: 'ctxA', text: 'the stored turn a' }]);
     archiveTurnsForMessages(['uA']);
     await settle();
     expect((getDb().prepare('SELECT node_id FROM memory_scratch ORDER BY id').all() as any[]).map((r) => r.node_id)).toEqual(['shared']);

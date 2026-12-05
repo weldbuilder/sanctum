@@ -18,7 +18,7 @@ import { resetInjected } from './memory-state.js';
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 3, timeout_ms: 2500 };
 let fetchMock: ReturnType<typeof vi.fn>;
 const answer = (results: any[]) => fetchMock.mockResolvedValue({ ok: true, json: async () => ({ results, semantic_active: true }) });
-const rows = () => getDb().prepare('SELECT source, node_id, text FROM memory_scratch ORDER BY id').all() as any[];
+const rows = () => getDb().prepare('SELECT node_id, text FROM memory_scratch ORDER BY id').all() as any[];
 
 beforeEach(() => {
   cfg = { revien: { ...on }, identity: {} };
@@ -43,13 +43,13 @@ describe('writing', () => {
     answer([{ node_id: 'n1', content: 'the lighthouse door is blue' }, { node_id: 'n2', content: 'the ferry leaves at nine' }]);
     await recallForPrompt('lighthouse', 't1');
     expect(rows()).toEqual([
-      { source: 'revien', node_id: 'n1', text: 'the lighthouse door is blue' },
-      { source: 'revien', node_id: 'n2', text: 'the ferry leaves at nine' },
+      { node_id: 'n1', text: 'the lighthouse door is blue' },
+      { node_id: 'n2', text: 'the ferry leaves at nine' },
     ]);
   });
 
   it('is capped: the oldest lines go', () => {
-    recordScratch('revien', Array.from({ length: SCRATCH_CAP + 20 }, (_, i) => ({ text: `line number ${i}`, nodeId: `n${i}` })));
+    recordScratch(Array.from({ length: SCRATCH_CAP + 20 }, (_, i) => ({ text: `line number ${i}`, nodeId: `n${i}` })));
     const r = rows();
     expect(r).toHaveLength(SCRATCH_CAP);
     expect(r[0].text).toBe('line number 20');
@@ -57,8 +57,8 @@ describe('writing', () => {
   });
 
   it('keeps one copy of a repeated line', () => {
-    recordScratch('revien', [{ text: 'same line here' }]);
-    recordScratch('revien', [{ text: 'same line here' }, { text: 'another one here' }]);
+    recordScratch([{ text: 'same line here' }]);
+    recordScratch([{ text: 'same line here' }, { text: 'another one here' }]);
     expect(rows().map((r) => r.text)).toEqual(['same line here', 'another one here']);
   });
 
@@ -97,15 +97,15 @@ describe('serving', () => {
   });
 
   it('serves at most recall_limit lines, best match first, and nothing that shares no word with the query', async () => {
-    recordScratch('revien', [{ text: 'the ferry leaves at nine' }, { text: 'the ferry to the island is slow' }, { text: 'ferry tickets are paid in cash on the ferry' }, { text: 'unrelated gardening fact' }, { text: 'ferry cats' }]);
-    expect(serveScratch('revien', 'ferry tickets cash', 2)).toBe(`${SCRATCH_HEADER}\n- ferry tickets are paid in cash on the ferry\n- ferry cats`);
-    expect(serveScratch('revien', 'quantum chromodynamics', 3)).toBe('');
-    expect(serveScratch('revien', 'the and for', 3)).toBe(''); // only common words
+    recordScratch([{ text: 'the ferry leaves at nine' }, { text: 'the ferry to the island is slow' }, { text: 'ferry tickets are paid in cash on the ferry' }, { text: 'unrelated gardening fact' }, { text: 'ferry cats' }]);
+    expect(serveScratch('ferry tickets cash', 2)).toBe(`${SCRATCH_HEADER}\n- ferry tickets are paid in cash on the ferry\n- ferry cats`);
+    expect(serveScratch('quantum chromodynamics', 3)).toBe('');
+    expect(serveScratch('the and for', 3)).toBe(''); // only common words
   });
 
   it('leaves out a line still verbatim in the live window', () => {
-    recordScratch('revien', [{ text: 'the ferry leaves at nine' }, { text: 'the ferry is red and white' }]);
-    expect(serveScratch('revien', 'ferry', 3, { liveWindow: 'Sam: the ferry leaves at nine' })).toBe(`${SCRATCH_HEADER}\n- the ferry is red and white`);
+    recordScratch([{ text: 'the ferry leaves at nine' }, { text: 'the ferry is red and white' }]);
+    expect(serveScratch('ferry', 3, { liveWindow: 'Sam: the ferry leaves at nine' })).toBe(`${SCRATCH_HEADER}\n- the ferry is red and white`);
   });
 
   it('is empty when the pad is empty', async () => {
@@ -123,7 +123,7 @@ describe('archived turns', () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED')); // the archive itself waits: the line is gone from the pad at once
     archiveTurnsForMessages(['u1']);
     expect(rows().map((r) => r.node_id)).toEqual(['n2']);
-    expect(serveScratch('revien', 'lighthouse door', 3)).toBe('');
+    expect(serveScratch('lighthouse door', 3)).toBe('');
   });
 });
 

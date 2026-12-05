@@ -9,23 +9,22 @@ import { getDb } from './db.js';
 import { SCRATCH_HEADER, inLiveWindow, liveWindowKey } from './memory-text.js';
 
 export const SCRATCH_CAP = 300;
-export type ScratchSource = 'revien';
 export interface ScratchLine { text: string; nodeId?: string }
 
-/** Remember lines that were injected. The same line from the same source is kept once (moved to newest). */
-export function recordScratch(source: ScratchSource, lines: ScratchLine[], threadId?: string): void {
+/** Remember lines that were injected. The same line is kept once (moved to newest). */
+export function recordScratch(lines: ScratchLine[]): void {
   if (!lines.length) return;
   try {
     const db = getDb();
     const at = new Date().toISOString();
-    const drop = db.prepare('DELETE FROM memory_scratch WHERE source = ? AND text = ?');
-    const add = db.prepare('INSERT INTO memory_scratch (thread_id, source, node_id, text, recalled_at) VALUES (?, ?, ?, ?, ?)');
+    const drop = db.prepare('DELETE FROM memory_scratch WHERE text = ?');
+    const add = db.prepare('INSERT INTO memory_scratch (node_id, text, recalled_at) VALUES (?, ?, ?)');
     db.transaction(() => {
       for (const l of lines) {
         const text = l.text.trim();
         if (!text) continue;
-        drop.run(source, text);
-        add.run(threadId ?? null, source, l.nodeId ?? null, text, at);
+        drop.run(text);
+        add.run(l.nodeId ?? null, text, at);
       }
       db.prepare('DELETE FROM memory_scratch WHERE id NOT IN (SELECT id FROM memory_scratch ORDER BY id DESC LIMIT ?)').run(SCRATCH_CAP);
     })();
@@ -46,13 +45,13 @@ function tokens(text: string): Set<string> {
   return new Set((text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 3 && !STOP.has(w)));
 }
 
-/** The scratch block for a query: up to `limit` lines of the given source that share words with it, best match first (newest breaks
+/** The scratch block for a query: up to `limit` lines that share words with it, best match first (newest breaks
  *  a tie), minus anything still verbatim in the live window. '' when nothing matches or the pad is empty. */
-export function serveScratch(source: ScratchSource, query: string, limit: number, opts: { liveWindow?: string } = {}): string {
+export function serveScratch(query: string, limit: number, opts: { liveWindow?: string } = {}): string {
   try {
     const q = tokens(query);
     if (!q.size) return '';
-    const rows = getDb().prepare('SELECT text FROM memory_scratch WHERE source = ? ORDER BY id DESC').all(source) as Array<{ text: string }>;
+    const rows = getDb().prepare('SELECT text FROM memory_scratch ORDER BY id DESC').all() as Array<{ text: string }>;
     const windowKey = liveWindowKey(opts.liveWindow);
     const scored: Array<{ text: string; score: number; order: number }> = [];
     rows.forEach((r, order) => {
