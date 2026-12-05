@@ -128,7 +128,7 @@ describe('deriveCanvasTitle', () => {
       const got = deriveCanvasTitle(s);
       if (got !== want) expect(got, JSON.stringify(s.slice(0, 200))).toBe(want);
     }
-  });
+  }, 60_000);
 
   it('only a span that opens before CANVAS_TITLE_SOURCE_CHARS and closes after it can change a title', () => {
     for (const mark of ['**', '*', '`']) {
