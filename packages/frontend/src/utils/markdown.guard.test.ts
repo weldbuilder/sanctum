@@ -11,7 +11,7 @@ import DOMPurify from 'dompurify';
 import { renderMarkdown, escapeToHtml } from './markdown';
 
 // The text with the backslash each over-limit marker needs (guardForRender writes it as a reference).
-const guarded = (t: string) => guardForRender(t)?.text.replaceAll('&#8260;', '\\') ?? t;
+const guarded = (t: string) => guardForRender(t)?.text.replace(/&#8260;/g, '\\') ?? t;
 
 const timed = <T,>(fn: () => T): [T, number] => {
   const t = performance.now();
