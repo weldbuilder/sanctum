@@ -13,7 +13,7 @@ export interface CommandRegistryEntry {
 }
 
 /** Why a transcription ended in an error. The client words its own sentence from this; it never matches on the wording of `error`. */
-export type TranscriptionReason = 'idle' | 'too_long' | 'busy' | 'lost' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed';
+export type TranscriptionReason = 'idle' | 'too_long' | 'busy' | 'lost' | 'too_fast' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed';
 
 // --- Client -> Server ---
 

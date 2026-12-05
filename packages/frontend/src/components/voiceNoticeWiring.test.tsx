@@ -1,21 +1,29 @@
 // The two joins the notice depends on, each against the real thing: the store turning a server message into its state, and the composer
 // drawing the notice from that state.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-// Server rendering reads a store's INITIAL state, never what was set since. This test wants the current state, so the stores read it directly.
-vi.mock('zustand', async (orig) => {
-  const actual = await orig<typeof import('zustand')>();
-  const create: any = (init?: any) => {
-    if (!init) return (init2: any) => create(init2);
-    const api = actual.createStore(init);
-    return Object.assign((sel: (s: any) => any = (x) => x) => sel(api.getState()), api);
-  };
-  return { ...actual, create };
+// Everything this file needs is loaded fresh, after its own stand-in for zustand is installed, and the stand-in and the module cache are cleared
+// again when the file is done, so nothing here depends on, or leaks into, another file when tests run without isolation.
+let useChatStore: typeof import('../store/chat').useChatStore;
+let Composer: typeof import('./Composer').Composer;
+let VoiceSession: typeof import('./voiceSession').VoiceSession;
+beforeAll(async () => {
+  vi.resetModules();
+  // Server rendering reads a store's INITIAL state, never what was set since. This test wants the current state, so the stores read it directly.
+  vi.doMock('zustand', async () => {
+    const actual = await vi.importActual<typeof import('zustand')>('zustand');
+    const create: any = (init?: any) => {
+      if (!init) return (init2: any) => create(init2);
+      const api = actual.createStore(init);
+      return Object.assign((sel: (s: any) => any = (x) => x) => sel(api.getState()), api);
+    };
+    return { ...actual, create };
+  });
+  ({ useChatStore } = await import('../store/chat'));
+  ({ Composer } = await import('./Composer'));
+  ({ VoiceSession } = await import('./voiceSession'));
 });
-
-import { useChatStore } from '../store/chat';
-import { Composer } from './Composer';
-import { VoiceSession } from './voiceSession';
+afterAll(() => { vi.doUnmock('zustand'); vi.resetModules(); });
 
 class FakeSocket {
   static OPEN = 1; static CONNECTING = 0; static CLOSED = 3;
@@ -45,7 +53,7 @@ afterEach(() => { useChatStore.getState().disconnect(); vi.unstubAllGlobals(); }
 describe('the store keeps what the server said about a recording', () => {
   it('keeps the reason of a recording the server ended (R4)', () => {
     const s = new VoiceSession({ send: () => {}, readChunk: async () => null, stopRecorder: () => {}, releaseMic: () => {} }, 'mine');
-    for (const reason of ['idle', 'too_long', 'busy', 'lost'] as const) {
+    for (const reason of ['idle', 'too_long', 'busy', 'lost', 'too_fast', 'failed'] as const) {
       deliver({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, recordingId: 'mine' });
       expect(useChatStore.getState().transcription.reason).toBe(reason);
       useChatStore.getState().clearTranscription();
@@ -76,6 +84,8 @@ describe('the composer draws the notice for the reason in the store (R3)', () =>
       too_long: 'That recording reached the length limit, so it was stopped.',
       busy: 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.',
       lost: 'The connection dropped during that recording, so it was lost. Tap the mic to try again.',
+      too_fast: 'That recording was arriving faster than it could be taken in, so it was stopped. Tap the mic to try again.',
+      failed: 'That recording could not be turned into text. Tap the mic to try again.',
     };
     for (const [reason, text] of Object.entries(want)) {
       useChatStore.setState({ transcription: { status: 'error', text: null, error: 'Recording ended', reason: reason as never } });

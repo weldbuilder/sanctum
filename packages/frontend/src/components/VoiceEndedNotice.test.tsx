@@ -17,7 +17,7 @@ describe('the notice when the server ends a recording', () => {
     expect(voiceEndedNotice('whatever' as never)).toBeNull();
   });
   it('the sentences carry no jargon, no blame and no raw text', () => {
-    for (const r of ['idle', 'too_long', 'busy', 'lost'] as const) {
+    for (const r of ['idle', 'too_long', 'busy', 'lost', 'too_fast', 'failed'] as const) {
       const t = voiceEndedNotice(r)!;
       expect(t).not.toMatch(/error|fail|invalid|exceed|timeout|server|websocket|you (did|should)/i);
     }
@@ -30,6 +30,8 @@ describe('transcriptionFromStatus', () => {
     expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'too_long' }).reason).toBe('too_long');
     expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'busy' }).reason).toBe('busy');
     expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'lost' }).reason).toBe('lost');
+    expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'too_fast' }).reason).toBe('too_fast');
+    expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'failed' }).reason).toBe('failed');
     expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'weird' }).reason).toBeNull();
     expect(transcriptionFromStatus({ status: 'error', error: 'No speech detected' }).reason).toBeNull();
   });

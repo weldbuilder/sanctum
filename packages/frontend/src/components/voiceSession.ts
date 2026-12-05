@@ -179,13 +179,15 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
 
 // ─── What the person is told when the server ends a recording ───────────────
 
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost';
+export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost' | 'too_fast' | 'failed';
 
 /** Plain, kind sentences by reason. The server's own wording and any provider text are never shown. */
 export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
   if (reason === 'idle') return 'The recording stopped because no sound was arriving. Tap the mic to try again.';
   if (reason === 'too_long') return 'That recording reached the length limit, so it was stopped.';
   if (reason === 'busy') return 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.';
+  if (reason === 'too_fast') return 'That recording was arriving faster than it could be taken in, so it was stopped. Tap the mic to try again.';
+  if (reason === 'failed') return 'That recording could not be turned into text. Tap the mic to try again.';
   if (reason === 'lost') return 'The connection dropped during that recording, so it was lost. Tap the mic to try again.';
   return null;
 }
@@ -201,6 +203,6 @@ export interface TranscriptionView {
 export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string; recordingId?: string }): TranscriptionView {
   if (m.status === 'processing') return { status: 'processing', text: null, error: null, reason: null };
   if (m.status === 'complete') return { status: 'complete', text: m.text ?? null, error: null, reason: null };
-  const reason = m.reason === 'idle' || m.reason === 'too_long' || m.reason === 'busy' || m.reason === 'lost' ? m.reason : null;
+  const reason = m.reason === 'idle' || m.reason === 'too_long' || m.reason === 'busy' || m.reason === 'lost' || m.reason === 'too_fast' || m.reason === 'failed' ? m.reason : null;
   return { status: 'error', text: null, error: m.error ?? 'Transcription failed', reason };
 }

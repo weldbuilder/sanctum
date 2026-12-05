@@ -29,9 +29,10 @@ export const VOICE_FRAMES_PER_MIN = 600;
 /**
  * Why the server ended a recording itself. The client words its own sentence from this; it never shows server text.
  * 'busy': earlier recordings are still being turned into text and there is no room for another. 'lost': a frame named a recording this
- * connection never had (the connection dropped and came back mid-recording).
+ * connection never had (the connection dropped and came back mid-recording). 'too_fast': its frames arrived faster than the allowance.
+ * 'failed': the speech provider did not turn it into text (or took too long); the audio is dropped.
  */
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost';
+export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost' | 'too_fast' | 'failed';
 
 /**
  * Most audio one SOCKET may hold at any moment: the open recording plus every finished recording still waiting for, or in, transcription.
@@ -66,6 +67,36 @@ export function namesOpenRecording(openId: string | undefined, given: unknown): 
   return openId === given;
 }
 
+/**
+ * What the whole process may hold for transcription, however many sockets there are, and counting recordings whose socket has since closed
+ * (a closed socket's transcription is let finish and post, as it always was, so it must stay inside these numbers).
+ * Three at once and three recordings' worth of audio: sized for a household (a few people, a few devices), not a service. It lets a person
+ * dictate while another transcription runs, and a second device do the same, and no more.
+ */
+export const MAX_TRANSCRIPTIONS_IN_FLIGHT = 3;
+export const PROCESS_AUDIO_BUDGET_BYTES = 3 * MAX_RECORDING_BYTES;
+
+/**
+ * Longest the speech provider gets for one recording. A full 24 MB upload at 1 Mbit/s up takes about 190 s, which is a slow home line;
+ * 180 s covers that with a normal provider answer. After it the request is cancelled, the audio freed, and the client (if still there)
+ * told the recording could not be turned into text.
+ */
+export const VOICE_TRANSCRIBE_TIMEOUT_MS = 180_000;
+
+/** The process-wide count of transcriptions running and audio bytes held for them (running, waiting its turn on a socket). */
+export class VoiceLedger {
+  held = 0;
+  running = 0;
+  /** Take room for a finished recording, or refuse. `startsNow`: it will run at once (not wait behind its own socket's earlier one). */
+  admit(bytes: number, startsNow: boolean): boolean {
+    if (this.held + bytes > PROCESS_AUDIO_BUDGET_BYTES) return false;
+    if (startsNow && this.running >= MAX_TRANSCRIPTIONS_IN_FLIGHT) return false;
+    this.held += bytes;
+    return true;
+  }
+}
+export const voiceLedger = new VoiceLedger();
+
 export class VoiceRecording {
   open = false;
   id: string | undefined;
@@ -89,7 +120,10 @@ export class VoiceRecording {
   private lostSent: string[] = [];
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
-  constructor(private readonly onEnded: (reason: VoiceEndReason, id: string | undefined) => void = () => {}) {}
+  constructor(
+    private readonly onEnded: (reason: VoiceEndReason, recordingId?: string) => void = () => {},
+    private readonly ledger: VoiceLedger = voiceLedger,
+  ) {}
 
   /**
    * Count one voice frame against this socket's allowance: at most VOICE_FRAMES_PER_MIN frames in any 60 seconds (a sliding window, so no
@@ -151,6 +185,8 @@ export class VoiceRecording {
   stop(id: unknown): Buffer[] | null {
     if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return null; }
     if (this.chunks.length > 0 && this.inFlight && this.waiting) { this.end('busy'); return null; }
+    // The whole process has room for it, or it is refused (ended 'busy', audio dropped) rather than held.
+    if (this.bytes > 0 && !this.ledger.admit(this.bytes, !this.inFlight)) { this.end('busy'); return null; }
     const chunks = this.chunks;
     this.reset();
     return chunks;
@@ -168,6 +204,14 @@ export class VoiceRecording {
   }
 
   /**
+   * A voice frame for this socket was refused for rate. If a recording is open, it cannot be complete any more: end it now, with the truthful
+   * reason, rather than letting it go quiet and be reported as idle a minute later.
+   */
+  refusedForRate(): void {
+    if (this.open) this.end('too_fast');
+  }
+
+  /**
    * Run a finished recording's transcription, one at a time per socket. While one is running the next waits (room for exactly one);
    * `stop` has already refused anything beyond that. Its audio counts in `pendingBytes` until its turn is over. A job may return a
    * function to run after that, outside the slot.
@@ -175,9 +219,12 @@ export class VoiceRecording {
   inTurn(bytes: number, job: () => Promise<void | (() => Promise<void>)>): void {
     this.pendingBytes += bytes;
     const run = async () => {
+      this.ledger.running++;
       let after: void | (() => Promise<void>) = undefined;
       try { after = await job(); } catch { /* the job reports its own failures */ }
       this.pendingBytes -= bytes;
+      this.ledger.running--;
+      this.ledger.held -= bytes;
       this.inFlight = false;
       const next = this.waiting;
       this.waiting = null;
@@ -205,7 +252,7 @@ export class VoiceRecording {
   /** The socket is gone: free everything it held, including a recording waiting for its turn, and stop the timer. */
   dispose(): void {
     this.disposed = true;
-    if (this.waiting) { this.pendingBytes -= this.waiting.bytes; this.waiting = null; }
+    if (this.waiting) { this.pendingBytes -= this.waiting.bytes; this.ledger.held -= this.waiting.bytes; this.waiting = null; }
     this.reset();
   }
 
@@ -233,11 +280,11 @@ export interface VoiceSocket {
  * `reason` (the client words its own sentence; the text here is never shown). When the socket closes or errors, everything it held,
  * and its timer, is freed.
  */
-export function bindVoiceRecording(ws: VoiceSocket): VoiceRecording {
-  const recording = new VoiceRecording((reason, id) => {
+export function bindVoiceRecording(ws: VoiceSocket, ledger: VoiceLedger = voiceLedger): VoiceRecording {
+  const recording = new VoiceRecording((reason, recordingId) => {
     if (ws.readyState !== ws.OPEN) return;
-    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, ...(id !== undefined && { recordingId: id }) }));
-  });
+    ws.send(JSON.stringify({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, ...(recordingId ? { recordingId } : {}) }));
+  }, ledger);
   const free = () => recording.dispose();
   ws.once('close', free);
   ws.once('error', free);

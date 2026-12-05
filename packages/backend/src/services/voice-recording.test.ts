@@ -1,8 +1,10 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { voiceModeOf, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { voiceModeOf, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
+// Each recording gets its own process ledger, so a job a test leaves running does not count against the next test.
+const newRec = (cb?: ConstructorParameters<typeof VoiceRecording>[0], ledger = new VoiceLedger()) => new VoiceRecording(cb, ledger);
 
 describe('recording ids', () => {
   it('accepts short plain ids and refuses everything else', () => {
@@ -22,14 +24,14 @@ describe('recording ids', () => {
 
 describe('VoiceRecording ids', () => {
   it('refuses to start on a malformed id and leaves nothing open', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     expect(r.start('has space')).toBe(false);
     expect(r.open).toBe(false);
     r.audio(undefined, chunk(10));
     expect(r.chunks).toHaveLength(0);
   });
   it('a late chunk or stop from an abandoned recording cannot land in the next one', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.start('first');
     r.audio('first', chunk(10));
     r.start('second');
@@ -43,7 +45,7 @@ describe('VoiceRecording ids', () => {
     expect(r.open).toBe(false);
   });
   it('a chunk or stop with a malformed id is ignored', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.start('ok');
     r.audio('no good', chunk(10));
     expect(r.stop('no good')).toBeNull();
@@ -51,7 +53,7 @@ describe('VoiceRecording ids', () => {
     expect(r.open).toBe(true);
   });
   it('frames without ids still work, and frames when nothing is open are ignored', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.audio(undefined, chunk(3));
     expect(r.chunks).toHaveLength(0);
     r.start(undefined);
@@ -65,7 +67,7 @@ describe('idle recordings', () => {
   const setup = () => {
     vi.useFakeTimers();
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     return { r, ended };
   };
   afterEach(() => { vi.useRealTimers(); });
@@ -115,7 +117,7 @@ describe('idle recordings', () => {
 describe('recording size limits', () => {
   it('ends a recording that would pass MAX_RECORDING_BYTES, drops its audio and says too_long', () => {
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     r.start('a');
     const big = chunk(400_000);
     let held = 0;
@@ -131,7 +133,7 @@ describe('recording size limits', () => {
   });
   it('takes exactly MAX_RECORDING_BYTES, and refuses one byte more', () => {
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     r.start('a');
     r.audio('a', chunk(MAX_RECORDING_BYTES));
     expect(ended).toEqual([]);
@@ -141,7 +143,7 @@ describe('recording size limits', () => {
   });
   it('ends a recording at MAX_RECORDING_CHUNKS however small the chunks are', () => {
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     r.start('a');
     let most = 0;
     for (let i = 0; i < 100_000 && r.open; i++) { r.audio('a', chunk(1)); most = Math.max(most, r.chunks.length); }
@@ -150,7 +152,7 @@ describe('recording size limits', () => {
     expect(r.chunks).toHaveLength(0);
   });
   it('a restart resets the count of bytes', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.start('a');
     r.audio('a', chunk(MAX_RECORDING_BYTES - 5));
     r.start('b');
@@ -165,7 +167,7 @@ describe('recording length', () => {
   it('ends a recording that is still sending after VOICE_MAX_MS, checked when the chunk arrives', () => {
     vi.useFakeTimers();
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     r.start('a');
     // A steady 250 ms chunk stream keeps the idle clock happy; only the length limit can end this.
     for (let t = 0; t < VOICE_MAX_MS; t += 250) { vi.advanceTimersByTime(250); r.audio('a', chunk(100)); }
@@ -180,7 +182,7 @@ describe('recording length', () => {
   it('a recording of 45 s at realistic chunk sizes passes untouched', () => {
     vi.useFakeTimers();
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     r.start('a');
     let sent = 0;
     for (let t = 0; t < 45_000; t += 250) { vi.advanceTimersByTime(250); const n = 4_000 + (t % 9) * 4_000; r.audio('a', chunk(n)); sent += n; }
@@ -197,7 +199,7 @@ describe('the per-socket voice frame allowance', () => {
   const feed = (r: VoiceRecording, frame: () => void) => { if (r.allowFrame()) frame(); };
 
   it('a flood of 100,000 audio frames never holds more than the allowance, whatever the frame size', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.start('a');
     let most = 0;
     for (let i = 0; i < 100_000; i++) { feed(r, () => r.audio('a', chunk(20_000))); most = Math.max(most, r.bytes); }
@@ -205,7 +207,7 @@ describe('the per-socket voice frame allowance', () => {
     expect(r.chunks.length).toBeLessThanOrEqual(VOICE_FRAMES_PER_MIN);
   });
   it('a flood of 100,000 empty frames stores nothing and is still counted', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.start('a');
     let passed = 0;
     for (let i = 0; i < 100_000; i++) { if (r.allowFrame()) { passed++; r.audio('a', Buffer.alloc(0)); } }
@@ -216,13 +218,13 @@ describe('the per-socket voice frame allowance', () => {
   it('empty frames do not keep an idle recording alive', () => {
     vi.useFakeTimers();
     const ended: string[] = [];
-    const r = new VoiceRecording((why) => ended.push(why));
+    const r = newRec((why) => ended.push(why));
     r.start('a');
     for (let t = 0; t < VOICE_IDLE_MS; t += 1000) { vi.advanceTimersByTime(1000); r.audio('a', Buffer.alloc(0)); }
     expect(ended).toEqual(['idle']);
   });
   it('starting over does not give the allowance back', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     let held = 0;
     let passed = 0;
     for (let i = 0; i < 100_000; i++) {
@@ -235,7 +237,7 @@ describe('the per-socket voice frame allowance', () => {
   });
   it('the allowance comes back with the next minute', () => {
     vi.useFakeTimers();
-    const r = new VoiceRecording();
+    const r = newRec();
     for (let i = 0; i < VOICE_FRAMES_PER_MIN; i++) expect(r.allowFrame()).toBe(true);
     expect(r.allowFrame()).toBe(false);
     vi.advanceTimersByTime(60_000);
@@ -243,7 +245,7 @@ describe('the per-socket voice frame allowance', () => {
   });
   it('a normal 45 s recording (4 chunks a second) uses well under the allowance', () => {
     vi.useFakeTimers();
-    const r = new VoiceRecording();
+    const r = newRec();
     r.allowFrame(); r.start('a');
     for (let t = 0; t < 45_000; t += 250) { vi.advanceTimersByTime(250); expect(r.allowFrame()).toBe(true); r.audio('a', chunk(8000)); }
     expect(r.allowFrame()).toBe(true); // the stop
@@ -308,7 +310,7 @@ describe('a socket holds a bounded amount of audio, whatever the recordings do',
   afterEach(() => { vi.useRealTimers(); });
   const make = () => {
     const ended: [string, string | undefined][] = [];
-    const r = new VoiceRecording((why, id) => ended.push([why, id]));
+    const r = newRec((why, id) => ended.push([why, id]));
     return { r, ended };
   };
   /** A finished recording of `bytes`, handed to the transcription queue; resolves its job when `done()` is called. */
@@ -426,7 +428,7 @@ describe('the frame allowance is a sliding window', () => {
   afterEach(() => { vi.useRealTimers(); });
   it('no 60 s span ever passes more than VOICE_FRAMES_PER_MIN frames, even across the old window edge', () => {
     vi.useFakeTimers();
-    const r = new VoiceRecording();
+    const r = newRec();
     const passed: number[] = [];
     // A burst just before the old fixed window would have rolled over, then another just after.
     vi.setSystemTime(0);
@@ -441,7 +443,7 @@ describe('the frame allowance is a sliding window', () => {
   });
   it('a burst of 600 at the end of one minute and 600 at the start of the next is refused the second half', () => {
     vi.useFakeTimers();
-    const r = new VoiceRecording();
+    const r = newRec();
     vi.setSystemTime(58_000);
     for (let i = 0; i < 600; i++) expect(r.allowFrame()).toBe(true);
     vi.setSystemTime(61_000);
@@ -454,7 +456,7 @@ describe('the frame allowance is a sliding window', () => {
 describe('frames for a recording this socket never had', () => {
   const make = () => {
     const ended: [string, string | undefined][] = [];
-    const r = new VoiceRecording((why, id) => ended.push([why, id]));
+    const r = newRec((why, id) => ended.push([why, id]));
     return { r, ended };
   };
   it('a stop for an unknown id is answered once, with reason lost and that id', () => {
@@ -495,7 +497,7 @@ describe('frames for a recording this socket never had', () => {
 
 describe('a start with a malformed id', () => {
   it('leaves the recording that is open exactly as it was (decided: nothing changes, nothing is ended)', () => {
-    const r = new VoiceRecording();
+    const r = newRec();
     r.start('keep');
     r.audio('keep', chunk(10));
     expect(r.start('bad id')).toBe(false);
@@ -518,6 +520,116 @@ describe('a socket that is no longer open', () => {
     vi.advanceTimersByTime(VOICE_IDLE_MS);
     expect(sent).toEqual([]);
     expect(r.open).toBe(false);
+  });
+});
+
+describe('the whole process holds a bounded amount for transcription, closed sockets included', () => {
+  const sock = (ledger: VoiceLedger) => {
+    const ended: [string, string | undefined][] = [];
+    const r = newRec((why, id) => ended.push([why, id]), ledger);
+    return { r, ended };
+  };
+  const finishOn = (r: VoiceRecording, id: string, bytes: number) => {
+    r.start(id);
+    r.audio(id, chunk(bytes));
+    const got = r.stop(id);
+    if (!got) return false;
+    r.inTurn(bytes, () => new Promise<void>(() => {}));
+    return true;
+  };
+
+  it('at most MAX_TRANSCRIPTIONS_IN_FLIGHT run at once across sockets, the next is refused busy and its audio dropped', () => {
+    const ledger = new VoiceLedger();
+    const socks = Array.from({ length: 6 }, () => sock(ledger));
+    const ok = socks.map((s, i) => finishOn(s.r, `r${i}`, 1000));
+    expect(ok.filter(Boolean)).toHaveLength(MAX_TRANSCRIPTIONS_IN_FLIGHT);
+    expect(ledger.running).toBe(MAX_TRANSCRIPTIONS_IN_FLIGHT);
+    expect(socks[3].ended).toEqual([['busy', 'r3']]);
+    expect(socks[3].r.bytes).toBe(0);
+  });
+  it('held audio never passes PROCESS_AUDIO_BUDGET_BYTES, however many sockets reconnect and record', () => {
+    const ledger = new VoiceLedger();
+    let most = 0;
+    for (let k = 0; k < 40; k++) {
+      const { r } = sock(ledger); // a fresh connection each time, as a reconnect loop makes
+      finishOn(r, `c${k}`, 23_500_000);
+      r.dispose(); // the socket closes with its transcription still running
+      most = Math.max(most, ledger.held);
+    }
+    expect(most).toBeLessThanOrEqual(PROCESS_AUDIO_BUDGET_BYTES);
+    expect(ledger.running).toBe(MAX_TRANSCRIPTIONS_IN_FLIGHT); // the orphans are still counted
+  });
+  it('a closed socket\'s transcription stays counted until it ends, then its audio is released', async () => {
+    const ledger = new VoiceLedger();
+    const { r } = sock(ledger);
+    r.start('a'); r.audio('a', chunk(5000));
+    r.stop('a');
+    let finish!: () => void;
+    r.inTurn(5000, () => new Promise<void>((ok) => { finish = ok; }));
+    r.dispose();
+    expect(ledger.held).toBe(5000);
+    expect(ledger.running).toBe(1);
+    finish();
+    await Promise.resolve(); await Promise.resolve();
+    expect(ledger.held).toBe(0);
+    expect(ledger.running).toBe(0);
+  });
+  it('the waiting recording of a closed socket is dropped and released', () => {
+    const ledger = new VoiceLedger();
+    const { r } = sock(ledger);
+    finishOn(r, 'one', 1000);
+    finishOn(r, 'two', 2000);
+    expect(ledger.held).toBe(3000);
+    r.dispose();
+    expect(ledger.held).toBe(1000); // only the one already running, which cannot be taken back
+  });
+  it('a recording that fits is admitted again once earlier ones are done', async () => {
+    const ledger = new VoiceLedger();
+    const a = sock(ledger).r;
+    let finish!: () => void;
+    a.start('a'); a.audio('a', chunk(PROCESS_AUDIO_BUDGET_BYTES / 3));
+    a.stop('a'); a.inTurn(PROCESS_AUDIO_BUDGET_BYTES / 3, () => new Promise<void>((ok) => { finish = ok; }));
+    finish();
+    await Promise.resolve(); await Promise.resolve();
+    const b = sock(ledger);
+    expect(finishOn(b.r, 'b', PROCESS_AUDIO_BUDGET_BYTES / 3)).toBe(true);
+    expect(b.ended).toEqual([]);
+  });
+});
+
+describe('frames refused for rate', () => {
+  it('end the open recording with too_fast, once, and a later stop for it is silent', () => {
+    const ended: [string, string | undefined][] = [];
+    const r = newRec((why, id) => ended.push([why, id]));
+    r.start('fast');
+    r.audio('fast', chunk(10));
+    r.refusedForRate();
+    r.refusedForRate();
+    expect(ended).toEqual([['too_fast', 'fast']]);
+    expect(r.bytes).toBe(0);
+    expect(r.stop('fast')).toBeNull();
+    expect(ended).toHaveLength(1);
+  });
+  it('with nothing open there is nothing to end', () => {
+    const ended: string[] = [];
+    newRec((why) => ended.push(why)).refusedForRate();
+    expect(ended).toEqual([]);
+  });
+});
+
+describe('the frame allowance is sliding, not a fixed window from the first frame', () => {
+  afterEach(() => { vi.useRealTimers(); });
+  it('one frame at 0 then a full burst at 59.9 s leaves room for only one more at 60.1 s', () => {
+    vi.useFakeTimers();
+    const r = newRec();
+    vi.setSystemTime(0);
+    expect(r.allowFrame()).toBe(true);
+    vi.setSystemTime(59_900);
+    for (let i = 0; i < VOICE_FRAMES_PER_MIN - 1; i++) expect(r.allowFrame()).toBe(true);
+    vi.setSystemTime(60_100);
+    let passed = 0;
+    for (let i = 0; i < 100; i++) if (r.allowFrame()) passed++;
+    expect(passed).toBe(1); // a fixed window anchored at the first frame would have let all 100 through
   });
 });
 
