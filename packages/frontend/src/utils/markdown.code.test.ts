@@ -16,7 +16,7 @@ const S30 = '* '.repeat(30) + 'x';
 function expectCodeUntouched(text: string) {
   const html = renderMarkdown(text);
   expect(bodies(html), JSON.stringify(text.slice(0, 120))).toEqual(bodies(mainRender(text)));
-  expect(html).not.toMatch(/&#82[6-9]\d;/); // no stand-in is left over
+  expect(html).not.toMatch(/&#82\d\d/); // no stand-in is left over, with or without its semicolon
 }
 
 describe('a marker over the nesting limit never shows up in code', () => {
@@ -79,7 +79,7 @@ describe('a generated corpus', () => {
     const lines = [
       () => '```', () => '```js', () => '```a`', () => '~~~', () => '~~~~', () => '    ```', () => '> ```', () => '- ```',
       () => '<div>', () => '</div>', () => '<pre>', () => '</pre>', () => '</style>', () => '<span>', () => '<!--', () => '-->', () => '<?x', () => '<![CDATA[', () => '<!DOCTYPE html>',
-      () => '', () => '', () => 'text', () => 'code', () => '`inline`', () => '    indented', () => '# head', () => '---',
+      () => '', () => '', () => 'text', () => 'code', () => 'see http://x.y/z_', () => 'www.a.com/b*', () => 'a_b@c.org*', () => '`inline`', () => '    indented', () => '# head', () => '---',
       () => deep('> '), () => deep('* '), () => deep('- '), () => deep('1. '), () => deep('>'), () => deep('1) '), () => deep('+ '),
     ];
     for (let n = 0; n < 4000; n++) {

@@ -184,7 +184,7 @@ describe('the stand-in for a neutralised marker', () => {
     const used = '&#8260; &#8261;\n' + base;
     const g = guardForRender(used)!;
     expect(g.text).toContain('&#8262;');
-    expect(renderMarkdown(used)).toBe(renderMarkdown(used.replace('&#8260; &#8261; ', '⁄ ⁅ ')).replace('⁄ ⁅ ', '⁄ ⁅ '));
+    expect(renderMarkdown(used)).toContain('&#8260; &#8261;'); // the message's own references are left as marked leaves them
     // The old guard switched itself off with 50 bytes (all ten 3-digit prefixes) or 3,000 references in a row.
     const prefixes = Array.from({ length: 10 }, (_, i) => `&#82${60 + i * 10}`).join(' ');
     expect(guardForRender(prefixes + '\n' + base)).not.toBeNull();
@@ -206,13 +206,18 @@ describe('the stand-in for a neutralised marker', () => {
   it('is not needed when nothing is neutralised', () => {
     expect(guardForRender('plain text, **bold**, > quote and - list')).toBeNull();
   });
-  it('is removed even when marked has trimmed its semicolon, and a different number is left alone', () => {
+  it('removes only the exact reference it inserted, and never a person\'s own text', () => {
     const g = guardForRender(Q30)!;
     expect(g.restore('a&#8260;b')).toBe('ab');
-    expect(g.restore('a&#8260b')).toBe('ab');
-    expect(g.restore('a&#8260')).toBe('a');
+    expect(g.restore('a&#8260b')).toBe('a&#8260b'); // no semicolon: not ours
+    expect(g.restore('a&#8260')).toBe('a&#8260');
     expect(g.restore('a&#82601;b &#8261; &#826;')).toBe('a&#82601;b &#8261; &#826;');
     expect(g.restore('')).toBe('');
+    // A reference typed without its semicolon, in raw HTML and in text, next to a 30-deep line, reads as main reads it.
+    const typed = '<div>\n&#8260 x\n</div>\n\npara &#8260 and &#8260\n\n' + Q30;
+    const html = renderMarkdown(typed);
+    expect(html).toContain('<div>\n&#8260 x\n</div>');
+    expect(html).toContain((marked.parse('para &#8260 and &#8260') as string).trim().replace(/^<p>|<\/p>$/g, ''));
   });
   it('is put back where marked shows the text as written: inline code, a link title, a link text and an HTML tag that cross lines', () => {
     const cases: Record<string, string> = {

@@ -150,8 +150,9 @@ export function guardForRender(text: string): RenderGuard | null {
   let id = 8260;
   while (used.has(id)) id++;
   const standIn = `&#${id}`;
-  // A stand-in that marked's autolink trimming left without its ";" is restored too.
-  const re = new RegExp(`&#${id}(?:;|(?!\\d))`, 'g');
+  // Only the exact reference the guard inserted is removed. It always keeps its ";": it stands before a marker at the
+  // start of a line, never at the end of an address, so nothing of marked's can trim it.
+  const re = new RegExp(`&#${id};`, 'g');
   return {
     text: applyPlan(text, ins, `${standIn};`),
     restore: (s) => (s ? s.replace(re, '') : s),
