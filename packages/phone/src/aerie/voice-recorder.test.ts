@@ -97,6 +97,20 @@ describe('the mic lets go: cancel', () => {
   });
 });
 
+describe('leaving while the words are being turned into text', () => {
+  it('sends the cancel for that recording (so the server stops the transcription), drops the late words, and goes idle', async () => {
+    const id = await startVoiceRecording();
+    stopVoiceRecording();
+    await flush();
+    expect(getState().transcription.status).toBe('processing');
+    expect(framesOf('voice_stop')).toEqual([{ type: 'voice_stop', recordingId: id }]);
+    cancelVoiceRecording();
+    expect(framesOf('voice_cancel')).toEqual([{ type: 'voice_cancel', recordingId: id }]);
+    expect(getState().transcription).toEqual({ status: 'idle' });
+    expect(ownsRecording(id)).toBe(false); // the words that arrive later are not shown
+  });
+});
+
 describe('the server ends a recording', () => {
   it.each(['idle', 'too_long', 'busy', 'lost', 'too_fast', 'server_busy'] as const)('%s: the recorder stops, the mic is released, nothing more is sent, and the reason is kept for the sentence', async (reason) => {
     const id = await startVoiceRecording();
