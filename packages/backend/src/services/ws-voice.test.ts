@@ -13,6 +13,7 @@ vi.mock('../config.js', async () => {
     integrations: { browser_url: '', mind_cloud: { enabled: false, mcp_url: '', mind_id: '' } },
     server: { host: '127.0.0.1', port: 3099, db_path: ':memory:' }, auth: { password: '' }, agent: { model: 'm', model_autonomous: '', cwd: '/tmp/home', app_write: true },
     cors: { origins: [] },
+    voice: { enabled: true, elevenlabs_voice_id: '' },
     discord: actual.normalizeDiscordConfig({}, '/srv/home', { warn: () => {} }),
   };
   return { ...actual, getSanctumConfig: () => h.cfg };
@@ -20,13 +21,15 @@ vi.mock('../config.js', async () => {
 
 import { initDb } from './db.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
-import { MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, voiceLedger } from './voice-recording.js';
+import { MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, voiceLedger, voiceTuning } from './voice-recording.js';
+import { VoiceService } from './voice.js';
 
 const realSetTimeout = globalThis.setTimeout;
 const agent = { getPresenceStatus: () => 'active' } as any;
 let server: http.Server;
 let wss: ReturnType<typeof createWebSocketServer>;
 let port = 0;
+let stubService: any;
 
 /** Transcriptions the stub saw: the bytes of each, and how many ran at the same time. */
 const stub = {
@@ -46,7 +49,7 @@ beforeAll(async () => {
   wss = createWebSocketServer(server, agent);
   await new Promise<void>((ok) => server.listen(0, '127.0.0.1', () => ok()));
   port = (server.address() as AddressInfo).port;
-  setVoiceService({
+  setVoiceService(stubService = {
     canTranscribe: true, canAnalyzeProsody: false, canTTS: false,
     transcribe: async (buf: Buffer) => {
       stub.calls.push(buf.length);
@@ -112,7 +115,7 @@ describe('voice frames through the real handler', () => {
     for (let i = 0; i < 700; i++) s.send({ type: 'voice_audio', recordingId: 'r1', data: b64(1) });
     s.send({ type: 'voice_stop', recordingId: 'r1' });
     await s.settle();
-    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited').length).toBeGreaterThanOrEqual(100);
+    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited').length).toBeGreaterThanOrEqual(50); // the first refusals only end the recording, with no second reply
     expect(stub.calls).toEqual([]); // the stop was itself past the allowance
   });
 
@@ -292,7 +295,7 @@ describe('what the process holds when clients reconnect and record again and aga
     extra.send({ type: 'voice_start', recordingId: 'extra' });
     extra.send({ type: 'voice_audio', recordingId: 'extra', data: b64(1000) });
     extra.send({ type: 'voice_stop', recordingId: 'extra' });
-    const told = await extra.until((m) => m.reason === 'busy');
+    const told = await extra.until((m) => m.reason === 'server_busy');
     expect(told.recordingId).toBe('extra');
     expect(stub.calls).toHaveLength(MAX_TRANSCRIPTIONS_IN_FLIGHT);
     release();
@@ -309,7 +312,11 @@ describe('what the process holds when clients reconnect and record again and aga
     s.send({ type: 'voice_stop', recordingId: 'slow' });
     await waitUntil(() => stub.calls.length === 1);
     expect(voiceLedger.held).toBe(5000);
-    vi.advanceTimersByTime(VOICE_TRANSCRIBE_TIMEOUT_MS + 1);
+    expect(VOICE_TRANSCRIBE_TIMEOUT_MS).toBe(300_000);
+    vi.advanceTimersByTime(299_999);
+    await new Promise((ok) => realSetTimeout(ok, 30));
+    expect(s.statuses().filter((m) => m.reason === 'failed')).toEqual([]); // not before the limit (a 30 minute limit would pass the rest of this test)
+    vi.advanceTimersByTime(2);
     const told = await s.until((m) => m.reason === 'failed');
     expect(told.error).toBe('Transcription failed'); // never the provider's own words
     await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
@@ -336,5 +343,75 @@ describe('a recorder that sends faster than the allowance', () => {
     s.send({ type: 'voice_stop', recordingId: 'exact' });
     await waitUntil(() => stub.calls.length === 1);
     expect(stub.calls).toEqual([1198]);
+  });
+});
+
+describe('refusals for rate, and a stop', () => {
+  it('a refused audio frame is answered once, by ending the recording, never with a second rate_limited as well; a few are tolerated first', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'edge' });
+    for (let i = 0; i < 599; i++) s.send({ type: 'voice_audio', recordingId: 'edge', data: b64(2) });
+    for (let i = 0; i < 3; i++) s.send({ type: 'voice_audio', recordingId: 'edge', data: b64(2) }); // refused, tolerated, dropped
+    s.send({ type: 'voice_stop', recordingId: 'edge' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(stub.calls).toEqual([1198]); // the recording went on, minus the three dropped frames
+    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited')).toEqual([]);
+    expect(s.statuses().filter((m) => m.reason === 'too_fast')).toEqual([]);
+  });
+  it('past the tolerance the recording ends with too_fast and no rate_limited reply goes with it', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'edge2' });
+    for (let i = 0; i < 599; i++) s.send({ type: 'voice_audio', recordingId: 'edge2', data: b64(2) });
+    for (let i = 0; i < 6; i++) s.send({ type: 'voice_audio', recordingId: 'edge2', data: b64(2) });
+    await s.settle();
+    expect(s.statuses().filter((m) => m.reason === 'too_fast')).toHaveLength(1);
+    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited')).toEqual([]);
+  });
+  it('a stop that names the open recording is taken even when the general 120 a minute is spent; any other stop is still counted', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'calm' });
+    s.send({ type: 'voice_audio', recordingId: 'calm', data: b64(40) });
+    for (let i = 0; i < 125; i++) s.send({ type: 'ping' });
+    s.send({ type: 'voice_stop', recordingId: 'someone-else' });
+    await s.until((m) => m.type === 'error' && m.code === 'rate_limited');
+    s.send({ type: 'voice_stop', recordingId: 'calm' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(stub.calls).toEqual([40]);
+    expect(s.statuses().filter((m) => m.reason === 'idle')).toEqual([]);
+  });
+});
+
+describe('a provider request that never answers, over a real connection', () => {
+  it('is cancelled at the timeout: the stub server sees the connection close (the abort signal reaches the real request)', async () => {
+    const seen = { open: 0, closed: 0, bytes: 0 };
+    const stubServer = http.createServer((req) => {
+      seen.open++;
+      req.on('data', (c) => { seen.bytes += c.length; });
+      req.socket.once('close', () => { seen.closed++; }); // the connection itself, not the end of the request body
+      // never answers
+    });
+    await new Promise<void>((ok) => stubServer.listen(0, '127.0.0.1', () => ok()));
+    const real = new VoiceService() as any;
+    real.groqKey = 'test-key-not-real';
+    real.whisperUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}/`;
+    setVoiceService(real);
+    const before = voiceTuning.transcribeMs;
+    voiceTuning.transcribeMs = 400;
+    try {
+      const s = await connect();
+      s.send({ type: 'voice_start', recordingId: 'real' });
+      s.send({ type: 'voice_audio', recordingId: 'real', data: b64(20_000) });
+      s.send({ type: 'voice_stop', recordingId: 'real' });
+      await waitUntil(() => seen.open === 1 && seen.bytes > 0);
+      const told = await s.until((m) => m.reason === 'failed');
+      expect(told.error).toBe('Transcription failed');
+      await waitUntil(() => seen.closed === 1, 2000); // the upload did not keep running after the timeout
+      await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+    } finally {
+      voiceTuning.transcribeMs = before;
+      stubServer.closeAllConnections?.();
+      await new Promise<void>((ok) => stubServer.close(() => ok()));
+      setVoiceService(stubService);
+    }
   });
 });
