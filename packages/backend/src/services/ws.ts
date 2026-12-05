@@ -75,6 +75,12 @@ const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
 // The per-recording voice limits (idle time, bytes, chunks, length, frames a minute) live in voice-recording.ts, which this module uses for every socket.
 export { VOICE_IDLE_MS, MAX_RECORDING_BYTES, VOICE_MAX_MS, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, SOCKET_AUDIO_BUDGET_BYTES, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS } from './voice-recording.js';
+/**
+ * A socket that is refusing frames (too many, too big, not JSON) tells the client so at most once per this many ms, per kind of refusal; the
+ * other refused frames are dropped without a word. One reply per refused frame turned a flood of frames into a flood of replies (20,000 frames
+ * drew 19,892 replies and kept the server busy for 30 s).
+ */
+export const RATE_LIMITED_REPLY_MS = 1000;
 const COOKIE_NAME = 'sanctum_session';
 
 interface ExtendedWebSocket extends WebSocket {
@@ -89,6 +95,8 @@ interface ExtendedWebSocket extends WebSocket {
   messageCount: number;
   messageWindowStart: number;
   prosodyAbort: AbortController | null;
+  /** When each kind of refusal (an error code) was last answered on this socket, for RATE_LIMITED_REPLY_MS. */
+  refusedAt: Map<string, number>;
   /** Tenant mode: the tenant this socket was upgraded for. Set once at connection, never reassigned. */
   tenant?: TenantRuntime;
 }
@@ -261,6 +269,14 @@ function sendError(ws: WebSocket, code: string, message: string): void {
   ws.send(JSON.stringify(msg));
 }
 
+/** Answer a REFUSED frame: at most one reply per RATE_LIMITED_REPLY_MS per code on this socket; any other refused frame is dropped silently. */
+export function refuseFrame(ws: ExtendedWebSocket, code: string, message: string, now = Date.now()): void {
+  const last = ws.refusedAt.get(code);
+  if (last !== undefined && now - last < RATE_LIMITED_REPLY_MS) return;
+  ws.refusedAt.set(code, now);
+  if (ws.readyState === WebSocket.OPEN) sendError(ws, code, message);
+}
+
 // Per tenant in tenant mode (each tenant's own keys); the one module value otherwise.
 const voiceLocal = tenantLocal<VoiceService | null>(() => null);
 const voiceInstance = (): VoiceService | null => voiceLocal.get();
@@ -412,6 +428,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     extWs.messageCount = 0;
     extWs.messageWindowStart = Date.now();
     extWs.prosodyAbort = null;
+    extWs.refusedAt = new Map();
 
     registry.add(extWs.userId, extWs);
 
@@ -441,6 +458,17 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
       extWs.isAlive = true;
     });
 
+    // The general allowance: 120 frames in a minute (a fixed window). False when this frame is over it.
+    const countGeneral = (): boolean => {
+      const now = Date.now();
+      if (now - extWs.messageWindowStart > 60000) {
+        extWs.messageCount = 0;
+        extWs.messageWindowStart = now;
+      }
+      extWs.messageCount++;
+      return extWs.messageCount <= 120;
+    };
+
     // Message handler
     extWs.on('message', bind(async (data: Buffer) => {
       try {
@@ -453,7 +481,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           msgType = peek?.type;
           peekId = peek?.recordingId;
         } catch {
-          sendError(extWs, 'invalid_message', 'Invalid JSON');
+          // Not JSON: counted like any other frame (a flood of them is limited), and answered at most once a second.
+          if (!countGeneral()) refuseFrame(extWs, 'rate_limited', 'Too many messages');
+          else refuseFrame(extWs, 'invalid_message', 'Invalid JSON');
           return;
         }
 
@@ -465,7 +495,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
             // The open recording is missing frames now: a few are dropped, past that it ends with the true reason. Either way that is
             // the whole answer for an audio frame (no second 'rate_limited' on top).
             if (msgType === 'voice_audio' && extWs.voice.refusedForRate() !== 'none') return;
-            sendError(extWs, 'rate_limited', 'Too many messages');
+            refuseFrame(extWs, 'rate_limited', 'Too many messages');
             return;
           }
         }
@@ -475,26 +505,20 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
 
         // Rate limit (120 msgs/min, exempt system messages)
         if (msgType !== 'pong' && msgType !== 'visibility' && msgType !== 'voice_audio' && !stopsOpenRecording) {
-          const now = Date.now();
-          if (now - extWs.messageWindowStart > 60000) {
-            extWs.messageCount = 0;
-            extWs.messageWindowStart = now;
-          }
-          extWs.messageCount++;
-          if (extWs.messageCount > 120) {
-            sendError(extWs, 'rate_limited', 'Too many messages');
+          if (!countGeneral()) {
+            refuseFrame(extWs, 'rate_limited', 'Too many messages');
             return;
           }
         }
 
         const maxSize = msgType === 'voice_audio' ? MAX_VOICE_MESSAGE_SIZE : MAX_TEXT_MESSAGE_SIZE;
         if (data.length > maxSize) {
-          sendError(extWs, 'message_too_large', `Message exceeds ${maxSize / 1024}KB limit`);
+          refuseFrame(extWs, 'message_too_large', `Message exceeds ${maxSize / 1024}KB limit`);
           return;
         }
 
         const clientMsg = JSON.parse(rawMessage) as ClientMessage;
-        if (!clientMsg || typeof clientMsg !== 'object') { sendError(extWs, 'invalid_message', 'Invalid message'); return; }
+        if (!clientMsg || typeof clientMsg !== 'object') { refuseFrame(extWs, 'invalid_message', 'Invalid message'); return; }
 
         switch (clientMsg.type) {
           case 'ping':
@@ -648,7 +672,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         }
       } catch (error) {
         console.error('Error processing WebSocket message:', error);
-        sendError(extWs, 'invalid_message', 'Invalid message format');
+        refuseFrame(extWs, 'invalid_message', 'Invalid message format');
       }
     }));
 
