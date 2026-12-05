@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { marked } from 'marked';
 import { MARKDOWN_CASES } from './markdownCases';
-import { guardForRender, guardMarkdownDepth, MAX_CONTAINER_DEPTH } from './markdownGuard';
+import { guardForRender, planGuard, MAX_CONTAINER_DEPTH } from './markdownGuard';
 
 // No jsdom in this repo and DOMPurify has no sanitize() without a DOM: it is replaced by identity here, so these tests
 // cover marked, the guard and the fallback's own escaping, not DOMPurify's filtering.
@@ -9,6 +9,9 @@ vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
 
 import DOMPurify from 'dompurify';
 import { renderMarkdown, escapeToHtml } from './markdown';
+
+// The text with the backslash each over-limit marker needs (guardForRender writes it as a reference).
+const guarded = (t: string) => guardForRender(t)?.text.replaceAll('&#8260;', '\\') ?? t;
 
 const timed = <T,>(fn: () => T): [T, number] => {
   const t = performance.now();
@@ -35,42 +38,42 @@ describe('the three small messages that used to take the thread down', () => {
   });
 });
 
-describe('guardMarkdownDepth', () => {
+describe('the guard', () => {
   it('returns the very same string for every ordinary message', () => {
     for (const [name, text] of Object.entries(MARKDOWN_CASES)) {
-      expect(guardMarkdownDepth(text), name).toBe(text);
+      expect(guarded(text), name).toBe(text);
     }
   });
   it('leaves a stack of exactly the limit alone and escapes the next marker', () => {
     const ok = '> '.repeat(MAX_CONTAINER_DEPTH) + 'x';
-    expect(guardMarkdownDepth(ok)).toBe(ok);
+    expect(guarded(ok)).toBe(ok);
     const over = '> '.repeat(MAX_CONTAINER_DEPTH + 1) + 'x';
-    expect(guardMarkdownDepth(over)).toBe('> '.repeat(MAX_CONTAINER_DEPTH) + '\\> x');
+    expect(guarded(over)).toBe('> '.repeat(MAX_CONTAINER_DEPTH) + '\\> x');
   });
   it('handles each marker kind and mixed stacks', () => {
     for (const m of ['*', '-', '+']) {
-      expect(guardMarkdownDepth(`${m} `.repeat(30) + 'x')).toBe(`${m} `.repeat(24) + `\\${m} ` + `${m} `.repeat(5) + 'x');
+      expect(guarded(`${m} `.repeat(30) + 'x')).toBe(`${m} `.repeat(24) + `\\${m} ` + `${m} `.repeat(5) + 'x');
     }
-    expect(guardMarkdownDepth('1. '.repeat(26) + 'x')).toBe('1. '.repeat(24) + '1\\. 1. x');
-    expect(guardMarkdownDepth('1) '.repeat(26) + 'x')).toBe('1) '.repeat(24) + '1\\) 1) x');
-    expect(guardMarkdownDepth('>'.repeat(30))).toBe('>'.repeat(24) + '\\' + '>'.repeat(6));
-    expect(guardMarkdownDepth('>\t-\t1. '.repeat(10) + 'x')).toContain('\\');
+    expect(guarded('1. '.repeat(26) + 'x')).toBe('1. '.repeat(24) + '1\\. 1. x');
+    expect(guarded('1) '.repeat(26) + 'x')).toBe('1) '.repeat(24) + '1\\) 1) x');
+    expect(guarded('>'.repeat(30))).toBe('>'.repeat(24) + '\\' + '>'.repeat(6));
+    expect(guarded('>\t-\t1. '.repeat(10) + 'x')).toContain('\\');
   });
   it('neutralises a deep line in a fence too, and renderMarkdown puts the code back exactly as written', () => {
     const deep = '> '.repeat(40) + 'x';
     const fenced = '```\n' + deep + '\n```';
-    expect(guardMarkdownDepth(fenced)).toContain('\\>');
+    expect(guarded(fenced)).toContain('\\>');
     expect(renderMarkdown(fenced)).toBe(marked.parse(fenced));
-    expect(guardMarkdownDepth('```\n```\n' + deep)).toContain('\\>');
+    expect(guarded('```\n```\n' + deep)).toContain('\\>');
   });
   it('leaves horizontal rules of any length alone', () => {
     for (const r of ['* * *', '- - -', '_ _ _', '* '.repeat(5000), '- '.repeat(5000).trimEnd(), '_ '.repeat(5000)]) {
-      expect(guardMarkdownDepth(r)).toBe(r);
+      expect(guarded(r)).toBe(r);
     }
   });
   it('does not touch a marker that has no space after it', () => {
     const t = '*bold* ' + '-x '.repeat(40);
-    expect(guardMarkdownDepth(t)).toBe(t);
+    expect(guarded(t)).toBe(t);
   });
   it('is linear: 1,000,000 markers and other long lines finish far under the bound', () => {
     const shapes: Record<string, string> = {
@@ -86,7 +89,7 @@ describe('guardMarkdownDepth', () => {
       'a million digits': '1'.repeat(1_000_000) + '. x',
     };
     for (const [name, text] of Object.entries(shapes)) {
-      const [, ms] = timed(() => guardMarkdownDepth(text));
+      const [, ms] = timed(() => planGuard(text));
       expect(ms, name).toBeLessThan(1500);
     }
   });
@@ -100,12 +103,12 @@ describe('inputs that used to slip past the guard', () => {
   };
   it('lone carriage returns end a line, as they do for marked', () => {
     rendersAsMarkdown('hello\r' + '* '.repeat(3000) + 'x');
-    expect(guardMarkdownDepth('a\r' + '> '.repeat(30) + 'x')).toBe('a\r' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
-    expect(guardMarkdownDepth('a\r\n' + '> '.repeat(30) + 'x')).toBe('a\r\n' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
+    expect(guarded('a\r' + '> '.repeat(30) + 'x')).toBe('a\r' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
+    expect(guarded('a\r\n' + '> '.repeat(30) + 'x')).toBe('a\r\n' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
   });
   it('a backtick in a fence info string is not a fence', () => {
     rendersAsMarkdown('```a`\n' + '* '.repeat(3000) + 'x');
-    expect(guardMarkdownDepth('```a`\n' + D2())).toContain('\\');
+    expect(guarded('```a`\n' + D2())).toContain('\\');
   });
   it('a ``` inside an HTML block is not a fence', () => {
     rendersAsMarkdown('<div>\n```\n</div>\n\n' + '* '.repeat(3000) + 'x');
