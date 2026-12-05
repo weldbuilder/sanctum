@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { VOICE_REFUSED_FRAMES_TOLERATED, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { VOICE_REFUSED_FRAMES_TOLERATED, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 // Each recording gets its own process ledger, so a job a test leaves running does not count against the next test.
@@ -10,15 +10,6 @@ describe('recording ids', () => {
   it('accepts short plain ids and refuses everything else', () => {
     for (const ok of ['a', 'rec-1', 'A_b-9', 'x'.repeat(64)]) expect(validRecordingId(ok), ok).toBe(true);
     for (const bad of ['', ' ', 'a b', 'x'.repeat(65), 'a/b', '<b>', 'é', 7, null, {}, ['a']]) expect(validRecordingId(bad), String(bad)).toBe(false);
-  });
-  it('a frame without an id names the open recording; one with an id must match and be well formed', () => {
-    expect(namesOpenRecording('r1', undefined)).toBe(true);
-    expect(namesOpenRecording(undefined, undefined)).toBe(true);
-    expect(namesOpenRecording('r1', 'r1')).toBe(true);
-    expect(namesOpenRecording('r1', 'r2')).toBe(false);
-    expect(namesOpenRecording(undefined, 'r1')).toBe(false);
-    expect(namesOpenRecording('r1', 'bad id')).toBe(false);
-    expect(namesOpenRecording('r1', null)).toBe(false);
   });
 });
 
@@ -49,6 +40,7 @@ describe('VoiceRecording ids', () => {
     r.start('ok');
     r.audio('no good', chunk(10));
     expect(r.stop('no good')).toBeNull();
+    expect(r.stop(null)).toBeNull();
     expect(r.chunks).toHaveLength(0);
     expect(r.open).toBe(true);
   });
@@ -57,6 +49,7 @@ describe('VoiceRecording ids', () => {
     r.audio(undefined, chunk(3));
     expect(r.chunks).toHaveLength(0);
     r.start(undefined);
+    r.audio('named', chunk(3)); // an id the open recording does not have
     r.audio(undefined, chunk(3));
     expect(r.stop(undefined)?.length).toBe(1);
     expect(r.stop(undefined)).toBeNull();

@@ -40,16 +40,6 @@ export function validRecordingId(id: unknown): id is string {
 }
 
 /**
- * Does a frame belong to the recording that is open? A frame that carries no id always does (older clients).
- * A frame that carries an id must carry the open recording's id, and be well formed.
- */
-export function namesOpenRecording(openId: string | undefined, given: unknown): boolean {
-  if (given === undefined) return true;
-  if (!validRecordingId(given)) return false;
-  return openId === given;
-}
-
-/**
  * What the whole process may hold for transcription, however many sockets there are, and counting recordings whose socket has since closed
  * (a closed socket's transcription is let finish and post, as it always was, so it must stay inside these numbers).
  * Three at once and three recordings' worth of audio: sized for a household (a few people, a few devices), not a service. It lets a person
@@ -145,7 +135,7 @@ export class VoiceRecording {
 
   /** Add a chunk if it belongs to the open recording. */
   audio(id: unknown, data: Buffer): void {
-    if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return; }
+    if (!this.namesOpen(id)) { this.noteUnknown(id); return; }
     if (data.length === 0) return; // empty chunks hold nothing and keep nothing alive
     if (Date.now() - this.startedAt > VOICE_MAX_MS || this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
       this.end('too_long');
@@ -166,7 +156,7 @@ export class VoiceRecording {
    * The caller gives what it got to `inTurn`.
    */
   stop(id: unknown): Buffer[] | null {
-    if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return null; }
+    if (!this.namesOpen(id)) { this.noteUnknown(id); return null; }
     if (this.chunks.length > 0 && this.inFlight && this.waiting) { this.end('busy'); return null; }
     // The whole process has room for it, or it is refused (ended 'busy', audio dropped) rather than held.
     if (this.bytes > 0 && !this.ledger.admit(this.bytes, !this.inFlight)) { this.end('server_busy'); return null; }
@@ -188,9 +178,10 @@ export class VoiceRecording {
     return 'dropped';
   }
 
-  /** Does a frame carrying this id (or none) belong to the recording that is open right now? */
+  /** Does a frame carrying this id (or none, as older clients send) belong to the recording that is open right now? An id must be well formed and match. */
   namesOpen(id: unknown): boolean {
-    return this.open && namesOpenRecording(this.id, id);
+    if (!this.open) return false;
+    return id === undefined || (validRecordingId(id) && id === this.id);
   }
 
   /**
