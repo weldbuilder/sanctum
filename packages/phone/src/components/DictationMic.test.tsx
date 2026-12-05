@@ -250,3 +250,22 @@ describe('the voice line on screen', () => {
     expect(vars['--float-reserve']).toBeUndefined();
   });
 });
+
+describe('a double mount (React StrictMode in a development build mounts, lets go and mounts again)', () => {
+  it('leaves exactly one let-go set of listeners, one liveness watch for a recording, and everything released at the end', async () => {
+    const first = mount(DictationMic, props());
+    first.unmount(); // StrictMode's simulated unmount
+    expect([...(docListeners.visibilitychange ?? [])].length).toBe(0);
+    expect([...(winListeners.pagehide ?? [])].length).toBe(0);
+    view = mount(DictationMic, props()); // and the real mount
+    expect(docListeners.visibilitychange.length).toBe(1);
+    expect(winListeners.pagehide.length).toBe(1);
+    expect(winListeners.offline.length).toBe(1);
+    await startRecording();
+    expect(watches.filter((w) => !w.stopped).length).toBe(1);
+    doc.visibilityState = 'hidden'; fire(docListeners, 'visibilitychange');
+    expect(streams[0].live).toBe(false);
+    expect(watches.every((w) => w.stopped)).toBe(true);
+    expect(framesOf('voice_cancel').length).toBe(1);
+  });
+});
