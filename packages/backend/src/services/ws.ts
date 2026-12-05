@@ -73,6 +73,14 @@ function getAllowedOrigins(): string[] {
 
 const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
+/**
+ * The most the socket library will accept in ONE frame before it closes that socket with 1009, without reading the rest. Its own default is 100 MiB,
+ * and every frame was turned into a string and parsed before the checks above. The largest frame anything legitimate sends is a voice chunk, which
+ * the app itself caps at 512 KB (MAX_VOICE_MESSAGE_SIZE; the real rooms and phone chunks are 4 to 21 KB: 250 ms and 1 s of opus). Every other frame
+ * (messages, reads, reactions) is capped at 10 KB. This is twice the largest, so a frame between the app's limit and this still gets the
+ * `message_too_large` reply and keeps its socket.
+ */
+export const WS_MAX_PAYLOAD_BYTES = 2 * MAX_VOICE_MESSAGE_SIZE;
 // The per-recording voice limits (idle time, bytes, chunks, length, frames a minute) live in voice-recording.ts, which this module uses for every socket.
 export { VOICE_IDLE_MS, MAX_RECORDING_BYTES, VOICE_MAX_MS, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, SOCKET_AUDIO_BUDGET_BYTES, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS } from './voice-recording.js';
 /**
@@ -372,7 +380,7 @@ export function setGatewayServices(services: GatewayServices): void {
 }
 
 export function createWebSocketServer(server: HTTPServer, agentService?: AgentService, orchestratorParam?: Orchestrator): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYTES });
   // (Tenant mode: no process-level agent; each connection uses its own tenant's, below.)
   const processAgent = tenancyEnabled() ? null : (agentService ?? new AgentService());
 

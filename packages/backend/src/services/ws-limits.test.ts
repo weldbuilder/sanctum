@@ -19,7 +19,7 @@ vi.mock('../config.js', async () => {
 });
 
 import { initDb } from './db.js';
-import { createWebSocketServer, RATE_LIMITED_REPLY_MS } from './ws.js';
+import { createWebSocketServer, RATE_LIMITED_REPLY_MS, WS_MAX_PAYLOAD_BYTES } from './ws.js';
 
 const realSetTimeout = globalThis.setTimeout;
 const agent = { getPresenceStatus: () => 'active' } as any;
@@ -44,7 +44,7 @@ afterAll(async () => {
   await new Promise<void>((ok) => server.close(() => ok()));
 });
 
-interface Sock { ws: WebSocket; got: any[]; closed: { code: number; reason: string } | null; send: (m: unknown) => void; raw: (s: string) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; settle: () => Promise<void>; errors: (code: string) => any[] }
+interface Sock { ws: WebSocket; got: any[]; closed: { code: number; reason: string } | null; send: (m: unknown) => void; raw: (s: string) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; settle: () => Promise<void>; gone: () => Promise<void>; errors: (code: string) => any[] }
 const sockets: Sock[] = [];
 function dial(): Promise<Sock> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: 'http://localhost:5173' } });
@@ -60,6 +60,7 @@ function dial(): Promise<Sock> {
     }),
     // Over its allowance a socket gets no pong either, so wait for the server to drain what was sent: until no message has arrived for 150 ms.
     settle: async () => { let n = -1; while (n !== got.length) { n = got.length; await new Promise((ok) => realSetTimeout(ok, 150)); } },
+    gone: () => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (sock.closed) ok(); else if (Date.now() - t0 > 6000) bad(new Error('socket did not close')); else realSetTimeout(tick, 5); }; tick(); }),
     errors: (code) => got.filter((m) => m.type === 'error' && m.code === code),
   };
   ws.on('message', (d) => { got.push(JSON.parse(String(d))); });
@@ -128,5 +129,58 @@ describe('a refused frame is answered at most once a second', () => {
     await quiet.until((m) => m.type === 'pong');
     for (let i = 0; i < 300; i++) quiet.send({ type: 'request_status_nothing' });
     await quiet.until((m) => m.type === 'error' && m.code === 'rate_limited');
+  });
+});
+
+describe('the size of one frame', () => {
+  const padded = (type: string, bytes: number, extra: object = {}) => {
+    const base = JSON.stringify({ type, ...extra, data: '' });
+    return JSON.stringify({ type, ...extra, data: 'A'.repeat(bytes - base.length) });
+  };
+
+  it('the payload cap is 1 MiB: twice the 512 KB voice chunk limit, the biggest legitimate frame', () => {
+    expect(WS_MAX_PAYLOAD_BYTES).toBe(1024 * 1024);
+  });
+
+  it('a voice chunk of exactly 512 KB is taken (no reply, socket stays); a frame of 10 KB of another kind is taken', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'r1' });
+    s.raw(padded('voice_audio', 512 * 1024, { recordingId: 'r1' }));
+    s.raw(padded('canvas_list', 10 * 1024));
+    await s.settle();
+    expect(s.errors('message_too_large')).toEqual([]);
+    expect(s.closed).toBeNull();
+  });
+
+  it('a frame between the app limit and the cap gets message_too_large and the socket stays up', async () => {
+    const s = await connect();
+    s.raw(padded('voice_audio', 600 * 1024));
+    s.raw(padded('message', 900 * 1024));
+    await s.until((m) => m.type === 'error' && m.code === 'message_too_large');
+    await s.settle();
+    expect(s.closed).toBeNull();
+    s.send({ type: 'ping' });
+    await s.until((m) => m.type === 'pong');
+  });
+
+  it('a frame over the cap closes that socket with 1009 and touches no other', async () => {
+    const victim = await connect();
+    const other = await connect();
+    victim.raw(padded('voice_audio', WS_MAX_PAYLOAD_BYTES + 1));
+    await victim.gone();
+    expect(victim.closed!.code).toBe(1009);
+    expect(other.closed).toBeNull();
+    other.send({ type: 'ping' });
+    await other.until((m) => m.type === 'pong');
+    // the server is still taking new connections
+    const again = await connect();
+    expect(again.closed).toBeNull();
+  });
+
+  it('a 5 MB frame is cut off at the cap (the server never holds the rest as one string)', async () => {
+    const s = await connect();
+    s.raw(padded('message', 5 * 1024 * 1024));
+    await s.gone();
+    expect(s.closed!.code).toBe(1009);
   });
 });
