@@ -40,7 +40,7 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
 
   // The mic lets go: leaving Messages (Back, Home, the Lock control, another app), hiding the page, closing, or leaving while the permission
   // prompt is up. The recording is cancelled and thrown away: the tracks end, nothing reaches the speech service, the box stays as it was.
-  useEffect(() => { if (!active) cancelVoiceRecording(); }, [active]);
+  useEffect(() => { if (!active) cancelVoiceRecording(); else void refreshVoiceAvailability(); }, [active]); // coming back to Messages asks the house again: Settings may have changed
   useEffect(() => {
     const letGo = () => cancelVoiceRecording();
     const onVisibility = () => { if (document.visibilityState === 'hidden') letGo(); };

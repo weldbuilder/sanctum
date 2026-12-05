@@ -182,19 +182,33 @@ describe('the words', () => {
   });
 });
 
+describe('coming back to Messages asks the house again', () => {
+  it('each time Messages comes in front, the voice status is read again (a Settings change shows without a reload)', async () => {
+    view = mount(DictationMic, props({ active: false }));
+    const before = refreshed;
+    view.rerender(props({ active: true }));
+    expect(refreshed).toBe(before + 1);
+    view.rerender(props({ active: false }));
+    view.rerender(props({ active: true }));
+    expect(refreshed).toBe(before + 2);
+  });
+});
+
 describe('a marked mic asks again before it answers', () => {
   it.each(['off', 'no_key'])('%s: if the house now says ready (the person switched it on in Settings), the tap records, with no reload', async (kind) => {
     availability = { kind }; nextAvailability = { kind: 'ready' };
     view = mount(DictationMic, props());
+    const asked = refreshed; // (mounting in front reads it once)
     click(mic()); await flush();
-    expect(refreshed).toBe(1);
+    expect(refreshed).toBe(asked + 1);
     expect(store.getState().transcription.status).toBe('recording');
     expect(findAll(view.tree(), (e) => 'data-voice-line' in e.props)).toEqual([]);
   });
   it('and a ready mic does not ask', async () => {
     view = mount(DictationMic, props());
+    const asked = refreshed;
     await startRecording();
-    expect(refreshed).toBe(0);
+    expect(refreshed).toBe(asked);
   });
 });
 
