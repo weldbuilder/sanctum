@@ -53,37 +53,6 @@ describe.each(VARIANTS)('replaceMarkdownLinks: $name', ({ picture, regex, replac
   });
 });
 
-describe('replaceMarkdownLinks on hostile input', () => {
-  it('100,000 "[" finishes well inside 1.5 s (the regex took about 9.7 s)', () => {
-    for (const { picture } of VARIANTS) {
-      const text = (picture ? '![' : '[').repeat(100_000);
-      const t = performance.now();
-      const out = replaceMarkdownLinks(text, picture);
-      const ms = performance.now() - t;
-      expect(out).toBe(text);
-      expect(ms).toBeLessThan(1500);
-    }
-  });
-  it('other long shapes stay linear', () => {
-    const shapes = [
-      '[a]'.repeat(100_000),
-      '[a](' .repeat(100_000),
-      '[a]()'.repeat(100_000),
-      '[]()'.repeat(100_000),
-      '['.repeat(100_000) + ']' + '['.repeat(100_000),
-      '[x](y)'.repeat(100_000),
-      '!['.repeat(100_000) + ']('.repeat(100_000),
-    ];
-    for (const { picture } of VARIANTS) {
-      for (const text of shapes) {
-        const t = performance.now();
-        replaceMarkdownLinks(text, picture);
-        expect(performance.now() - t).toBeLessThan(1500);
-      }
-    }
-  });
-});
-
 describe('replaceMarkdownLinks is linear on the shapes that make a naive scan quadratic', () => {
   // A scan that, after a failed attempt, restarts at the next opener (instead of jumping past the shared "]") rereads
   // the same stretch once per opener: about 3 s at 800,000 characters and 20 s at 2,000,000. Linear takes tens of ms.

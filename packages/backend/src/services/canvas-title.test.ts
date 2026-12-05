@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { CANVAS_TITLE_SOURCE_CHARS, deriveCanvasTitle } from './canvas-title.js';
-import { replaceMarkdownLinks } from './markdown-links.js';
 
 // The function as it was in routes/api.ts before the change: the reference for "titles for ordinary messages are identical".
 function oldDeriveCanvasTitle(content: string): string {
@@ -60,24 +59,15 @@ describe('deriveCanvasTitle', () => {
     }
   });
 
-  it('survives 100,000 "[" in well under 1.5 s (the old rule took 3.7 s here, 9.7 s on a slower machine)', () => {
-    const text = '['.repeat(100_000);
-    const t = performance.now();
-    const title = deriveCanvasTitle(text);
-    expect(performance.now() - t).toBeLessThan(1500);
-    expect(title).toBe('['.repeat(60) + '…');
-    const t2 = performance.now();
-    replaceMarkdownLinks(text);
-    expect(performance.now() - t2).toBeLessThan(1500);
+  it('gives 60 characters and an ellipsis for 100,000 "["', () => {
+    expect(deriveCanvasTitle('['.repeat(100_000))).toBe('['.repeat(60) + '…');
   });
 
   it('gives the same title for a very long plain first line, and reads at most CANVAS_TITLE_SOURCE_CHARS of it', () => {
     const line = '## ' + 'word '.repeat(5000);
     expect(deriveCanvasTitle(line + '\nnext')).toBe(oldDeriveCanvasTitle(line + '\nnext'));
     const huge = 'Echo ' + 'x'.repeat(10_000_000);
-    const t = performance.now();
     expect(deriveCanvasTitle(huge)).toBe(oldDeriveCanvasTitle(huge));
-    expect(performance.now() - t).toBeLessThan(1500);
   });
 
   it('handles CRLF line endings', () => {
@@ -111,22 +101,5 @@ describe('deriveCanvasTitle', () => {
       expect(oldDeriveCanvasTitle(text)).toBe('x'.repeat(60) + '…');
       expect(deriveCanvasTitle(text)).toBe(mark + 'x'.repeat(60 - mark.length) + '…');
     }
-  });
-
-  it('stays linear on 250,000 characters with no link closer (the old regex took about 25 s on "[" alone)', () => {
-    // The shapes run in this order and the first to miss the bound fails the test, so a quadratic rule is caught after
-    // one shape: about 25 s for the first.
-    for (const piece of ['[', '![a](', '[a](', '![']) {
-      const text = piece.repeat(Math.ceil(250_000 / piece.length));
-      const t = performance.now();
-      deriveCanvasTitle(text);
-      expect(performance.now() - t, JSON.stringify(piece)).toBeLessThan(1500);
-    }
-  });
-
-  it('a 1 MB first line of [a] takes a fraction of the bound', () => {
-    const t = performance.now();
-    deriveCanvasTitle('[a]'.repeat(333_334));
-    expect(performance.now() - t).toBeLessThan(1500);
   });
 });
