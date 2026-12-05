@@ -21,6 +21,7 @@ import { getStatus as googleStatus } from './google-auth.js';
 import { checkSummarizerConfig } from './summarizer/config.js';
 import { fallbackReady } from './providers/router.js';
 import { reachable } from './reachable.js';
+import { identityBlanksNow } from './identity/blanks.js';
 
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }
 
@@ -228,7 +229,7 @@ export async function currentSetupStatus(src: SetupSources): Promise<{ items: Se
 }
 
 /** The real sources, from the Express app's services. */
-export function liveSources(locals: Record<string, any>, identityBlanks: () => string[] | null): SetupSources {
+export function liveSources(locals: Record<string, any>): SetupSources {
   return {
     pushConfigured: () => safe(() => !!(locals.pushService as { isConfigured?: () => boolean } | undefined)?.isConfigured?.(), false),
     channel: (id) => {
@@ -236,6 +237,6 @@ export function liveSources(locals: Record<string, any>, identityBlanks: () => s
       return { service: !!svc, connected: safe(() => !!svc?.isConnected?.(), false) };
     },
     revienUp: () => revienReachable(getSanctumConfig().revien.url),
-    identityBlanks,
+    identityBlanks: identityBlanksNow,
   };
 }
