@@ -8,7 +8,7 @@
  *   - The microphone is released when the recording ends for any reason.
  *   - Every frame carries the recording's id, so the server can tell a late frame of an abandoned recording from the open one.
  */
-import type { ClientMessage } from '@sanctum/shared';
+import { VOICE_END_NOTICES, type ClientMessage, type VoiceEndReason } from '@sanctum/shared';
 
 export const CHUNK_READ_MS = 3000;
 export const STOP_WAIT_MS = 3000;
@@ -91,7 +91,7 @@ export class VoiceSession {
     this.maybeFinish();
   }
 
-  /** The server ended the recording (idle, too long): nothing more to send, not even a stop. Release everything. */
+  /** The server ended the recording (the server ended it): nothing more to send, not even a stop. Release everything. */
   serverEndedRecording(): void {
     if (this.finished) return;
     this.serverEnded = true;
@@ -179,18 +179,9 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
 
 // ─── What the person is told when the server ends a recording ───────────────
 
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed';
-
-/** Plain, kind sentences by reason. The server's own wording and any provider text are never shown. */
+/** The sentence for a reason; the server's own wording and any provider text are never shown. */
 export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
-  if (reason === 'idle') return 'The recording stopped because no sound was arriving. Tap the mic to try again.';
-  if (reason === 'too_long') return 'That recording reached the length limit, so it was stopped.';
-  if (reason === 'busy') return 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.';
-  if (reason === 'server_busy') return 'Sanctum is busy turning other recordings into text. Tap the mic to try again in a moment.';
-  if (reason === 'too_fast') return 'That recording was arriving faster than it could be taken in, so it was stopped. Tap the mic to try again.';
-  if (reason === 'failed') return 'That recording could not be turned into text. Tap the mic to try again.';
-  if (reason === 'lost') return 'The connection dropped during that recording, so it was lost. Tap the mic to try again.';
-  return null;
+  return reason ? VOICE_END_NOTICES[reason] ?? null : null;
 }
 
 export interface TranscriptionView {
@@ -204,6 +195,6 @@ export interface TranscriptionView {
 export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string; recordingId?: string }): TranscriptionView {
   if (m.status === 'processing') return { status: 'processing', text: null, error: null, reason: null };
   if (m.status === 'complete') return { status: 'complete', text: m.text ?? null, error: null, reason: null };
-  const reason = m.reason === 'idle' || m.reason === 'too_long' || m.reason === 'busy' || m.reason === 'server_busy' || m.reason === 'lost' || m.reason === 'too_fast' || m.reason === 'failed' ? m.reason : null;
+  const reason = typeof VOICE_END_NOTICES[m.reason as VoiceEndReason] === 'string' ? (m.reason as VoiceEndReason) : null;
   return { status: 'error', text: null, error: m.error ?? 'Transcription failed', reason };
 }

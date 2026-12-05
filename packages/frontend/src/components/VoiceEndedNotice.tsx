@@ -1,5 +1,6 @@
 import React from 'react';
-import { voiceEndedNotice, type VoiceEndReason } from './voiceSession';
+import type { VoiceEndReason } from '@sanctum/shared';
+import { voiceEndedNotice } from './voiceSession';
 
 /** The short sentence shown when the server ended a recording. Same element and class as the composer's other notices. */
 export function VoiceEndedNotice({ reason }: { reason: VoiceEndReason | null | undefined }) {

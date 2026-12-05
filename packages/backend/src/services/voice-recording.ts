@@ -2,6 +2,7 @@
  * One socket's voice recording: the audio held so far and the checks that decide whether a frame may join it.
  * Kept apart from ws.ts so the rules can be tested without a socket. ws.ts owns the wire; this owns the state.
  */
+import type { VoiceEndReason } from '@sanctum/shared';
 
 /** A recording that gets no audio chunk for this long is dropped and its audio freed. */
 export const VOICE_IDLE_MS = 60_000;
@@ -25,15 +26,6 @@ export const VOICE_MAX_MS = 30 * 60_000;
  * starting over would be a way round it. Empty audio frames count too.
  */
 export const VOICE_FRAMES_PER_MIN = 600;
-
-/**
- * Why the server ended a recording itself. The client words its own sentence from this; it never shows server text.
- * 'busy': this connection's own earlier recordings are still being turned into text and there is no room for another.
- * 'server_busy': the whole app is busy turning other recordings into text (the process limits below). 'lost': a frame named a recording this
- * connection never had (the connection dropped and came back mid-recording). 'too_fast': its frames arrived faster than the allowance.
- * 'failed': the speech provider did not turn it into text (or took too long); the audio is dropped.
- */
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed';
 
 /**
  * Most audio one SOCKET may hold at any moment: the open recording plus every finished recording still waiting for, or in, transcription.
