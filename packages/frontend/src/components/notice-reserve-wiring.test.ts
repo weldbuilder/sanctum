@@ -1,15 +1,31 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
-const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
+// These read source text because the test environment cannot mount components or apply CSS; the browser run covers
+// the rest. They catch the edits that would quietly turn the reserve off with every other test green.
+const src = new URL('..', import.meta.url).pathname;
+const files = (dir: string): string[] => readdirSync(dir).flatMap(n => {
+  const p = join(dir, n);
+  return statSync(p).isDirectory() ? files(p) : /\.(tsx?|css)$/.test(n) && !n.includes('.test.') ? [p] : [];
+});
+const bottomPaddings = (body: string) => body.replace(/\/\*[\s\S]*?\*\//g, '').split(';').map(d => d.trim())
+  .filter(d => /^padding(-bottom|-block|-block-end)?\s*:/.test(d));
 
-describe('the message list reserves the composer notice', () => {
-  it('adds --notice-reserve to both bottom paddings, defaulting to 0 so no notice changes nothing', () => {
-    const css = read('./MessageList.tsx');
-    expect(css).toContain('padding: 1.5rem 1rem calc(5.5rem + var(--notice-reserve, 0px));');
-    expect(css).toContain('calc(6rem + env(safe-area-inset-bottom, 0px) + var(--notice-reserve, 0px))');
+describe('the notice reserve wiring', () => {
+  it('each .message-list rule that pads it does so once, adding the reserve last', () => {
+    const rules = files(src).flatMap(f => [...readFileSync(f, 'utf8').matchAll(/(?:^|[\s,}])\.message-list\s*\{([^}]*)\}/g)]
+      .map(m => ({ f, decls: bottomPaddings(m[1]) }))).filter(r => r.decls.length);
+    expect(rules.map(r => r.f.endsWith('/components/MessageList.tsx'))).toEqual([true, true]);
+    for (const r of rules) {
+      expect(r.decls).toHaveLength(1); // a second one in the same rule would win
+      expect(r.decls[0]).toMatch(/\+ var\(--notice-reserve, 0px\)\)$/);
+    }
   });
-  it('the composer watches its own notices', () => {
-    expect(read('./Composer.tsx')).toContain('watchNoticeReserve(composerRef.current)');
+
+  it('the composer hands its own element to the watcher once, on mount', () => {
+    const c = readFileSync(new URL('./Composer.tsx', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+    expect(c).toMatch(/<div\s+ref=\{composerRef\}\s+className=\{`composer/);
+    expect(c).toContain('useEffect(() => (composerRef.current ? watchNoticeReserve(composerRef.current) : undefined), []);');
   });
 });

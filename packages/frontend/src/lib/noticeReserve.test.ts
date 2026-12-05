@@ -1,74 +1,155 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { noticeReserve, atBottom, syncNoticeReserve, NOTICE_RESERVE_VAR } from './noticeReserve';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { watchNoticeReserve, NOTICE_RESERVE_VAR } from './noticeReserve';
 
-afterEach(() => vi.unstubAllGlobals());
-
-function setup(opts: { scrollTop: number; notices: number[]; margin?: number }) {
-  const vars = new Map<string, string>();
-  const list = { scrollHeight: 1000, clientHeight: 400, scrollTop: opts.scrollTop };
-  const area = {
-    style: {
-      getPropertyValue: (k: string) => vars.get(k) ?? '',
-      setProperty: (k: string, v: string) => {
-        vars.set(k, v);
-        // the list's padding grows with the reserve, so its scroll height does too
-        list.scrollHeight = 1000 + parseFloat(v);
-      },
-      removeProperty: (k: string) => { vars.delete(k); list.scrollHeight = 1000; },
-    },
-    querySelector: () => list,
+// The test environment has no DOM, so this is a small stand-in: only the two selectors the code means match anything,
+// and the list's scroll height follows the published padding the way a browser's does, clamping the reader.
+class El {
+  parentElement: El | null = null;
+  children: El[] = [];
+  vars = new Map<string, string>();
+  writes = 0;
+  height = 0; margin = 0;
+  scrollTop = 0; scrollHeight = 0; clientHeight = 0;
+  onStyle = () => {};
+  constructor(public cls: string) {}
+  style = {
+    getPropertyValue: (k: string) => this.vars.get(k) ?? '',
+    setProperty: (k: string, v: string) => { this.writes++; this.vars.set(k, v); this.onStyle(); },
+    removeProperty: (k: string) => { this.writes++; this.vars.delete(k); this.onStyle(); },
   };
-  const els = opts.notices.map(h => ({ getBoundingClientRect: () => ({ height: h }), h }));
-  const composer = { parentElement: area, querySelectorAll: () => els };
-  vi.stubGlobal('getComputedStyle', () => ({ marginTop: '0px', marginBottom: `${opts.margin ?? 6}px` }));
-  return { vars, list, composer: composer as unknown as HTMLElement, els };
+  add(c: El) { c.parentElement = this; this.children.push(c); return c; }
+  remove(c: El) { c.parentElement = null; this.children = this.children.filter(x => x !== c); }
+  getBoundingClientRect() { return { height: this.height }; }
+  querySelectorAll(sel: string) { return sel === ':scope > .upload-error' ? this.children.filter(c => c.cls === 'upload-error') : []; }
+  querySelector(sel: string) { return sel === '.message-list-container' ? this.children.find(c => c.cls === sel.slice(1)) ?? null : null; }
 }
 
-describe('noticeReserve', () => {
-  it('is nothing with no notice, and each notice adds its height and margins', () => {
-    expect(noticeReserve([])).toBe(0);
-    expect(noticeReserve([{ height: 30, marginTop: 0, marginBottom: 6 }])).toBe(36);
-    expect(noticeReserve([{ height: 30, marginTop: 0, marginBottom: 6 }, { height: 70, marginTop: 2, marginBottom: 6 }])).toBe(114);
-    expect(noticeReserve([{ height: -4, marginTop: -1, marginBottom: 6 }])).toBe(6);
-  });
-});
+/** Stands in for ResizeObserver and MutationObserver: `fire` is the browser noticing a change. */
+class FakeObserver {
+  static all: FakeObserver[] = [];
+  targets: El[] = [];
+  opts: unknown;
+  constructor(private cb: () => void) { FakeObserver.all.push(this); }
+  observe(t: El, opts?: unknown) { this.targets.push(t); this.opts = opts; }
+  disconnect() { this.targets = []; }
+  fire() { if (this.targets.length) this.cb(); }
+}
+const fire = () => FakeObserver.all.forEach(o => o.fire());
 
-describe('atBottom', () => {
-  it('counts a few px short as the bottom, and a reader further up as not', () => {
-    expect(atBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 600 })).toBe(true);
-    expect(atBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 580 })).toBe(true);
-    expect(atBottom({ scrollHeight: 1000, clientHeight: 400, scrollTop: 300 })).toBe(false);
-  });
-});
+beforeEach(() => { FakeObserver.all = []; vi.stubGlobal('ResizeObserver', FakeObserver); });
+afterEach(() => vi.unstubAllGlobals());
 
-describe('syncNoticeReserve', () => {
-  it('publishes the notice height for the list to pad, and keeps a reader at the bottom at the bottom', () => {
-    const t = setup({ scrollTop: 600, notices: [30] });
-    syncNoticeReserve(t.composer);
-    expect(t.vars.get(NOTICE_RESERVE_VAR)).toBe('36px');
-    expect(t.list.scrollTop).toBe(t.list.scrollHeight - t.list.clientHeight);
-    expect(t.list.scrollTop).toBe(636);
+function chat() {
+  const area = new El('main-area');
+  const list = area.add(new El('message-list-container'));
+  const composer = area.add(new El('composer'));
+  const reserve = () => parseFloat(area.vars.get(NOTICE_RESERVE_VAR) ?? '') || 0;
+  list.clientHeight = 800;
+  area.onStyle = () => {
+    list.scrollHeight = 3000 + reserve();
+    list.scrollTop = Math.min(list.scrollTop, list.scrollHeight - list.clientHeight);
+  };
+  area.onStyle();
+  list.scrollTop = 2200; // at the bottom
+  vi.stubGlobal('getComputedStyle', (e: El) => ({ marginTop: '0px', marginBottom: `${e.margin}px` }));
+  const notice = (h: number) => { const n = composer.add(new El('upload-error')); n.height = h; n.margin = 6; return n; };
+  const fromBottom = () => list.scrollHeight - list.scrollTop - list.clientHeight;
+  const watch = () => watchNoticeReserve(composer as unknown as HTMLElement);
+  return { area, list, composer, notice, reserve, fromBottom, watch };
+}
+
+describe('watchNoticeReserve', () => {
+  it('with no notice writes nothing at all: at mount, on a resize, or at cleanup', () => {
+    const c = chat();
+    const stop = c.watch();
+    fire();
+    stop();
+    expect(c.area.writes + c.composer.writes).toBe(0);
+    expect(c.list.scrollTop).toBe(2200);
   });
-  it('leaves someone reading older messages exactly where they are', () => {
-    const t = setup({ scrollTop: 100, notices: [30, 70] });
-    syncNoticeReserve(t.composer);
-    expect(t.vars.get(NOTICE_RESERVE_VAR)).toBe('112px');
-    expect(t.list.scrollTop).toBe(100);
+
+  it('reserves every notice with its margins, on the chat area, and nothing else in the composer', () => {
+    const c = chat();
+    c.watch();
+    c.notice(30); c.notice(24);
+    c.composer.add(new El('attachment-strip')).height = 500;
+    fire();
+    expect(c.area.vars.get(NOTICE_RESERVE_VAR)).toBe('66px');
+    expect(c.composer.vars.size).toBe(0);
   });
-  it('removes the variable when the notice goes, and does not touch the scroll for an unchanged reserve', () => {
-    const t = setup({ scrollTop: 600, notices: [30] });
-    syncNoticeReserve(t.composer);
-    t.list.scrollTop = 120;
-    syncNoticeReserve(t.composer);
-    expect(t.list.scrollTop).toBe(120);
-    t.els.length = 0;
-    syncNoticeReserve(t.composer);
-    expect(t.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+
+  it('keeps a reader at the bottom at the bottom as a notice comes, grows, shrinks, is replaced and goes', () => {
+    const c = chat();
+    c.watch();
+    c.list.scrollTop -= 3; // a fling that stops a few px short is still at the bottom
+    const n = c.notice(30); fire();
+    expect([c.reserve(), c.fromBottom()]).toEqual([36, 0]);
+    n.height = 130; fire();
+    expect([c.reserve(), c.fromBottom()]).toEqual([136, 0]);
+    n.height = 50; fire();
+    expect([c.reserve(), c.fromBottom()]).toEqual([56, 0]);
+    c.composer.remove(n); c.notice(90); fire();
+    expect([c.reserve(), c.fromBottom()]).toEqual([96, 0]);
+    c.composer.children = []; fire();
+    expect([c.area.vars.has(NOTICE_RESERVE_VAR), c.fromBottom()]).toEqual([false, 0]);
   });
-  it('sets nothing at all when there is no notice', () => {
-    const t = setup({ scrollTop: 600, notices: [] });
-    syncNoticeReserve(t.composer);
-    expect(t.vars.size).toBe(0);
-    expect(t.list.scrollTop).toBe(600);
+
+  it('never moves a reader scrolled further up than the reserve', () => {
+    const c = chat();
+    c.watch();
+    c.list.scrollTop -= 300;
+    const n = c.notice(137); fire();
+    expect(c.list.scrollTop).toBe(1900);
+    c.composer.remove(n); fire();
+    expect(c.list.scrollTop).toBe(1900);
+  });
+
+  it('leaves a reader a little way up alone when a notice comes, and lets the browser slide them once when it goes', () => {
+    const c = chat();
+    c.watch();
+    c.list.scrollTop -= 60;
+    const n = c.notice(137); fire();
+    expect(c.list.scrollTop).toBe(2140); // not pulled down to the bottom
+    c.composer.remove(n); fire();
+    expect(c.list.scrollTop).toBe(2140); // the full list still has room for them
+    c.notice(137); fire(); // reserve 143; the reader is 60 px up inside it
+    expect(c.fromBottom()).toBe(143 + 60);
+    c.list.scrollTop += 143; // reader returns to 60 px from the end
+    c.composer.children = []; fire();
+    expect(c.fromBottom()).toBe(0); // the accepted slide: 143 - 60 = 83 px
+    expect(c.list.scrollTop).toBe(2200);
+  });
+
+  it('cleanup stops watching and gives the space back, even once the composer is out of the chat area', () => {
+    const c = chat();
+    const stop = c.watch();
+    c.notice(30); fire();
+    c.area.remove(c.composer);
+    stop();
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    const writes = c.area.writes;
+    fire();
+    expect(c.area.writes).toBe(writes);
+  });
+
+  it('leaves one live observer after Chat, Home and Chat again', () => {
+    const a = chat();
+    a.watch()();
+    chat().watch();
+    expect(FakeObserver.all.filter(o => o.targets.length)).toHaveLength(1);
+  });
+
+  it('without ResizeObserver still reserves a notice that comes, is replaced and goes', () => {
+    vi.stubGlobal('ResizeObserver', undefined);
+    vi.stubGlobal('MutationObserver', FakeObserver);
+    const c = chat();
+    c.watch();
+    expect(FakeObserver.all[0].opts).toEqual({ childList: true, subtree: true, characterData: true });
+    const n = c.notice(30); fire();
+    expect([c.reserve(), c.fromBottom()]).toEqual([36, 0]);
+    n.height = 70; fire();
+    expect([c.reserve(), c.fromBottom()]).toEqual([76, 0]);
+    c.composer.remove(n); fire();
+    expect([c.area.vars.has(NOTICE_RESERVE_VAR), c.fromBottom()]).toEqual([false, 0]);
   });
 });

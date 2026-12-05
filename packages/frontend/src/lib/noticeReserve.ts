@@ -1,53 +1,50 @@
-// The composer floats over the bottom of the chat area, so the message list cannot know how tall the notice strip
-// above the chat bar is. The list keeps its fixed bottom padding for the bar itself; this measures the notices
-// (`.upload-error`: upload error, update-paused, recording ended) and publishes their height as --notice-reserve on
-// the chat area, which the list adds to its padding. With no notice the variable is 0 and nothing moves.
+// The composer floats over the list, so the list pads its bottom by --notice-reserve: the height of the composer's
+// notices (its direct `.upload-error` children), published here on the chat area. With no notice nothing is written.
 
 export const NOTICE_RESERVE_VAR = '--notice-reserve';
-/** How far from the bottom still counts as "at the bottom" when a notice appears or goes. */
-export const BOTTOM_SLACK = 32;
+const BOTTOM_SLACK = 32; // px from the end that still counts as at the bottom: sub-pixel and touch rounding
 
-export interface Box { height: number; marginTop: number; marginBottom: number }
-export interface ScrollBox { scrollHeight: number; scrollTop: number; clientHeight: number }
-
-/** Space the notices take above the bar: each one's border box plus its margins, in px (never negative). */
-export function noticeReserve(boxes: readonly Box[]): number {
+function measure(composer: HTMLElement): number {
   let sum = 0;
-  for (const b of boxes) sum += Math.max(0, b.height) + Math.max(0, b.marginTop) + Math.max(0, b.marginBottom);
-  return Math.round(sum * 100) / 100;
+  for (const el of composer.querySelectorAll<HTMLElement>(':scope > .upload-error')) {
+    const cs = getComputedStyle(el);
+    sum += el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  }
+  return Math.max(0, Math.round(sum * 100) / 100); // rounded so sub-pixel re-layout jitter is not a change
 }
 
-export function atBottom(s: ScrollBox, slack = BOTTOM_SLACK): boolean {
-  return s.scrollHeight - s.scrollTop - s.clientHeight <= slack;
-}
-
-function boxOf(el: HTMLElement): Box {
-  const cs = getComputedStyle(el);
-  return { height: el.getBoundingClientRect().height, marginTop: parseFloat(cs.marginTop) || 0, marginBottom: parseFloat(cs.marginBottom) || 0 };
-}
-
-/** Measure the composer's notices, publish the reserve on its parent, and keep a reader at the bottom at the bottom. */
-export function syncNoticeReserve(composer: HTMLElement): void {
-  const area = composer.parentElement;
-  if (!area) return;
-  const reserve = noticeReserve(Array.from(composer.querySelectorAll<HTMLElement>(':scope > .upload-error')).map(boxOf));
-  const was = parseFloat(area.style.getPropertyValue(NOTICE_RESERVE_VAR)) || 0;
-  if (reserve === was) return;
+function sync(composer: HTMLElement, area: HTMLElement): void {
+  const reserve = measure(composer);
+  if (reserve === (parseFloat(area.style.getPropertyValue(NOTICE_RESERVE_VAR)) || 0)) return;
   const list = area.querySelector<HTMLElement>('.message-list-container');
-  // Decide before the padding changes: someone reading older messages must not be moved.
-  const stay = list ? atBottom(list) : false;
-  if (reserve === 0) area.style.removeProperty(NOTICE_RESERVE_VAR);
-  else area.style.setProperty(NOTICE_RESERVE_VAR, `${reserve}px`);
-  if (list && stay) list.scrollTop = list.scrollHeight - list.clientHeight;
+  // Decided before the padding changes, which would otherwise make a reader near the end look pinned.
+  const pin = list !== null && list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
+  // shortcut: a reader scrolled up by less than the reserve slides down once when the notice goes (the browser clamps
+  // the shorter list), hold the space for them only if readers complain.
+  if (reserve > 0) area.style.setProperty(NOTICE_RESERVE_VAR, `${reserve}px`);
+  else area.style.removeProperty(NOTICE_RESERVE_VAR);
+  if (list && pin) list.scrollTop = list.scrollHeight - list.clientHeight;
 }
 
-/** Watch the composer (a notice appearing, going, or re-wrapping all change its height). Returns the cleanup. */
+/** Keep the chat area's reserve in step with the composer's notices. Returns the cleanup. */
 export function watchNoticeReserve(composer: HTMLElement): () => void {
-  syncNoticeReserve(composer);
-  const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => syncNoticeReserve(composer));
-  ro?.observe(composer);
+  const area = composer.parentElement; // held now: by cleanup React may already have detached the composer
+  if (!area) return () => {};
+  const update = () => sync(composer, area);
+  let stop = () => {};
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(update); // a notice coming, going, replaced or re-wrapping resizes the composer
+    ro.observe(composer);
+    stop = () => ro.disconnect();
+  } else if (typeof MutationObserver !== 'undefined') {
+    // shortcut: without ResizeObserver a notice re-wrapping on its own is missed, fine while every browser has it.
+    const mo = new MutationObserver(update);
+    mo.observe(composer, { childList: true, subtree: true, characterData: true });
+    stop = () => mo.disconnect();
+  }
+  update();
   return () => {
-    ro?.disconnect();
-    composer.parentElement?.style.removeProperty(NOTICE_RESERVE_VAR);
+    stop();
+    if (area.style.getPropertyValue(NOTICE_RESERVE_VAR)) area.style.removeProperty(NOTICE_RESERVE_VAR);
   };
 }
