@@ -54,7 +54,7 @@ async function recordingOnALiveSocket() {
 }
 
 describe('the server ends a recording', () => {
-  it.each(['idle', 'too_long', 'busy', 'lost', 'too_fast'] as const)('%s: the recorder stops, the microphone is released, nothing more is sent, and the reason is kept', async (reason) => {
+  it.each(['idle', 'too_long', 'busy', 'lost', 'too_fast', 'server_busy'] as const)('%s: the recorder stops, the microphone is released, nothing more is sent, and the reason is kept', async (reason) => {
     const id = await recordingOnALiveSocket();
     FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason, recordingId: id, error: 'Recording ended' });
     await flush();

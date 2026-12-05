@@ -3,7 +3,7 @@ import { plainVoiceError, isVoiceReason, MAX_RAW_VOICE_TEXT } from './voice-line
 
 describe('the sentence is chosen by reason, never by the words of an error', () => {
   it('has one plain sentence for every reason', () => {
-    const reasons = ['idle', 'too_long', 'busy', 'lost', 'too_fast', 'no_audio', 'not_configured', 'no_speech', 'failed', 'mic_blocked', 'no_mic', 'connection', 'offline', 'start_failed', 'unsupported'] as const;
+    const reasons = ['idle', 'too_long', 'busy', 'lost', 'too_fast', 'server_busy', 'no_audio', 'not_configured', 'no_speech', 'failed', 'mic_blocked', 'no_mic', 'connection', 'offline', 'start_failed', 'unsupported'] as const;
     const lines = reasons.map((r) => plainVoiceError('whatever the server wrote', r));
     expect(new Set(lines).size).toBe(reasons.length);
     for (const l of lines) { expect(l).not.toMatch(/whatever/); expect(l.length).toBeGreaterThan(20); expect(l).not.toMatch(/\b(you failed|your fault|you must|wrong)\b/i); }

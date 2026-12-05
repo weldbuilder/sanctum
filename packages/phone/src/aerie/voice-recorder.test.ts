@@ -98,7 +98,7 @@ describe('the mic lets go: cancel', () => {
 });
 
 describe('the server ends a recording', () => {
-  it.each(['idle', 'too_long', 'busy', 'lost', 'too_fast'] as const)('%s: the recorder stops, the mic is released, nothing more is sent, and the reason is kept for the sentence', async (reason) => {
+  it.each(['idle', 'too_long', 'busy', 'lost', 'too_fast', 'server_busy'] as const)('%s: the recorder stops, the mic is released, nothing more is sent, and the reason is kept for the sentence', async (reason) => {
     const id = await startVoiceRecording();
     serverEndedRecording(id, reason);
     await flush();
