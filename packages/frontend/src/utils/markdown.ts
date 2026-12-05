@@ -1,7 +1,6 @@
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { guardForRender } from './markdownGuard';
-import { emphasisWouldBeSlow } from './markdownSlow';
 
 // Configure marked for safety and cleanliness
 marked.setOptions({
@@ -60,8 +59,6 @@ function toHtml(content: string): string {
 
 export function renderMarkdown(content: string): string {
   if (!content) return '';
-  // A message marked would spend seconds on (see markdownSlow.ts) is shown as the plain text it is, whole and unedited.
-  if (emphasisWouldBeSlow(content)) return plainTextFallback(content);
   try {
     return DOMPurify.sanitize(toHtml(content), SANITIZE_OPTIONS);
   } catch {
