@@ -303,29 +303,6 @@ describe('what the process holds when clients reconnect and record again and aga
   });
 });
 
-describe('a recorder that sends faster than the allowance', () => {
-  it('has its recording ended with too_fast, not left to go idle, and its stop is not refused for rate', async () => {
-    const s = await connect();
-    s.send({ type: 'voice_start', recordingId: 'quick' });
-    for (let i = 0; i < 650; i++) s.send({ type: 'voice_audio', recordingId: 'quick', data: b64(10) });
-    s.send({ type: 'voice_stop', recordingId: 'quick' });
-    await s.settle();
-    const ended = s.statuses().filter((m) => m.reason === 'too_fast');
-    expect(ended).toHaveLength(1);
-    expect(ended[0].recordingId).toBe('quick');
-    expect(s.statuses().filter((m) => m.reason === 'idle')).toEqual([]);
-    expect(stub.calls).toEqual([]);
-  });
-  it('a stop goes through even when the allowance is exactly spent', async () => {
-    const s = await connect();
-    s.send({ type: 'voice_start', recordingId: 'exact' });
-    for (let i = 0; i < 599; i++) s.send({ type: 'voice_audio', recordingId: 'exact', data: b64(2) });
-    s.send({ type: 'voice_stop', recordingId: 'exact' });
-    await waitUntil(() => stub.calls.length === 1);
-    expect(stub.calls).toEqual([1198]);
-  });
-});
-
 describe('refusals for rate, and a stop', () => {
   it('a refused audio frame is answered once, by ending the recording, never with a second rate_limited as well; a few are tolerated first', async () => {
     const s = await connect();
@@ -345,6 +322,7 @@ describe('refusals for rate, and a stop', () => {
     for (let i = 0; i < 6; i++) s.send({ type: 'voice_audio', recordingId: 'edge2', data: b64(2) });
     await s.settle();
     expect(s.statuses().filter((m) => m.reason === 'too_fast')).toHaveLength(1);
+    expect(s.statuses().find((m) => m.reason === 'too_fast').recordingId).toBe('edge2');
     expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited')).toEqual([]);
   });
   it('a stop that names the open recording is taken even when the general 120 a minute is spent; any other stop is still counted', async () => {

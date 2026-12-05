@@ -51,7 +51,7 @@ beforeEach(() => {
 afterEach(() => { useChatStore.getState().disconnect(); vi.unstubAllGlobals(); });
 
 describe('the store keeps what the server said about a recording', () => {
-  it('keeps the reason of a recording the server ended (R4)', () => {
+  it('keeps the reason of a recording the server ended', () => {
     const s = new VoiceSession({ send: () => {}, readChunk: async () => null, stopRecorder: () => {}, releaseMic: () => {} }, 'mine');
     for (const reason of ['idle', 'too_long', 'busy', 'server_busy', 'lost', 'too_fast', 'failed'] as const) {
       deliver({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, recordingId: 'mine' });
@@ -76,7 +76,7 @@ describe('the store keeps what the server said about a recording', () => {
   });
 });
 
-describe('the composer draws the notice for the reason in the store (R3)', () => {
+describe('the composer draws the notice for the reason in the store', () => {
   const render = () => renderToStaticMarkup(<Composer onSend={() => {}} onStop={() => {}} isStreaming={false} disabled={false} />);
   it('shows the sentence, in the composer notice element, for each reason', () => {
     const want: Record<string, string> = {

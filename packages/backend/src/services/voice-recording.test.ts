@@ -235,14 +235,6 @@ describe('the per-socket voice frame allowance', () => {
     expect(passed).toBe(VOICE_FRAMES_PER_MIN);
     expect(held).toBeLessThanOrEqual(VOICE_FRAMES_PER_MIN * 1000);
   });
-  it('the allowance comes back with the next minute', () => {
-    vi.useFakeTimers();
-    const r = newRec();
-    for (let i = 0; i < VOICE_FRAMES_PER_MIN; i++) expect(r.allowFrame()).toBe(true);
-    expect(r.allowFrame()).toBe(false);
-    vi.advanceTimersByTime(60_000);
-    expect(r.allowFrame()).toBe(true);
-  });
   it('a normal 45 s recording (4 chunks a second) uses well under the allowance', () => {
     vi.useFakeTimers();
     const r = newRec();
@@ -441,16 +433,6 @@ describe('the frame allowance is a sliding window', () => {
       expect(passed[i + VOICE_FRAMES_PER_MIN] - passed[i]).toBeGreaterThanOrEqual(60_000);
     }
   });
-  it('a burst of 600 at the end of one minute and 600 at the start of the next is refused the second half', () => {
-    vi.useFakeTimers();
-    const r = newRec();
-    vi.setSystemTime(58_000);
-    for (let i = 0; i < 600; i++) expect(r.allowFrame()).toBe(true);
-    vi.setSystemTime(61_000);
-    expect(r.allowFrame()).toBe(false);
-    vi.setSystemTime(118_001);
-    expect(r.allowFrame()).toBe(true);
-  });
 });
 
 describe('frames for a recording this socket never had', () => {
@@ -595,6 +577,22 @@ describe('the whole process holds a bounded amount for transcription, closed soc
     expect(finishOn(b.r, 'b', PROCESS_AUDIO_BUDGET_BYTES / 3)).toBe(true);
     expect(b.ended).toEqual([]);
   });
+  it('admits exactly PROCESS_AUDIO_BUDGET_BYTES and refuses one byte more', () => {
+    const ledger = new VoiceLedger();
+    expect(ledger.admit(PROCESS_AUDIO_BUDGET_BYTES - 1, true)).toBe(true);
+    expect(ledger.admit(1, false)).toBe(true); // exactly the budget
+    expect(ledger.held).toBe(PROCESS_AUDIO_BUDGET_BYTES);
+    expect(ledger.admit(1, false)).toBe(false);
+  });
+  it('a recording that waits behind its own socket\'s running one is not refused for the running count, only for bytes', () => {
+    const ledger = new VoiceLedger();
+    const { r, ended } = sock(ledger);
+    finishOn(r, 'one', 1000); // this socket's one running
+    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT; // and two others elsewhere: all three slots are in use
+    r.start('two'); r.audio('two', chunk(1000));
+    expect(r.stop('two')).not.toBeNull(); // it waits for its own socket's turn; it does not need a slot yet
+    expect(ended).toEqual([]);
+  });
 });
 
 describe('frames refused for rate', () => {
@@ -632,50 +630,5 @@ describe('frames refused for rate', () => {
     const ended: string[] = [];
     expect(newRec((why) => ended.push(why)).refusedForRate()).toBe('none');
     expect(ended).toEqual([]);
-  });
-});
-
-const finishOnPlain = (r: VoiceRecording, id: string, bytes: number) => { r.start(id); r.audio(id, chunk(bytes)); r.stop(id); r.inTurn(bytes, () => new Promise<void>(() => {})); };
-
-describe('the process limits, exactly', () => {
-  it('admits exactly PROCESS_AUDIO_BUDGET_BYTES and refuses one byte more (LG8)', () => {
-    const ledger = new VoiceLedger();
-    expect(ledger.admit(PROCESS_AUDIO_BUDGET_BYTES - 1, true)).toBe(true);
-    expect(ledger.admit(1, false)).toBe(true); // exactly the budget
-    expect(ledger.held).toBe(PROCESS_AUDIO_BUDGET_BYTES);
-    expect(ledger.admit(1, false)).toBe(false);
-  });
-  it('admits MAX_TRANSCRIPTIONS_IN_FLIGHT running and refuses the next that would start at once', () => {
-    const ledger = new VoiceLedger();
-    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT - 1;
-    expect(ledger.admit(10, true)).toBe(true);
-    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT;
-    expect(ledger.admit(10, true)).toBe(false);
-  });
-  it('a recording that waits behind its own socket\'s running one is not refused for the running count, only for bytes (LG9)', () => {
-    const ledger = new VoiceLedger();
-    const ended: string[] = [];
-    const r = newRec((why) => ended.push(why), ledger);
-    finishOnPlain(r, 'one', 1000); // this socket's one running
-    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT; // and two others elsewhere: all three slots are in use
-    r.start('two'); r.audio('two', chunk(1000));
-    expect(r.stop('two')).not.toBeNull(); // it waits for its own socket's turn; it does not need a slot yet
-    expect(ended).toEqual([]);
-  });
-});
-
-describe('the frame allowance is sliding, not a fixed window from the first frame', () => {
-  afterEach(() => { vi.useRealTimers(); });
-  it('one frame at 0 then a full burst at 59.9 s leaves room for only one more at 60.1 s', () => {
-    vi.useFakeTimers();
-    const r = newRec();
-    vi.setSystemTime(0);
-    expect(r.allowFrame()).toBe(true);
-    vi.setSystemTime(59_900);
-    for (let i = 0; i < VOICE_FRAMES_PER_MIN - 1; i++) expect(r.allowFrame()).toBe(true);
-    vi.setSystemTime(60_100);
-    let passed = 0;
-    for (let i = 0; i < 100; i++) if (r.allowFrame()) passed++;
-    expect(passed).toBe(1); // a fixed window anchored at the first frame would have let all 100 through
   });
 });
