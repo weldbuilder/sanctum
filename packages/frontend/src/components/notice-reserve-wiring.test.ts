@@ -54,7 +54,10 @@ describe('the message list reserves the notice', () => {
     expect(c).toMatch(/<div\s+ref=\{composerRef\}\s+className=\{`composer/);
     expect(c).toContain('watchNoticeReserve(composerRef.current)');
     // sending releases any held padding first, as it always took the reader to the bottom
-    expect(c).toMatch(/releaseNoticeHold\(composerRef\.current\);\s*onSend\(content/);
+    // every way of sending (a message, a steer, a slash command) goes through releaseThen
+    expect(c).toMatch(/releaseThen\(composerRef\.current, \(\) => onSend\(content/);
+    expect(c).toMatch(/releaseThen\(composerRef\.current, \(\) => send\(\{ type: 'command'/);
+    expect((c.match(/onSend\(/g) ?? []).length - (c.match(/onSend: /g) ?? []).length).toBeLessThanOrEqual(2);
     expect(c).toMatch(/useEffect\(\(\) => \{ if \(composerRef\.current\) holdEndsWithThread\(composerRef\.current\); \}, \[activeThreadId\]\)/);
     expect(c).toMatch(/useEffect\(\(\) => \(composerRef\.current \? watchNoticeReserve\(composerRef\.current\) : undefined\), \[\]\)/);
   });

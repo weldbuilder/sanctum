@@ -45,6 +45,8 @@ export function nextPublished(i: { published: number; measured: number; fromBott
   return { published: Math.max(i.measured, i.published - room), pin: false };
 }
 
+const tops = new WeakMap<object, number>();
+
 interface State { measured: number; published: number; lastGrow?: number; switching?: boolean; timer?: ReturnType<typeof setTimeout> }
 const states = new WeakMap<object, State>();
 
@@ -56,6 +58,14 @@ function boxOf(el: HTMLElement): Box {
 function publish(area: HTMLElement, px: number): void {
   if (px === 0) area.style.removeProperty(NOTICE_RESERVE_VAR);
   else area.style.setProperty(NOTICE_RESERVE_VAR, `${px}px`);
+}
+
+/** The hold is over: nothing is owed to it any more, whatever ended it. */
+function endHold(area: HTMLElement, st: State): void {
+  st.published = st.measured;
+  st.switching = false;
+  if (st.timer !== undefined) { clearTimeout(st.timer); st.timer = undefined; }
+  publish(area, st.published);
 }
 
 function pinToBottom(list: HTMLElement): void { list.scrollTop = list.scrollHeight - list.clientHeight; }
@@ -73,8 +83,10 @@ export function syncNoticeReserve(composer: HTMLElement, area: HTMLElement | nul
   // shrink they are still reading where they were, and must not be moved.
   const holding = st.published > st.measured;
   const next = nextPublished({ published: st.published, measured, fromBottom, pinSlack: holding ? END_EPS : BOTTOM_SLACK });
+  if (!(st.published > st.measured) && next.published > measured) st.switching = false; // a new hold is nobody's old one
   st.measured = measured;
   st.published = next.published;
+  if (st.published <= st.measured) st.switching = false;
   states.set(area, st);
   publish(area, next.published);
   if (list && next.pin) pinToBottom(list);
@@ -107,8 +119,7 @@ export function releaseHoldIfDue(area: HTMLElement, by: 'scroll' | 'layout' = 'l
     if (st.timer === undefined) st.timer = setTimeout(() => { st.timer = undefined; releaseHoldIfDue(area); }, GROWTH_QUIET_MS);
     return;
   }
-  st.published = st.measured;
-  publish(area, st.published);
+  endHold(area, st);
   pinToBottom(list);
 }
 
@@ -131,6 +142,13 @@ const extents = new WeakMap<object, number>();
  * a hold is filled into too (the list's own follow put them there); the release waits for the content to go quiet.
  */
 export function fillHoldWithContent(area: HTMLElement): void {
+  const list = area.querySelector<HTMLElement>('.message-list-container');
+  // Where the reader was when we last looked, and how far the browser has moved them since (scroll anchoring keeps
+  // the screen still when content above it grows by moving scrollTop down by the same amount; the list's own follow
+  // does the same for a few px). That movement is not room the new content found in the blank.
+  const topNow = list ? list.scrollTop : 0;
+  const topBefore = tops.get(area);
+  tops.set(area, topNow);
   const now = contentExtent(area);
   if (now === null) return;
   const before = extents.get(area);
@@ -140,14 +158,16 @@ export function fillHoldWithContent(area: HTMLElement): void {
   const grew = now - before;
   if (st.switching && grew !== 0) {
     // The new thread's messages are on screen now: the hold belonged to the old thread's reader.
-    st.switching = false;
-    st.published = st.measured;
-    publish(area, st.published);
+    endHold(area, st);
     return;
   }
   if (grew <= 0) return;
+  const carried = topBefore === undefined ? 0 : Math.max(0, topNow - topBefore);
+  const inBlank = grew - carried;
+  if (inBlank <= 0) return; // growth above the reader, kept still by the browser: the blank was not used
   st.lastGrow = Date.now();
-  st.published = Math.max(st.measured, st.published - grew);
+  st.published = Math.max(st.measured, st.published - inBlank);
+  if (st.published <= st.measured) st.switching = false;
   publish(area, st.published);
 }
 
@@ -156,9 +176,13 @@ export function releaseNoticeHold(composer: HTMLElement): void {
   const area = composer.parentElement;
   const st = area && states.get(area);
   if (!area || !st || st.published <= st.measured) return;
-  st.published = st.measured;
-  if (st.timer !== undefined) { clearTimeout(st.timer); st.timer = undefined; }
-  publish(area, st.published);
+  endHold(area, st);
+}
+
+/** Every way of sending goes through this: the held padding goes first, then the send. */
+export function releaseThen(composer: HTMLElement | null, send: () => void): void {
+  if (composer) releaseNoticeHold(composer);
+  send();
 }
 
 /**
@@ -176,9 +200,20 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
   const area = composer.parentElement; // read once: the cleanup must not depend on where the composer is by then
   if (!area) return () => {};
   const sync = () => { syncNoticeReserve(composer, area); fillHoldWithContent(area); releaseHoldIfDue(area); };
-  const scroll = (ev: Event) => { if ((ev.target as HTMLElement | null)?.classList?.contains('message-list-container')) releaseHoldIfDue(area, 'scroll'); };
+  const scroll = (ev: Event) => {
+    const list = ev.target as HTMLElement | null;
+    if (!list?.classList?.contains('message-list-container')) return;
+    // A scroll event for a position the layout pass already recorded was the browser's own adjustment (scroll
+    // anchoring, a clamp), told late. Only a position we have not seen is the reader (or the list following a reply).
+    const seen = tops.get(area);
+    tops.set(area, list.scrollTop);
+    if (seen === list.scrollTop) return;
+    releaseHoldIfDue(area, 'scroll');
+  };
   const e0 = contentExtent(area);
   if (e0 !== null) extents.set(area, e0);
+  const l0 = area.querySelector<HTMLElement>('.message-list-container');
+  if (l0) tops.set(area, l0.scrollTop);
   sync();
   // The list scrolls inside the chat area; scroll events do not bubble, so listen in the capture phase.
   area.addEventListener('scroll', scroll, true);
@@ -203,6 +238,7 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
     if (pending !== undefined) clearTimeout(pending);
     states.delete(area);
     extents.delete(area);
+    tops.delete(area);
     area.style.removeProperty(NOTICE_RESERVE_VAR);
   };
 }

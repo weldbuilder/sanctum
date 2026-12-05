@@ -13,7 +13,7 @@ export type { PendingAttachment };
 // ─── BASE URL — match SettingsView ───────────────────────────────────────────
 import { BASE, COMPANION_PREFIX, storageKey } from '../lib/base';
 import { EXPLORE_PREFILL_KEY } from './onboarding/onboardingState';
-import { watchNoticeReserve, releaseNoticeHold, holdEndsWithThread } from '../lib/noticeReserve';
+import { watchNoticeReserve, releaseThen, holdEndsWithThread } from '../lib/noticeReserve';
 
 function derivedContentType(mimeType: string): 'image' | 'audio' | 'file' {
   if (mimeType.startsWith('image/')) return 'image';
@@ -545,7 +545,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
       if (parsed) {
         const known = commands.find(c => c.name === parsed.name);
         if (known) {
-          send({ type: 'command', name: parsed.name, args: parsed.args || undefined, threadId: activeThreadId ?? undefined });
+          releaseThen(composerRef.current, () => send({ type: 'command', name: parsed.name, args: parsed.args || undefined, threadId: activeThreadId ?? undefined }));
           clearDraft(activeThreadId);
           el.value = '';
           el.style.height = 'auto';
@@ -572,8 +572,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
     }
     const outAtt = (eff && eff.length > 0) ? eff : (attachments.length > 0 ? attachments : undefined);
     // Sending takes the reader to the bottom as it always did: any padding held for a notice goes first.
-    if (composerRef.current) releaseNoticeHold(composerRef.current);
-    onSend(content, outAtt ? [...outAtt] : undefined);
+    releaseThen(composerRef.current, () => onSend(content, outAtt ? [...outAtt] : undefined));
     clearDraft(activeThreadId);
     clearAttachments(activeThreadId);
     // Revoke local preview URLs

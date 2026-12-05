@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, holdEndsWithThread, NOTICE_RESERVE_VAR, BOTTOM_SLACK, END_EPS, GROWTH_QUIET_MS } from './noticeReserve';
+import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, holdEndsWithThread, releaseThen, NOTICE_RESERVE_VAR, BOTTOM_SLACK, END_EPS, GROWTH_QUIET_MS } from './noticeReserve';
 
 // A small stand-in for the DOM: elements with classes, children, inline style, listeners, and the two selectors the
 // code uses. A selector it does not understand matches nothing, so a changed selector fails a test.
@@ -437,16 +437,18 @@ describe('releasing into new content', () => {
     expect(c.list.scrollTop).toBe(top);
     stop();
   });
-  it('a reader the list has already carried to the bottom is still filled into, and the hold goes only once the content is quiet', () => {
+  it('a reader the list carries to the bottom as a reply starts is still filled into, and the hold goes only once the content is quiet', () => {
     const { c, cb, stop } = held();
-    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; // the list followed the first token
     c.grow(10); cb();
-    expect(c.reserve()).toBe(H() - 10); // not released mid-growth
+    expect(c.reserve()).toBe(H() - 10);
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; fire(c.area, c.list); // the list follows the first token to the end
+    expect(c.reserve()).toBe(H() - 10); // at the end, but growing: not released
     c.grow(10); cb();
     expect(c.reserve()).toBe(H() - 20);
     vi.advanceTimersByTime(GROWTH_QUIET_MS - 50);
-    fire(c.area, c.list); // a scroll event inside the quiet period does not release either
+    c.list.scrollTop -= 1; fire(c.area, c.list); // a scroll of the reader's inside the quiet period does not release either
     expect(c.reserve()).toBe(H() - 20); // still within the quiet period
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; // the reader is back at the end by the time it is quiet
     vi.advanceTimersByTime(100);
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false); // quiet: the rest is released
     stop();
@@ -564,5 +566,109 @@ describe('a reader who did not scroll is not moved (B3)', () => {
   it('a thread change with no hold does nothing', () => {
     const c = chat(); c.notice(0);
     expect(() => holdEndsWithThread(asEl(c.composer))).not.toThrow();
+  });
+});
+
+describe('growth above the reader is not the blank being used (B4)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  function parkedHold() {
+    const made: { cb: () => void }[] = [];
+    class RO { constructor(cb: () => void) { made.push({ cb }); } observe() {} disconnect() {} }
+    vi.stubGlobal('ResizeObserver', RO);
+    const c = chat();
+    c.notice(137);
+    const stop = watchNoticeReserve(asEl(c.composer));
+    c.up(20);
+    c.composer.children.length = 0; sync(c);
+    const cb = () => made[0].cb();
+    cb();
+    const fb = () => c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight;
+    return { c, cb, stop, fb };
+  }
+  for (const g of [1, 3, 8, 9, 40]) {
+    it(`${g} px of content grows above the screen and the browser anchors the reader: the hold and the reader stay, nothing is released`, () => {
+      const { c, cb, stop, fb } = parkedHold();
+      const hold = c.reserve(), top0 = c.list.scrollTop, fb0 = fb();
+      c.grow(g); c.list.scrollTop += g; // the page grew above; scroll anchoring moved scrollTop by the same amount
+      cb();                              // layout pass: observer
+      fire(c.area, c.list);              // the anchoring scroll event, told late
+      expect(c.reserve(), 'hold').toBe(hold);
+      expect(c.list.scrollTop, 'scrollTop is the anchored one').toBe(top0 + g);
+      expect(fb(), 'distance from the end').toBe(fb0);
+      vi.advanceTimersByTime(GROWTH_QUIET_MS * 3);
+      expect(c.reserve(), 'still held later').toBe(hold);
+      stop();
+    });
+  }
+  it('the same growth when the browser does not anchor eats the hold by the growth and nothing else moves', () => {
+    const { c, cb, stop, fb } = parkedHold();
+    const hold = c.reserve(), top0 = c.list.scrollTop;
+    c.grow(30); cb();
+    expect(c.reserve()).toBe(hold - 30);
+    expect(c.list.scrollTop).toBe(top0);
+    expect(fb()).toBe(9);
+    stop();
+  });
+  it('content that really appears in the blank while the list follows by a few px eats the hold by what it found', () => {
+    const { c, cb, stop } = parkedHold();
+    const hold = c.reserve();
+    c.grow(40); c.list.scrollTop += 6; cb(); // 40 of new content, 6 of it already followed
+    expect(c.reserve()).toBe(hold - 34);
+    stop();
+  });
+  it('a scroll event for a position the layout pass already recorded is not the reader scrolling', () => {
+    const { c, cb, stop } = parkedHold();
+    c.list.clientHeight += 4; c.relayout(); cb(); // 5 px from the end after a resize, hold kept, position recorded
+    const hold = c.reserve();
+    expect(c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight).toBeLessThan(BOTTOM_SLACK);
+    fire(c.area, c.list); // a late event for that same position
+    expect(c.reserve()).toBe(hold);
+    c.list.scrollTop += 1; fire(c.area, c.list); // the reader's own scroll
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('a parked reader who scrolls a few px up keeps the hold (the scroll slack is 8, not more)', () => {
+    const { c, stop } = parkedHold();
+    const hold = c.reserve();
+    for (const d of [3, 5, 8, 12]) { c.list.scrollTop -= d; fire(c.area, c.list); }
+    expect(c.reserve()).toBe(hold);
+    stop();
+  });
+  it('the quiet period is short: a reply that stops leaves the reader waiting well under a second', () => {
+    const { c, cb, stop } = parkedHold();
+    c.grow(10); cb();
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; fire(c.area, c.list); // the list follows the reply to the end
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(true);
+    vi.advanceTimersByTime(450);
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    expect(GROWTH_QUIET_MS).toBeLessThanOrEqual(500);
+    stop();
+  });
+  it('a hold from before a trip to another thread and back cannot turn the next hold into a drop (N16)', () => {
+    const { c, cb, stop } = parkedHold();
+    holdEndsWithThread(asEl(c.composer));           // away: the flag is set while the hold exists
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; cb(); // ... but the hold ends some other way (arrival)
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    // back, and a new hold
+    c.notice(137); sync(c); cb();
+    c.up(20);
+    c.composer.children.length = 0; sync(c); cb();
+    const hold = c.reserve();
+    expect(hold).toBeGreaterThan(0);
+    c.grow(31); cb();                                // first growth: filled, not dropped
+    expect(c.reserve()).toBe(hold - 31);
+    stop();
+  });
+  it('every send path releases through the one helper, then sends', () => {
+    const order: string[] = [];
+    const c = chat(); c.notice(137); const stop = watchNoticeReserve(asEl(c.composer)); c.up(20);
+    c.composer.children.length = 0; sync(c);
+    expect(c.reserve()).toBeGreaterThan(0);
+    releaseThen(asEl(c.composer), () => { order.push(c.reserve() === 0 ? 'released-first' : 'held'); });
+    expect(order).toEqual(['released-first']);
+    releaseThen(null, () => order.push('no composer'));
+    expect(order).toEqual(['released-first', 'no composer']);
+    stop();
   });
 });
