@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, NOTICE_RESERVE_VAR, BOTTOM_SLACK } from './noticeReserve';
+import { noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, NOTICE_RESERVE_VAR, BOTTOM_SLACK } from './noticeReserve';
 
 // A small stand-in for the DOM: elements with classes, children, inline style, listeners, and the two selectors the
 // code uses. A selector it does not understand matches nothing, so a changed selector fails a test.
@@ -42,13 +42,14 @@ const PAD = 100; // the list's own padding, px, standing in for the bar
 function chat(opts: { thread?: number } = {}) {
   const area = new El('main-area');
   const list = area.add(new El('message-list-container'));
+  list.add(new El('message-list'));
   const composer = area.add(new El('composer'));
-  const thread = opts.thread ?? 3000;
+  let thread = opts.thread ?? 3000;
   list.clientHeight = 800;
   const reserve = () => parseFloat(area.vars.get(NOTICE_RESERVE_VAR) ?? '0') || 0;
   const relayout = () => {
     list.scrollHeight = thread + PAD + reserve();
-    const max = list.scrollHeight - list.clientHeight;
+    const max = Math.max(0, list.scrollHeight - list.clientHeight);
     if (list.scrollTop > max) list.scrollTop = max; // what a browser does when the content gets shorter
   };
   area.onStyle = relayout;
@@ -56,7 +57,7 @@ function chat(opts: { thread?: number } = {}) {
   list.scrollTop = list.scrollHeight - list.clientHeight;
   const notice = (h: number, cls = 'upload-error') => { const n = composer.add(new El(cls)); n.height = h; n.margin = 6; return n; };
   vi.stubGlobal('getComputedStyle', (e: El) => ({ marginTop: '0px', marginBottom: `${e.margin}px` }));
-  return { area, list, composer, notice, reserve, relayout, up: (px: number) => { list.scrollTop = list.scrollHeight - list.clientHeight - px; } };
+  return { area, list, composer, notice, reserve, relayout, setThread: (n: number) => { thread = n; relayout(); }, up: (px: number) => { list.scrollTop = list.scrollHeight - list.clientHeight - px; } };
 }
 const asEl = (e: El) => e as unknown as HTMLElement;
 const scrollEvent = (list: El) => ({ target: list });
@@ -209,7 +210,7 @@ describe('watchNoticeReserve', () => {
     const c = chat();
     const stop = watchNoticeReserve(asEl(c.composer));
     expect(made).toHaveLength(1);
-    expect(made[0].observed).toEqual([c.composer]);
+    expect(made[0].observed).toContain(c.composer);
     c.notice(30); made[0].cb();
     expect(c.reserve()).toBe(36);
     expect(made[0].disconnected).toBe(false);
@@ -250,5 +251,72 @@ describe('watchNoticeReserve', () => {
     observers();
     const e = new El('composer');
     expect(() => watchNoticeReserve(asEl(e))()).not.toThrow();
+  });
+});
+
+describe('releasing the held padding', () => {
+  function watching() {
+    const made: { cb: () => void; observed: unknown[] }[] = [];
+    class RO { rec = { cb: () => {}, observed: [] as unknown[] }; constructor(cb: () => void) { this.rec.cb = cb; made.push(this.rec); } observe(e: unknown) { this.rec.observed.push(e); } disconnect() {} }
+    vi.stubGlobal('ResizeObserver', RO);
+    const c = chat();
+    c.notice(137);
+    const stop = watchNoticeReserve(asEl(c.composer));
+    c.up(60);
+    c.composer.children.length = 0; sync(c);
+    return { c, made, stop };
+  }
+  it('observes the list and its content as well as the composer', () => {
+    const { c, made, stop } = watching();
+    expect(made[0].observed).toContain(c.composer);
+    expect(made[0].observed).toContain(c.list);
+    expect(made[0].observed).toContain(c.list.children[0]);
+    stop();
+  });
+  it('lets go when the chat area gets taller and the browser clamps the reader to the bottom (no scroll is left to make)', () => {
+    const { c, made, stop } = watching();
+    expect(c.reserve()).toBeGreaterThan(0);
+    c.list.clientHeight += 60; c.relayout(); // clamps scrollTop
+    expect(c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight).toBeLessThanOrEqual(BOTTOM_SLACK);
+    made[0].cb(); // the observer fires for the list
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('lets go on a scroll that ends at the bottom whichever way it went, but not while the reader is still above it', () => {
+    const { c, stop } = watching();
+    const held = c.reserve();
+    c.list.scrollTop -= 100; fire(c.area, c.list); // up, well outside the band
+    expect(c.reserve()).toBe(held);
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight - 3; fire(c.area, c.list); // here by scrolling UP, inside the band
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('lets go when the list can no longer scroll without the held padding (a short thread)', () => {
+    const { c, made, stop } = watching();
+    c.list.scrollTop = 0;
+    c.setThread(650); // thread + base padding fits the viewport (750 < 800); only the held padding makes it scroll
+    expect(c.list.scrollHeight).toBeGreaterThan(c.list.clientHeight);
+    expect(atBottom(c.list)).toBe(false);
+    made[0].cb();
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('does not let go for a reader who is in the middle of the thread, whatever else changes', () => {
+    const { c, made, stop } = watching();
+    c.list.scrollTop -= 200; const held = c.reserve();
+    c.list.clientHeight += 10; c.relayout(); made[0].cb();
+    c.setThread(3050); made[0].cb();
+    expect(c.reserve()).toBe(held);
+    stop();
+  });
+  it('clears the hold on a thread change, and keeps what a showing notice measures', () => {
+    const { c, stop } = watching();
+    expect(c.reserve()).toBeGreaterThan(0);
+    releaseNoticeHold(asEl(c.composer));
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    const n = c.notice(30); sync(c); void n;
+    releaseNoticeHold(asEl(c.composer));
+    expect(c.reserve()).toBe(36);
+    stop();
   });
 });

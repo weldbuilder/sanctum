@@ -20,17 +20,26 @@ function listRules(): { file: string; body: string }[] {
   return out;
 }
 
+/** The declarations in a rule body that set the bottom padding, in order. */
+const bottomPadding = (body: string) => body.replace(/\/\*[\s\S]*?\*\//g, '').split(';').map(d => d.trim()).filter(d => /^padding(-bottom|-block|-block-end)?\s*:/.test(d));
+
 describe('the message list reserves the notice', () => {
-  it('both bottom paddings of the list use the variable the composer publishes, and nothing else sets the list\'s padding', () => {
-    const withPadding = listRules().filter(r => /padding/.test(r.body));
-    expect(withPadding).toHaveLength(2);
-    for (const r of withPadding) {
+  it('each bottom padding of the list is set once, with the variable the composer publishes, and nothing else sets the list\'s padding', () => {
+    const rules = listRules().filter(r => /padding/.test(r.body));
+    expect(rules).toHaveLength(2);
+    for (const r of rules) {
       expect(r.file.endsWith('/components/MessageList.tsx')).toBe(true);
-      expect(r.body).toMatch(new RegExp(`padding:[^;]*calc\\([^;]*var\\(${NOTICE_RESERVE_VAR}, 0px\\)\\)`));
+      const decls = bottomPadding(r.body);
+      expect(decls, 'one padding declaration per rule: a later one in the same rule would win').toHaveLength(1);
+      expect(decls[0]).toMatch(new RegExp(`calc\\([^;]*var\\(${NOTICE_RESERVE_VAR}, 0px\\)\\)$`));
+      expect(decls[0]).not.toMatch(/!important/);
     }
-    // the base values are untouched (no notice: the same padding as before)
-    expect(withPadding[0].body).toContain('calc(5.5rem + var(--notice-reserve, 0px))');
-    expect(withPadding[1].body).toContain('calc(6rem + env(safe-area-inset-bottom, 0px) + var(--notice-reserve, 0px))');
+    expect(rules[0].body).toContain('calc(5.5rem + var(--notice-reserve, 0px))');
+    expect(rules[1].body).toContain('calc(6rem + env(safe-area-inset-bottom, 0px) + var(--notice-reserve, 0px))');
+  });
+  it('a later padding override in the same rule is caught (the check itself)', () => {
+    expect(bottomPadding('padding: 1rem calc(5.5rem + var(--notice-reserve, 0px)); padding-bottom: 5.5rem')).toHaveLength(2);
+    expect(bottomPadding('padding: 1rem 1rem calc(5.5rem + var(--notice-reserve, 0px)); min-height: 100%')).toHaveLength(1);
   });
   it('no rule anywhere sets padding on the list container', () => {
     for (const f of files(src)) {

@@ -13,7 +13,7 @@ export type { PendingAttachment };
 // ─── BASE URL — match SettingsView ───────────────────────────────────────────
 import { BASE, COMPANION_PREFIX, storageKey } from '../lib/base';
 import { EXPLORE_PREFILL_KEY } from './onboarding/onboardingState';
-import { watchNoticeReserve } from '../lib/noticeReserve';
+import { watchNoticeReserve, releaseNoticeHold } from '../lib/noticeReserve';
 
 function derivedContentType(mimeType: string): 'image' | 'audio' | 'file' {
   if (mimeType.startsWith('image/')) return 'image';
@@ -304,6 +304,8 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const commands = useChatStore(s => s.commands);
   const activeThreadId = useChatStore(s => s.activeThreadId);
   const send = useChatStore(s => s.send);
+  // A new thread starts without the padding held for the old thread's reader.
+  useEffect(() => { if (composerRef.current) releaseNoticeHold(composerRef.current); }, [activeThreadId]);
 
   // ─── Draft persistence ────────────────────────────────────────────────────
   // Track previous thread so we know when to save/restore

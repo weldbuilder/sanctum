@@ -6,7 +6,8 @@
 //
 // Moving content: a reader who is not at the bottom must not see anything move when a notice goes. Shrinking the
 // padding only moves content once it eats into the scroll range below the reader, so while the reader is scrolled up
-// the padding shrinks by no more than the room below them; the rest is held until they come back down to the bottom.
+// the padding shrinks by no more than the room below them; the rest (up to the whole reserve, for a long notice) is
+// held until they are at the bottom, however they get there, or the thread changes.
 
 export const NOTICE_RESERVE_VAR = '--notice-reserve';
 /** How far from the bottom still counts as "at the bottom" (sub-pixel and touch rounding, nothing more). */
@@ -40,7 +41,7 @@ export function nextPublished(i: { published: number; measured: number; fromBott
   return { published: Math.max(i.measured, i.published - room), pin: false };
 }
 
-interface State { measured: number; published: number; lastTop: number }
+interface State { measured: number; published: number }
 const states = new WeakMap<object, State>();
 
 function boxOf(el: HTMLElement): Box {
@@ -59,7 +60,7 @@ function pinToBottom(list: HTMLElement): void { list.scrollTop = list.scrollHeig
 export function syncNoticeReserve(composer: HTMLElement, area: HTMLElement | null = composer.parentElement): void {
   if (!area) return;
   const measured = noticeReserve(Array.from(composer.querySelectorAll<HTMLElement>(':scope > .upload-error')).map(boxOf));
-  const st = states.get(area) ?? { measured: 0, published: 0, lastTop: 0 };
+  const st = states.get(area) ?? { measured: 0, published: 0 };
   if (measured === st.measured) return;
   const list = area.querySelector<HTMLElement>('.message-list-container');
   // Decide before the padding changes.
@@ -72,33 +73,52 @@ export function syncNoticeReserve(composer: HTMLElement, area: HTMLElement | nul
   if (list && next.pin) pinToBottom(list);
 }
 
-/** A reader who scrolls down to the bottom lets go of any padding held for a notice that has gone. */
-function onScroll(area: HTMLElement, ev: Event): void {
-  const list = ev.target as HTMLElement | null;
+/**
+ * Let go of padding held for a notice that has gone, once that moves nothing the reader is looking at:
+ * the reader is at the bottom (however they got there: scrolling either way, or the browser clamping them when the
+ * chat area got taller), or the list is at the top and cannot scroll without the held padding.
+ * (There is no direction test: a hold is only ever made with the reader outside the at-bottom slack, so a reader
+ * inside it has arrived, and a clamp lands them there with no scroll left to make.)
+ */
+export function releaseHoldIfDue(area: HTMLElement): void {
   const st = states.get(area);
-  if (!st || !list || !list.classList?.contains('message-list-container')) return;
-  const down = list.scrollTop > st.lastTop;
-  st.lastTop = list.scrollTop;
-  if (!down || st.published <= st.measured || !atBottom(list)) return;
+  if (!st || st.published <= st.measured) return;
+  const list = area.querySelector<HTMLElement>('.message-list-container');
+  if (!list) return;
+  const held = st.published - st.measured;
+  const cannotScroll = list.scrollTop <= 1 && list.scrollHeight - held <= list.clientHeight + 1;
+  if (!atBottom(list) && !cannotScroll) return;
   st.published = st.measured;
   publish(area, st.published);
   pinToBottom(list);
+}
+
+/** A new thread starts with no hold: the padding held for the old thread's reader means nothing to the new one. */
+export function releaseNoticeHold(composer: HTMLElement): void {
+  const area = composer.parentElement;
+  const st = area && states.get(area);
+  if (!area || !st || st.published <= st.measured) return;
+  st.published = st.measured;
+  publish(area, st.published);
 }
 
 /** Watch the composer (a notice appearing, going, or re-wrapping all change its height). Returns the cleanup. */
 export function watchNoticeReserve(composer: HTMLElement): () => void {
   const area = composer.parentElement; // read once: the cleanup must not depend on where the composer is by then
   if (!area) return () => {};
-  const sync = () => syncNoticeReserve(composer, area);
-  const scroll = (ev: Event) => onScroll(area, ev);
+  const sync = () => { syncNoticeReserve(composer, area); releaseHoldIfDue(area); };
+  const scroll = (ev: Event) => { if ((ev.target as HTMLElement | null)?.classList?.contains('message-list-container')) releaseHoldIfDue(area); };
   sync();
-  // The list scrolls inside the chat area; scroll events do not bubble, so listen while they go down.
+  // The list scrolls inside the chat area; scroll events do not bubble, so listen in the capture phase.
   area.addEventListener('scroll', scroll, true);
   let ro: ResizeObserver | null = null;
   let mo: MutationObserver | null = null;
   if (typeof ResizeObserver !== 'undefined') {
     ro = new ResizeObserver(sync);
     ro.observe(composer);
+    // The list and its content: the chat area getting taller or shorter clamps the reader, and content may grow.
+    const list = area.querySelector<HTMLElement>('.message-list-container');
+    if (list) { ro.observe(list); const content = list.querySelector<HTMLElement>('.message-list'); if (content) ro.observe(content); }
   } else if (typeof MutationObserver !== 'undefined') {
     // No ResizeObserver: at least re-measure whenever a notice comes, goes or changes its text.
     mo = new MutationObserver(sync);
