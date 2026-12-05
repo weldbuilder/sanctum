@@ -12,12 +12,12 @@ export function identityLine(items: SetupItem[] | null): { hint: string; quoted:
 
 export type MarkerState = 'needs_setup' | 'degraded';
 
-/** Which status items a room shows a marker for, and the hide id that removes the room (a hidden room shows no marker). */
-export const ROOM_MARKERS: Record<string, { hide: string[]; items: string[] }> = {
-  '/files': { hide: ['files'], items: ['pictures'] },
+/** Which status items a room shows a marker for (a hidden room's items are hidden too: see ITEM_HIDDEN_BY). */
+export const ROOM_MARKERS: Record<string, string[]> = {
+  '/files': ['pictures'],
   // The room is about the Mind only; memory marks Settings, Mind and nothing in the menu.
-  '/mind': { hide: ['mind'], items: ['mind'] },
-  '/browser': { hide: ['browser'], items: ['browser'] },
+  '/mind': ['mind'],
+  '/browser': ['browser'],
 };
 
 /** The hide ids that take an item's marker away: the room it belongs to (or the Generate button, for pictures). */
@@ -42,8 +42,8 @@ function worst(candidates: SetupItem[]): { state: MarkerState; item: SetupItem }
 /** The marker for a room's route, or null: nothing to show, or the person hid it. */
 export function roomMarker(items: SetupItem[] | null, route: string, hidden: readonly string[] = []): { state: MarkerState; item: SetupItem } | null {
   const room = ROOM_MARKERS[route];
-  if (!items || !room || room.hide.some((h) => hidden.includes(h))) return null;
-  return worst(items.filter((i) => room.items.includes(i.id) && !itemHidden(i.id, hidden)));
+  if (!items || !room) return null;
+  return worst(items.filter((i) => room.includes(i.id) && !itemHidden(i.id, hidden)));
 }
 
 /** The marker for the Generate button area: the pictures item, unless the button (or Files) is hidden. */
