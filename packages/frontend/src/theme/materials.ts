@@ -1121,12 +1121,13 @@ export function texturedPairs(m: MaterialDef): PairSpec[] {
   if (NOTICE_PLATE.has(m.id)) {
     const surface = tex.composer ? '--composer-bg' : '--surface-chrome', layer = tex.composer ?? tex.chrome;
     const ink = m.scheme === 'light' ? r.errorChrome : r.error;
-    for (const [i, bg] of textureComposites(plateColor(r, surface as PlateSurface), layer).entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
+    const base = plateColor(r, surface), worst = textureComposites(base, layer);
+    for (const [i, bg] of worst.entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
     // Extra readable (and decorations off) draw no plates: the bar, and the strip, are the flat composer colour, under the skin's own error ink (the Library's is its paper red).
     out.push({ id: 'notice error ink on the chat bar (Extra readable, flat composer colour)', fg: r.error, bg: r.composer, min: TEXT_MIN });
     // The strip's edge is the skin's trim (the bar's own border), held to 3:1 against the strip's surface. The Library's tan is held on the wood's own
     // colour and on its Extra readable parchment; on the wood's lightest grain pixel it is 2.94:1 (nominal 3.23), a measured figure, not held.
-    const edgeBgs = m.id === 'mounted-paper' ? [plateColor(r, surface as PlateSurface)] : textureComposites(plateColor(r, surface as PlateSurface), layer);
+    const edgeBgs = m.id === 'mounted-paper' ? [base] : worst;
     for (const [i, bg] of edgeBgs.entries()) out.push({ id: `notice edge on the chat bar surface bound ${i}`, fg: r.trim, bg, min: CONTROL_MIN });
     out.push({ id: 'notice edge on the chat bar (Extra readable, flat composer colour)', fg: r.trim, bg: r.composer, min: CONTROL_MIN });
     // A dark ink on a light flat strip (the Library's parchment, in Extra readable and with decorations off) also under the phone drawer's shadow.
