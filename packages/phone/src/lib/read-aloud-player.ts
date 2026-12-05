@@ -13,7 +13,6 @@ export interface ReaderState { phase: ReaderPhase; messageId: string | null; err
  * server would read the half it was given. This one only keeps an absurd message from being posted whole (the server takes bodies up to 10 MB).
  */
 export const MAX_SENT_FOR_SPEECH = 1_000_000;
-export const MAX_SENT_FOR_SPEECH = 1_000_000;
 
 /** One plain sentence for a refused or failed request, by status. */
 export function readAloudError(status: number | null): string {
