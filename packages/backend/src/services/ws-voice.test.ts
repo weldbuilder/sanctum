@@ -387,7 +387,7 @@ describe('a provider request that never answers, over a real connection', () => 
     const stubServer = http.createServer((req) => {
       seen.open++;
       req.on('data', (c) => { seen.bytes += c.length; });
-      req.on('close', () => { seen.closed++; });
+      req.socket.once('close', () => { seen.closed++; }); // the connection itself, not the end of the request body
       // never answers
     });
     await new Promise<void>((ok) => stubServer.listen(0, '127.0.0.1', () => ok()));
