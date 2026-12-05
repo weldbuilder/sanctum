@@ -95,13 +95,12 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
       if (opts.once && nodeId && wasInjected(threadId, nodeId)) continue;
       const text = String(n?.content || n?.label || '').replace(/\s+/g, ' ').trim();
       if (!text || inLiveWindow(text, windowKey)) continue;
-      fresh.push({ nodeId, text });
+      fresh.push({ nodeId, text: text.length > 400 ? `${text.slice(0, 400)}…` : text });
       if (fresh.length >= r.recall_limit) break;
     }
     if (opts.once) markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
-    const block = fresh.map((f) => `- ${f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text}`).join('\n');
-    recordScratch(fresh.map((f) => ({ nodeId: f.nodeId, text: f.text.length > 400 ? `${f.text.slice(0, 400)}…` : f.text })));
-    return block;
+    recordScratch(fresh);
+    return fresh.map((f) => `- ${f.text}`).join('\n');
   } catch (err) {
     noteFailure(r.url, err);
     // Revien is the chosen memory and did not answer: the scratch pad stands in, plainly marked. (Sanctum's own memory is a choice of
