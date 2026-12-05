@@ -202,13 +202,16 @@ export function watchLiveness(onDead: () => void): { stop: () => void; hint: () 
     if (!ws || ws.readyState !== WebSocket.OPEN) { schedule(); return; } // not open: the connection state already says so
     const sentAt = Date.now();
     try { ws.send(JSON.stringify({ type: 'ping' })); } catch { dead(); return; }
-    waiting = setTimeout(() => {
+    // An answer ends the wait at once (so the next probe is a few seconds after it, not after the whole 8 s); no answer for `waitMs` is a failed probe.
+    const check = () => {
       waiting = null;
       if (stopped) return;
       if (lastInboundAt >= sentAt) { fails = 0; hinted = false; schedule(); return; }
+      if (Date.now() - sentAt < LIVENESS_PROBE.waitMs) { waiting = setTimeout(check, 250); return; }
       fails++;
       if (fails >= (hinted ? 1 : LIVENESS_PROBE.failsToDie)) dead(); else probe();
-    }, LIVENESS_PROBE.waitMs);
+    };
+    waiting = setTimeout(check, 250);
   };
   const schedule = () => { if (!stopped) idle = setTimeout(probe, LIVENESS_PROBE.everyMs); };
   schedule();

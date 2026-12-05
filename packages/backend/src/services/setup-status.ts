@@ -38,7 +38,7 @@ export interface SetupItem {
   blanks?: string[];
 }
 
-/** `switch`: 'off' only when voice.enabled was set to false by someone (yaml, .env or the Settings page); never set is 'unset'. */
+/** `switch`: 'off' only when voice.enabled was set to false by someone (sanctum.yaml, or the Settings page, which writes it); never set is 'unset'. There is no .env name for it. */
 export interface VoiceTypingFacts { switch: 'off' | 'on' | 'unset'; speechKey: boolean }
 
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }

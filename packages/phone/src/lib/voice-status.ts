@@ -1,5 +1,6 @@
-// Whether voice is switched on, as the house says: read once after sign-in from GET /api/setup-status (its `voice` item), never before it, and never
-// while signed out. Only an explicit "off" means off; an answer that cannot be read means "unknown", and the mic then simply tries.
+// Whether voice typing can be used, as the house says: read after sign-in from GET /api/setup-status (its `voice_typing` field: whether voice.enabled was explicitly
+// set to false, and whether the speech key is there), never before sign-in and never while signed out, and again when a marked mic is tapped. Only an explicit "off"
+// means off; an answer that cannot be read means "unknown", and the mic then simply tries.
 import { useEffect, useSyncExternalStore } from 'react';
 import { apiFetch } from '../aerie/api';
 import { getState, subscribeStore } from '../aerie/store';
