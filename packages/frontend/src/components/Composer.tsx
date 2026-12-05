@@ -304,8 +304,6 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const commands = useChatStore(s => s.commands);
   const activeThreadId = useChatStore(s => s.activeThreadId);
   const send = useChatStore(s => s.send);
-  // A new thread starts without the padding held for the old thread's reader (once its messages are on screen).
-  useEffect(() => { if (composerRef.current) holdEndsWithThread(composerRef.current); }, [activeThreadId]);
 
   // ─── Draft persistence ────────────────────────────────────────────────────
   // Track previous thread so we know when to save/restore
@@ -314,6 +312,8 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   // Onboarding's first message waits here until the composer is in a real thread (the first thread loads after the composer
   // mounts, and restoring its empty draft would wipe it), then goes in once, into an empty composer only.
   const prefillRef = useRef('');
+  // A new thread starts without the padding held for the old thread's reader (once its messages are on screen).
+  useEffect(() => { if (composerRef.current) holdEndsWithThread(composerRef.current); }, [activeThreadId]);
   const applyPrefill = () => {
     const text = prefillRef.current;
     const el = textareaRef.current;
