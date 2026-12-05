@@ -1,26 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { replaceMarkdownLinks, type MarkdownLinkOptions } from './markdownLinks';
+import { replaceMarkdownLinks } from './markdownLinks';
 
-// This copy serves the notes list; the backend test covers all five parameter combinations. Each variant is one regex the helper replaces; the regex stays here as the reference.
-const VARIANTS: Array<{ name: string; options: MarkdownLinkOptions; regex: RegExp; replace: string }> = [
-  {
-    name: 'link, words and address required, words kept (save-to-canvas title, read-aloud text)',
-    options: { picture: false, allowEmptyWords: false, allowEmptyAddress: false, replacement: 'words' },
-    regex: /\[([^\]]+)\]\([^)]+\)/g,
-    replace: '$1',
-  },
-  {
-    name: 'link, words and address may be empty, words kept (notes list excerpt)',
-    options: { picture: false, allowEmptyWords: true, allowEmptyAddress: true, replacement: 'words' },
-    regex: /\[([^\]]*)\]\([^)]*\)/g,
-    replace: '$1',
-  },
-  {
-    name: 'picture, words and address may be empty, replaced by a space (notes list excerpt)',
-    options: { picture: true, allowEmptyWords: true, allowEmptyAddress: true, replacement: { text: ' ' } },
-    regex: /!\[[^\]]*\]\([^)]*\)/g,
-    replace: ' ',
-  },
+// Each variant is one regex the scan replaces; the regex stays here as the reference.
+const VARIANTS: Array<{ name: string; picture: boolean; regex: RegExp; replace: string }> = [
+  { name: 'link, words and address may be empty, words kept', picture: false, regex: /\[([^\]]*)\]\([^)]*\)/g, replace: '$1' },
+  { name: 'picture, words and address may be empty, replaced by a space', picture: true, regex: /!\[[^\]]*\]\([^)]*\)/g, replace: ' ' },
 ];
 
 function mulberry32(seed: number) {
@@ -36,7 +20,7 @@ function mulberry32(seed: number) {
 const SMALL = ['[', ']', '(', ')', '!', 'a'];
 const RANDOM_ALPHABET = ['[', ']', '(', ')', '!', 'a', 'b', ' ', '\n', '*', '`', '[', ']', '(', ')', '!['];
 
-describe.each(VARIANTS)('replaceMarkdownLinks: $name', ({ options, regex, replace }) => {
+describe.each(VARIANTS)('replaceMarkdownLinks: $name', ({ picture, regex, replace }) => {
   it('matches the regex on every string of up to 8 characters over [ ] ( ) ! a', () => {
     let checked = 0;
     for (let len = 0; len <= 8; len++) {
@@ -45,7 +29,7 @@ describe.each(VARIANTS)('replaceMarkdownLinks: $name', ({ options, regex, replac
         let s = '';
         for (let k = 0; k < len; k++) s += SMALL[idx[k]];
         const want = s.replace(regex, replace);
-        const got = replaceMarkdownLinks(s, options);
+        const got = replaceMarkdownLinks(s, picture);
         if (got !== want) expect(got, JSON.stringify(s)).toBe(want);
         checked++;
         let p = len - 1;
@@ -63,7 +47,7 @@ describe.each(VARIANTS)('replaceMarkdownLinks: $name', ({ options, regex, replac
       let s = '';
       for (let k = 0; k < len; k++) s += RANDOM_ALPHABET[Math.floor(rnd() * RANDOM_ALPHABET.length)];
       const want = s.replace(regex, replace);
-      const got = replaceMarkdownLinks(s, options);
+      const got = replaceMarkdownLinks(s, picture);
       if (got !== want) expect(got, JSON.stringify(s)).toBe(want);
     }
   });
@@ -71,10 +55,10 @@ describe.each(VARIANTS)('replaceMarkdownLinks: $name', ({ options, regex, replac
 
 describe('replaceMarkdownLinks on hostile input', () => {
   it('100,000 "[" finishes well inside 1.5 s (the regex took about 9.7 s)', () => {
-    for (const options of VARIANTS.map((v) => v.options)) {
-      const text = (options.picture ? '![' : '[').repeat(100_000);
+    for (const { picture } of VARIANTS) {
+      const text = (picture ? '![' : '[').repeat(100_000);
       const t = performance.now();
-      const out = replaceMarkdownLinks(text, options);
+      const out = replaceMarkdownLinks(text, picture);
       const ms = performance.now() - t;
       expect(out).toBe(text);
       expect(ms).toBeLessThan(1500);
@@ -90,10 +74,10 @@ describe('replaceMarkdownLinks on hostile input', () => {
       '[x](y)'.repeat(100_000),
       '!['.repeat(100_000) + ']('.repeat(100_000),
     ];
-    for (const options of VARIANTS.map((v) => v.options)) {
+    for (const { picture } of VARIANTS) {
       for (const text of shapes) {
         const t = performance.now();
-        replaceMarkdownLinks(text, options);
+        replaceMarkdownLinks(text, picture);
         expect(performance.now() - t).toBeLessThan(1500);
       }
     }
@@ -104,8 +88,8 @@ describe('replaceMarkdownLinks is linear on the shapes that make a naive scan qu
   // A scan that, after a failed attempt, restarts at the next opener (instead of jumping past the shared "]") rereads
   // the same stretch once per opener: about 3 s at 800,000 characters and 20 s at 2,000,000. Linear takes tens of ms.
   it('2,000,000 openers sharing one "]" that has no "(" or an empty address after it', () => {
-    for (const { options } of VARIANTS) {
-      const opener = options.picture ? '![' : '[';
+    for (const { picture } of VARIANTS) {
+      const opener = picture ? '![' : '[';
       const shapes = [
         // No "]" anywhere after: a scan that retries from the next opener rereads to the end each time (about 25 s at
         // 2,000,000 characters); the real one stops at once. The shape with no ")" after "](" is the last one.
@@ -117,7 +101,7 @@ describe('replaceMarkdownLinks is linear on the shapes that make a naive scan qu
       ];
       for (const text of shapes) {
         const t = performance.now();
-        replaceMarkdownLinks(text, options);
+        replaceMarkdownLinks(text, picture);
         const ms = performance.now() - t;
         expect(ms, `${opener} ${text.length} chars`).toBeLessThan(1500);
       }
