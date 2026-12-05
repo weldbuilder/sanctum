@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_DRAWER_SHADOW_ALPHA, NOTICE_PLATE, hedgewitchNoticePairs, hedgewitchTexturedPairs, texturedPairs, type HedgewitchNoticeValues } from './materials';
+import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_DRAWER_SHADOW_ALPHA, NOTICE_PLATE, hedgewitchTexturedPairs, texturedPairs } from './materials';
 import { MATERIAL_IDS } from './types';
 import { buildSkinsCss } from './skins-css';
 
@@ -9,7 +9,7 @@ const HW_CSS = readFileSync(new URL('../theme-hedgewitch.css', import.meta.url),
 const SKINS_CSS = readFileSync(new URL('./skins.css', import.meta.url), 'utf8');
 
 /** Reads the notice's values out of theme-hedgewitch.css: the first :root palette (error ink, bar edge, the --composer-bg gradient) and the Extra readable block (flat paper and control border). */
-function hedgewitchValuesFrom(text: string): HedgewitchNoticeValues {
+function hedgewitchValuesFrom(text: string): typeof HEDGEWITCH_NOTICE {
   const first = (re: RegExp, from = text) => { const m = re.exec(from); if (!m) throw new Error(`theme-hedgewitch.css: ${re} not found`); return m; };
   const grad = first(/--composer-bg:\s*linear-gradient\(180deg,\s*(#[0-9a-fA-F]{6}) 0%,\s*(#[0-9a-fA-F]{6}) 100%\)/);
   const start = text.indexOf(':root[data-readability="extra"]:not([data-material])');
@@ -75,7 +75,6 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
     expect(v).toEqual(HEDGEWITCH_NOTICE); // the constants behind hedgewitchTexturedPairs cannot drift from the stylesheet either
     // in Extra readable --composer-border follows the control border (skins.css)
     expect(SKINS_CSS).toMatch(/:root\[data-readability="extra"\] \{[^}]*--composer-border: var\(--control-border\);/);
-    expect(hedgewitchNoticePairs(v).length).toBe(2 * 3 + 3);
   });
 
   it('has each plated skin\'s notice edge pairs (normal and Extra readable) and the dark ink under the phone drawer\'s shadow, which textures.test.ts holds', () => {

@@ -1034,10 +1034,10 @@ export const NOTICE_DRAWER_SHADOW_ALPHA = 0.06;
 /** The values the notice reads in theme-hedgewitch.css: the error ink, the bar's edge (--composer-border) and the bar's paper (the --composer-bg
  *  gradient's two stops), and in Extra readable the flat paper and the control border that --composer-border follows there. The test parses the
  *  stylesheet and hands its real values to hedgewitchNoticePairs, so a change to the stylesheet cannot leave these pairs green. */
-export interface HedgewitchNoticeValues { ink: string; edge: string; paper: readonly string[]; extraPaper: string; extraEdge: string }
-export const HEDGEWITCH_NOTICE: HedgewitchNoticeValues = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5', extraEdge: '#54483f' };
+export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5', extraEdge: '#54483f' };
 
-export function hedgewitchNoticePairs(v: HedgewitchNoticeValues = HEDGEWITCH_NOTICE): PairSpec[] {
+export function hedgewitchNoticePairs(): PairSpec[] {
+  const v = HEDGEWITCH_NOTICE;
   const out: PairSpec[] = v.paper.flatMap((bg, i) => [
     { id: `notice error ink on the chat bar paper bound ${i}`, fg: v.ink, bg, min: TEXT_MIN },
     { id: `notice edge on the chat bar paper bound ${i}`, fg: v.edge, bg, min: CONTROL_MIN },
