@@ -89,9 +89,8 @@ export class VoiceRecording {
   private inFlight = false;
   private waiting: { run: () => Promise<void>; bytes: number } | null = null;
   private disposed = false;
-  /** Ids this socket has started (recent ones), and ids already answered with 'lost'. Both bounded. */
+  /** Recent ids this socket has started or already answered with 'lost' (bounded): a frame naming one gets no 'lost'. */
   private known: string[] = [];
-  private lostSent: string[] = [];
 
   /** `onEnded` runs when the server ends a recording itself (never when the client stops it). */
   constructor(
@@ -127,9 +126,9 @@ export class VoiceRecording {
 
   /** A frame named a recording that is not open. Say so once, and only for an id this socket never had (not for one it ended or replaced). */
   private noteUnknown(id: unknown): void {
-    if (!validRecordingId(id) || this.known.includes(id) || this.lostSent.includes(id)) return;
-    this.lostSent.push(id);
-    if (this.lostSent.length > 32) this.lostSent.shift();
+    if (!validRecordingId(id) || this.known.includes(id)) return;
+    this.known.push(id);
+    if (this.known.length > 32) this.known.shift();
     this.onEnded('lost', id);
   }
 

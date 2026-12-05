@@ -465,7 +465,6 @@ describe('frames for a recording this socket never had', () => {
     const { r, ended } = make();
     for (let i = 0; i < 1000; i++) r.stop(`u${i}`);
     expect(ended).toHaveLength(1000);
-    expect((r as any).lostSent.length).toBeLessThanOrEqual(32);
     expect((r as any).known.length).toBeLessThanOrEqual(32);
   });
 });
