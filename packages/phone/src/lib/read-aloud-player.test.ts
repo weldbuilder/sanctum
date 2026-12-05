@@ -94,8 +94,9 @@ describe('read aloud', () => {
 });
 
 describe('which audio addresses are played', () => {
-  it('only this house\'s own stored files are', () => {
-    for (const ok of ['/api/files/abc.mp3', '/api/files/3f2a9c1e-0d2b-4c55-9d1e-aaaaaaaaaaaa', ' /api/files/x ', '/c/echo/api/files/abc.mp3', '/api/files/a.b.c-d_e']) expect(safeAudioUrl(ok), ok).not.toBeNull();
+  const U = '3f2a9c1e-0d2b-4c55-9d1e-0a1b2c3d4e5f';
+  it('every shape the server produces for a stored file plays: /api/files/<uuid>, and behind /c/<companion id> in household mode', () => {
+    for (const ok of [`/api/files/${U}`, ` /api/files/${U} `, `/c/echo/api/files/${U}`, `/c/a1-b2/api/files/${U}`, `/c/${'a'.repeat(32)}/api/files/${U}`, '/c/0/api/files/' + U]) expect(safeAudioUrl(ok), ok).not.toBeNull();
   });
   it('everything else is refused: other schemes, other hosts, other paths, and every way of reaching another path through this one', () => {
     for (const bad of [
@@ -104,6 +105,9 @@ describe('which audio addresses are played', () => {
       '/api/setup-status', '/api/files', '/api/files/', '/api/files/../setup-status', '/api/files/%2e%2e/%2e%2e/api/setup-status', '/api/files/%2E%2E%2Fsecret', '/api/files/a%2fb',
       '/api/files/%252e%252e/x', '/api/files/..', '/api/files/.', '/api/files/a/b', '/api/files/a?x=1', '/api/files/a#x', '/api/files/a\\b', '/api/files/\u202eevil', '/c/a/b/api/files/x', '/c//api/files/x',
       '/api/filesx/abc', '/x/api/files/abc', '/api/files/' + 'a'.repeat(300),
+      // sibling routes and ids that are not the server's shape
+      '/api/files/recent', '/api/files/browse', '/api/files/places', '/api/files/raw', '/api/files/read', '/api/files/abc.mp3', '/api/files/abc', `/api/files/${U}.`, `/api/files/${U}.mp3`, `/api/files/${U.toUpperCase()}`, `/api/files/${U}x`, `/api/files/${U.slice(1)}`,
+      `/c/Echo/api/files/${U}`, `/c/-x/api/files/${U}`, `/c/${'a'.repeat(33)}/api/files/${U}`, `/c/echo/extra/api/files/${U}`, `/c//api/files/${U}`, `/c/ec ho/api/files/${U}`, `/c/echo/../api/files/${U}`, `/c/api/files/${U}`,
     ]) expect(safeAudioUrl(bad), String(bad)).toBeNull();
   });
   it('the sums of the player', () => {
