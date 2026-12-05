@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { noteExcerpt, type CanvasMeta } from './CanvasList';
+import { mulberry32 } from '../utils/testRandom';
 
 // noteExcerpt as it was before links and pictures were stripped by a scan: the reference.
 function oldExcerpt(note: CanvasMeta, max = 220): string {
@@ -16,16 +17,6 @@ function oldExcerpt(note: CanvasMeta, max = 220): string {
     .replace(/[*_`~]+/g, '');
   text = text.replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
   return text.length > max ? `${text.slice(0, max).replace(/\s+\S*$/, '')}…` : text;
-}
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const note = (content: string, title = 'Title'): CanvasMeta => ({ title, content, content_type: 'markdown' }) as CanvasMeta;

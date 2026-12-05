@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { htmlToPlainText } from './htmlStrip';
+import { mulberry32 } from './testRandom';
 
 // The two regex passes as they were in CanvasList.noteExcerpt: the reference.
 const oldStrip = (raw: string) => raw.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ');
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 describe('htmlToPlainText', () => {
   it('matches the regexes on every string of up to 10 characters over < > a and a space', () => {

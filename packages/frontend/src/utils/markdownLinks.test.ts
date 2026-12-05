@@ -1,21 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { replaceMarkdownLinks } from './markdownLinks';
+import { mulberry32 } from './testRandom';
 
 // Each variant is one regex the scan replaces; the regex stays here as the reference.
 const VARIANTS: Array<{ name: string; picture: boolean; regex: RegExp; replace: string }> = [
   { name: 'link, words and address may be empty, words kept', picture: false, regex: /\[([^\]]*)\]\([^)]*\)/g, replace: '$1' },
   { name: 'picture, words and address may be empty, replaced by a space', picture: true, regex: /!\[[^\]]*\]\([^)]*\)/g, replace: ' ' },
 ];
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const SMALL = ['[', ']', '(', ')', '!', 'a'];
 const RANDOM_ALPHABET = ['[', ']', '(', ')', '!', 'a', 'b', ' ', '\n', '*', '`', '[', ']', '(', ')', '!['];

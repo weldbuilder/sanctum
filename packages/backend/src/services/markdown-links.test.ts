@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { replaceMarkdownLinks } from './markdown-links.js';
+import { mulberry32 } from '../test-helpers/random.js';
 
 // The regex the scan replaces stays here as the reference.
 const regex = /\[([^\]]+)\]\([^)]+\)/g;
-
-function mulberry32(seed: number) {
-  return () => {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const SMALL = ['[', ']', '(', ')', '!', 'a'];
 const RANDOM_ALPHABET = ['[', ']', '(', ')', '!', 'a', 'b', ' ', '\n', '*', '`', '[', ']', '(', ')', '!['];
