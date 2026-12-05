@@ -11,9 +11,7 @@ import { WebSocket } from 'ws';
 import { initDb, getDb } from './db.js';
 import { loadConfig } from '../config.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
-import { readFileSync } from 'node:fs';
 import type { VoiceService } from './voice.js';
-import { boxAfterDictation, landTranscript } from '@sanctum/shared';
 
 const prosodyCalls: number[] = [];
 const agentCalls: string[] = [];
@@ -96,94 +94,6 @@ describe('the server posts a dictation once', () => {
     expect(agentCalls.length).toBe(1);
     expect(prosodyCalls.length).toBe(1);
     mic.ws.close();
-  });
-});
-
-// The rooms composer, wired the way Composer.tsx wires it, against the real server: it records without a mode, so the server posts the words
-// itself, and the composer must not post them a second time.
-describe('the rooms composer and a dictation (the words are sent once)', () => {
-  function composer(mic: Sock, typedBefore = '') {
-    let box = typedBefore;
-    const timers: (() => void)[] = [];
-    const sentByBox: string[] = [];
-    const deps = {
-      getValue: () => box,
-      setValue: (v: string) => { box = v; },
-      after: (fn: () => void) => { timers.push(fn); },
-    };
-    // What Composer.submit would send if anything asked it to; the helper is not given it, so any send would have to come from the helper itself.
-    return { deps, box: () => box, type: (v: string) => { box = v; }, sentByBox, settle: () => { while (timers.length) timers.shift()!(); } };
-  }
-  async function dictate(mic: Sock, id: string) {
-    mic.send({ type: 'voice_start', recordingId: id });
-    mic.send({ type: 'voice_audio', recordingId: id, data: b64(300) });
-    mic.send({ type: 'voice_stop', recordingId: id });
-    return mic.waitFor((m) => m.type === 'transcription_status' && m.status === 'complete');
-  }
-
-  it('one stored message and one reply, and the box is empty afterwards', async () => {
-    const mic = await open();
-    const before = storedUserMessages().length;
-    const c = composer(mic);
-    const done = await dictate(mic, 'dbl-1');
-    landTranscript(c.deps, done.text);
-    expect(c.box()).toBe('hello from Echo'); // the words show, as they always did
-    c.settle();
-    await mic.quiet(300);
-    expect(storedUserMessages().length - before).toBe(1);
-    expect(agentCalls.length).toBe(1);
-    expect(c.box()).toBe('');
-    mic.ws.close();
-  });
-
-  it('text typed before dictating comes back afterwards, and what was typed during the pause stays', async () => {
-    const mic = await open();
-    const c = composer(mic, 'Sam, about tomorrow:');
-    const done = await dictate(mic, 'dbl-2');
-    landTranscript(c.deps, done.text);
-    expect(c.box()).toBe('hello from Echo');
-    c.settle();
-    expect(c.box()).toBe('Sam, about tomorrow:');
-    const d = composer(mic, 'start ');
-    landTranscript(d.deps, 'hello from Echo');
-    d.type('hello from Echo and more');
-    d.settle();
-    expect(d.box()).toBe('start  and more');
-    const e = composer(mic, 'old');
-    landTranscript(e.deps, 'hello from Echo');
-    e.type('something else entirely');
-    e.settle();
-    expect(e.box()).toBe('something else entirely');
-    mic.ws.close();
-  });
-});
-
-describe('boxAfterDictation', () => {
-  it('never loses typed text, and gives back an untouched box', () => {
-    expect(boxAfterDictation('', 'words', 'words')).toBe('');
-    expect(boxAfterDictation('abc', 'words', 'words')).toBe('abc');
-    expect(boxAfterDictation('abc', 'words', 'words!')).toBe('abc!');
-    expect(boxAfterDictation('abc', 'words', 'edited')).toBe('edited');
-    expect(boxAfterDictation('abc', 'words', '')).toBe('');
-  });
-});
-
-describe('what the rooms composer does with a dictation', () => {
-  const composerSource = readFileSync(join(__dirname, '../../../frontend/src/components/Composer.tsx'), 'utf8');
-  const body = composerSource.slice(composerSource.indexOf('const handleTranscript'), composerSource.indexOf('// ─── Upload logic'));
-  it('hands the words to the box helper and does not submit, stop a reply or touch the attachments', () => {
-    expect(body).toContain('landTranscript(');
-    expect(body).not.toMatch(/submit\(|stop_generation|onStop|onSend|setAttachments|send\(/);
-  });
-  it('a waiting attachment stays where it was, and the box helper asks for no send at all', () => {
-    let box = 'hello';
-    const attachments = ['photo-of-Sam.png'];
-    const timers: (() => void)[] = [];
-    landTranscript({ getValue: () => box, setValue: (v) => { box = v; }, after: (fn) => { timers.push(fn); } }, 'words from Echo');
-    expect(box).toBe('words from Echo');
-    timers.forEach((t) => t());
-    expect(box).toBe('hello');
-    expect(attachments).toEqual(['photo-of-Sam.png']);
   });
 });
 

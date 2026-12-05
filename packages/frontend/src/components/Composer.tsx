@@ -1,6 +1,6 @@
 import React, { useRef, useCallback, useEffect, useState, useMemo } from 'react';
 import { VoiceRecorder } from './VoiceRecorder';
-import { landTranscript } from '@sanctum/shared';
+import { landTranscript } from './dictation-box';
 import { VoiceEndedNotice } from './VoiceEndedNotice';
 import { useChatStore } from '../store/chat';
 import { UPDATE_REFUSED_NOTICE, mergeRefused, messagesPaused, useUpdateStore } from '../store/update';
