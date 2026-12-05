@@ -35,10 +35,9 @@ import { getSanctumConfig } from '../../config.js';
 import { runDshExec } from './dsh-exec.js';
 import { routeKeyVar } from './dsh-key.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
-import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
-import { wrapMemory } from '../memory-text.js';
-import { resetInjected, mindStateFor } from '../memory-state.js';
-import { mindStateBlock } from '../mind-client.js';
+import { ingestTurn } from '../revien.js';
+import { resetInjected } from '../memory-state.js';
+import { turnMemory, type TurnIds } from '../turn-memory.js';
 import { runLimits } from '../consent/gate.js';
 import { childRunBase } from '../../tenancy/child.js';
 
@@ -273,7 +272,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
       }
     }
 
-    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api'; autonomous?: boolean; senderIsOwner?: boolean; noIngest?: boolean; memory?: 'none'; sealed?: boolean; contextBlock?: string } | undefined;
+    const sanctum = (opts as any).sanctum as ({ threadId: string; userContent: string; autonomous?: boolean; senderIsOwner?: boolean; noIngest?: boolean; memory?: 'none'; sealed?: boolean; contextBlock?: string } & TurnIds) | undefined;
     // memory: 'none' (the public lane): no recall, no ingest, no thread history, no fold.
     const noMemory = sanctum?.memory === 'none';
     const rollingOn = !readOnly && !noMemory && cfg.agent.rolling?.dsh !== false && !!sanctum?.threadId;
@@ -301,14 +300,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
       // Not rolling: a resumed session keeps the block in its own context, so a node is said once; a fresh session starts the count again.
       if (!rollingOn && !resumeId) resetInjected(sanctum?.threadId);
       earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
-      const [memory, mind] = await Promise.all([
-        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n'), once: !rollingOn }),
-        mindStateBlock(),
-      ]);
-      if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
-      // The Mind is deliberate (the companion calls it); only its state line rides along. Rolling: the prompt is rebuilt, so every turn.
-      // Not rolling: the resumed session keeps what was sent, so only when the line changed.
-      mindBlock = mindStateFor(sanctum?.threadId, mind, rollingOn);
+      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: rollingOn }));
     }
     const state: TranslateState = { lastText: '', completed: false, sessionId: resumeId ?? '' };
     const finish = () => {

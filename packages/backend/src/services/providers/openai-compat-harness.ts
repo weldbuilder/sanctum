@@ -22,9 +22,8 @@ import { childRunBase } from '../../tenancy/child.js';
 import { getInternalToken } from '../../middleware/internal-token.js';
 import { identityBlock } from '../identity/block.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
-import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
-import { wrapMemory } from '../memory-text.js';
-import { mindStateBlock } from '../mind-client.js';
+import { ingestTurn } from '../revien.js';
+import { turnMemory, type TurnIds } from '../turn-memory.js';
 import { chatTurn, rejectsTools, type ChatMessage, type ChatToolCall, type ChatTurnArgs } from './openai-compat.js';
 import { offeredTools, toToolDef, toolUseName, type FallbackTool, type ToolCtx, type ToolGates } from './openai-compat-tools.js';
 
@@ -178,7 +177,7 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
     if (!model) throw new Error('agent.fallback.model is required for the fallback brain');
     if (!apiKey) throw Object.assign(new Error(`the fallback key is not set: put ${keyVar} in .env`), { kind: 'api_key_missing' });
 
-    const sanctum = (opts as any).sanctum as { threadId: string; userContent: string; /** The turn's two message ids: kept with its memory node so a removal can archive it. */ userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api'; autonomous?: boolean; noIngest?: boolean; /** agent.ts already put memory, history and [Current message] in the prompt (and ingests/compacts itself): use it as is. */ assembled?: boolean; /** agent.ts also ingests the turn and compacts the rolling history (rolling on, Claude path). */ ingested?: boolean; memory?: 'none'; contextBlock?: string; disabledTools?: string[]; disabledServers?: string[] } | undefined;
+    const sanctum = (opts as any).sanctum as ({ threadId: string; userContent: string; autonomous?: boolean; noIngest?: boolean; /** agent.ts already put memory, history and [Current message] in the prompt (and ingests/compacts itself): use it as is. */ assembled?: boolean; /** agent.ts also ingests the turn and compacts the rolling history (rolling on, Claude path). */ ingested?: boolean; memory?: 'none'; contextBlock?: string; disabledTools?: string[]; disabledServers?: string[] } & TurnIds) | undefined;
     const threadId = sanctum?.threadId ?? '';
     const noMemory = sanctum?.memory === 'none';
     const readOnly = opts.permissionMode === 'plan' || (Array.isArray(opts.tools) && opts.tools.length === 0);
@@ -219,13 +218,8 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
     if (useMemory && !assembled) {
       // The thread's tail is read first: recall leaves out what the prompt already says word for word.
       if (!readOnly && !noMemory && sanctum?.threadId) earlyHistory = await assembleRollingHistory(threadId, sanctum.userContent, !!sanctum.autonomous, { force: true, named: true });
-      // The prompt is rebuilt from the thread every turn and the memory block is not in that history: no inject-once, each turn gets its memory.
-      const [memory, mind] = await Promise.all([
-        recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId, { liveWindow: [...(earlyHistory?.lines ?? []), sanctum?.userContent ?? prompt].join('\n') }),
-        mindStateBlock(),
-      ]);
-      if (memory) memoryBlock = wrapMemory(MEMORY_HEADER, memory);
-      mindBlock = mind; // the Mind is deliberate; only its state line rides along, every turn (the prompt is rebuilt from the thread)
+      // The prompt is rebuilt from the thread every turn and the memory block is not in that history: no inject-once, each turn gets its memory and the Mind's state line.
+      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: true }));
     }
     let input = promptText;
     let rolling: Awaited<ReturnType<typeof assembleRollingHistory>>['rolling'] | undefined;

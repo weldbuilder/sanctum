@@ -15,6 +15,7 @@ import { recordTurn, flushPendingArchives, resumeArchives, blockArchives } from 
 import { recordScratch, serveScratch } from './memory-scratch.js';
 import { buildRecallQuery } from './recall-query.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
+import type { TurnIds } from './turn-memory.js';
 import { REFUSED_NOTE, clearRefused, getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
@@ -116,7 +117,7 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
  * The turn's node id (`context_node_id`) is kept in
  * revien_turns with the ids of the two messages it holds, so removing either message can archive the node later.
  */
-export async function ingestTurn(p: { threadId: string; user: string; assistant: string; userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api' }): Promise<void> {
+export async function ingestTurn(p: { threadId: string; user: string; assistant: string } & TurnIds): Promise<void> {
   const r = settings();
   if (!r) return;
   try {
