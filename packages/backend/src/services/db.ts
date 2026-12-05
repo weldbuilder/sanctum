@@ -633,9 +633,8 @@ export function getMostRecentActiveThread(): Thread | null {
 }
 
 export function updateThreadSession(threadId: string, sessionId: string | null): void {
-  // A different (or no) session: what recall already put into this thread's prompts is no longer in front of the model.
-  const before = getDb().prepare('SELECT current_session_id AS s FROM threads WHERE id = ?').get(threadId) as { s: string | null } | undefined;
-  if (before && (before.s ?? null) !== (sessionId ?? null)) resetInjected(threadId);
+  // A dropped session: what recall put into its prompts is gone. A new session's id arrives after its first turn, which must keep its marks.
+  if (sessionId === null) resetInjected(threadId);
   const stmt = getDb().prepare('UPDATE threads SET current_session_id = ? WHERE id = ?');
   stmt.run(sessionId, threadId);
 }

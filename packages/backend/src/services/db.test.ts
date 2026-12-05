@@ -50,7 +50,9 @@ import {
   createWebSession,
   getWebSession,
   deleteWebSessionsExcept,
+  updateThreadSession,
 } from './db.js';
+import { markInjected, wasInjected, resetInjected } from './memory-state.js';
 
 beforeEach(() => {
   initDb(':memory:');
@@ -435,5 +437,17 @@ describe('single-tenant handle identity', () => {
   it('getDb() is the very object initDb() returned', () => {
     const handle = initDb(':memory:');
     expect(getDb()).toBe(handle);
+  });
+});
+
+describe('recall says a node once per session', () => {
+  it('a new session getting its id at the end of turn 1 keeps what turn 1 recalled; dropping the session forgets it', () => {
+    resetInjected();
+    makeThread({ id: 'th-once' });
+    markInjected('th-once', ['nodeX']); // turn 1, a fresh session: recall put node X in the prompt
+    updateThreadSession('th-once', 'S1'); // the end of turn 1: the session gets its id
+    expect(wasInjected('th-once', 'nodeX')).toBe(true); // turn 2 resumes S1, which already holds X
+    updateThreadSession('th-once', null);
+    expect(wasInjected('th-once', 'nodeX')).toBe(false);
   });
 });
