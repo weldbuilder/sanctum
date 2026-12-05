@@ -65,7 +65,7 @@ export type ServerMessage =
   | { type: 'voice_audio'; data: string }
   | { type: 'voice_transcript'; text: string }
   | { type: 'voice_mode_ack'; enabled: boolean }
-  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: 'idle' | 'too_long' | 'busy' | 'lost'; recordingId?: string; prosody?: Record<string, number> }
+  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: 'idle' | 'too_long' | 'busy' | 'lost' | 'too_fast' | 'failed'; recordingId?: string; prosody?: Record<string, number> }
   | { type: 'tts_start'; messageId: string }
   | { type: 'tts_audio'; messageId: string; data: string; final: boolean }
   | { type: 'tts_end'; messageId: string }

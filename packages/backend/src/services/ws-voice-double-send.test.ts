@@ -186,3 +186,22 @@ describe('what the rooms composer does with a dictation', () => {
     expect(attachments).toEqual(['photo-of-Sam.png']);
   });
 });
+
+describe('a person who stops and then loses the connection for a moment', () => {
+  it('still gets their message posted, exactly once, when the connection closes while it is being transcribed', async () => {
+    transcriptOf = async () => { await new Promise((r) => setTimeout(r, 600)); return 'hello from Echo'; };
+    const mic = await open();
+    const before = storedUserMessages().length;
+    mic.send({ type: 'voice_start', recordingId: 'drop-1' });
+    mic.send({ type: 'voice_audio', recordingId: 'drop-1', data: b64(300) });
+    mic.send({ type: 'voice_stop', recordingId: 'drop-1' });
+    await mic.waitFor((m) => m.type === 'transcription_status' && m.status === 'processing');
+    await mic.quiet(100);
+    mic.ws.terminate(); // the connection is gone while the provider is still working
+    await new Promise((r) => setTimeout(r, 1300));
+    const rows = storedUserMessages();
+    expect(rows.length - before).toBe(1);
+    expect(rows.at(-1)!.content).toBe('hello from Echo');
+    expect(agentCalls.length).toBe(1);
+  });
+});

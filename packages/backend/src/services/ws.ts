@@ -37,7 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { bindVoiceRecording, type VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -74,7 +74,7 @@ function getAllowedOrigins(): string[] {
 const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
 // The per-recording voice limits (idle time, bytes, chunks, length, frames a minute) live in voice-recording.ts, which this module uses for every socket.
-export { VOICE_IDLE_MS, MAX_RECORDING_BYTES, VOICE_MAX_MS, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN } from './voice-recording.js';
+export { VOICE_IDLE_MS, MAX_RECORDING_BYTES, VOICE_MAX_MS, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, SOCKET_AUDIO_BUDGET_BYTES, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS } from './voice-recording.js';
 const COOKIE_NAME = 'sanctum_session';
 
 interface ExtendedWebSocket extends WebSocket {
@@ -457,8 +457,11 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
 
         // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio frames come several a second, so
         // they count only there; start and stop are rare and count in both.
-        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt') {
+        // A stop is never refused here: it frees memory and ends the flow (it still counts in the general limit below).
+        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt' && msgType !== 'voice_stop') {
           if (!extWs.voice.allowFrame()) {
+            // The open recording is missing frames now: end it with the true reason instead of letting it go quiet and be called idle.
+            if (msgType === 'voice_audio') extWs.voice.refusedForRate();
             sendError(extWs, 'rate_limited', 'Too many messages');
             return;
           }
@@ -1035,8 +1038,17 @@ async function handleVoiceStop(
       ws.prosodyAbort = prosodyAbort;
 
       // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-      const [transcript, prosody] = await Promise.all([
-        voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType),
+      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then the request is cancelled and this job lets go of the audio, whether or not the
+      // service itself honours the signal.
+      const give = new AbortController();
+      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
+      const timedOut = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error('Transcription timed out')), { once: true }));
+      timedOut.catch(() => {});
+      let transcript: string;
+      let prosody: Record<string, number> | null;
+      try {
+      [transcript, prosody] = await Promise.race([timedOut, Promise.all([
+        voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType, give.signal),
         voiceServiceInstance.canAnalyzeProsody
           ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
               if (err?.name === 'AbortError') return null;
@@ -1044,7 +1056,8 @@ async function handleVoiceStop(
               return null;
             })
           : Promise.resolve(null),
-      ]);
+      ])]);
+      } finally { clearTimeout(timer); }
 
       ws.prosodyAbort = null;
 
@@ -1100,12 +1113,9 @@ async function handleVoiceStop(
 }
 
 function reportVoiceError(ws: ExtendedWebSocket, error: unknown): void {
+  // The detail stays in the server log. The client gets a reason it has a sentence for, never the provider's words.
   console.error('[Voice] Transcription error:', error);
-  const errorMsg: ServerMessage = {
-    type: 'transcription_status',
-    status: 'error',
-    error: error instanceof Error ? error.message : 'Transcription failed',
-  };
+  const errorMsg: ServerMessage = { type: 'transcription_status', status: 'error', error: 'Transcription failed', reason: 'failed' };
   try { ws.send(JSON.stringify(errorMsg)); } catch { /* the socket closed meanwhile */ }
 }
 

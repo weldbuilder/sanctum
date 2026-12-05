@@ -20,6 +20,7 @@ vi.mock('../config.js', async () => {
 
 import { initDb } from './db.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
+import { MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, voiceLedger } from './voice-recording.js';
 
 const realSetTimeout = globalThis.setTimeout;
 const agent = { getPresenceStatus: () => 'active' } as any;
@@ -248,5 +249,92 @@ describe('what one socket can make the server hold', () => {
     expect(stub.calls).toEqual([80_000, 60_000]);
     expect(stub.mostRunning).toBe(1);
     expect(s.statuses().filter((m) => m.reason)).toEqual([]);
+  });
+});
+
+describe('what the process holds when clients reconnect and record again and again', () => {
+  it('the verifier loop: connect, record about 24 MB, stop, close, repeat, with a slow provider: held audio and transcriptions stay inside the process caps', async () => {
+    let release!: () => void;
+    stub.hold = new Promise<void>((ok) => { release = ok; });
+    let most = 0;
+    let mostRunning = 0;
+    const sample = setInterval(() => { most = Math.max(most, voiceLedger.held); mostRunning = Math.max(mostRunning, voiceLedger.running); }, 2);
+    for (let k = 0; k < 6; k++) {
+      const s = await open();
+      s.send({ type: 'voice_start', recordingId: `loop${k}` });
+      for (let i = 0; i < 62; i++) s.send({ type: 'voice_audio', recordingId: `loop${k}`, data: b64(380_000) });
+      s.send({ type: 'voice_stop', recordingId: `loop${k}` });
+      await s.settle();
+      s.ws.close();
+    }
+    clearInterval(sample);
+    expect(most).toBeLessThanOrEqual(PROCESS_AUDIO_BUDGET_BYTES);
+    expect(mostRunning).toBeLessThanOrEqual(MAX_TRANSCRIPTIONS_IN_FLIGHT);
+    expect(stub.calls).toHaveLength(MAX_TRANSCRIPTIONS_IN_FLIGHT); // the rest were refused, their audio dropped
+    expect(stub.mostRunning).toBeLessThanOrEqual(MAX_TRANSCRIPTIONS_IN_FLIGHT);
+    expect(voiceLedger.running).toBe(MAX_TRANSCRIPTIONS_IN_FLIGHT); // the three orphans are still counted, the closed sockets notwithstanding
+    release();
+    await waitUntil(() => voiceLedger.running === 0 && voiceLedger.held === 0);
+  }, 60_000);
+
+  it('a socket that is still open is told busy when the process has no room, and its audio is dropped', async () => {
+    let release!: () => void;
+    stub.hold = new Promise<void>((ok) => { release = ok; });
+    const keep: Sock[] = [];
+    for (let k = 0; k < MAX_TRANSCRIPTIONS_IN_FLIGHT; k++) {
+      const s = await connect(); keep.push(s);
+      s.send({ type: 'voice_start', recordingId: `h${k}` });
+      s.send({ type: 'voice_audio', recordingId: `h${k}`, data: b64(1000) });
+      s.send({ type: 'voice_stop', recordingId: `h${k}` });
+    }
+    await waitUntil(() => stub.calls.length === MAX_TRANSCRIPTIONS_IN_FLIGHT);
+    const extra = await connect();
+    extra.send({ type: 'voice_start', recordingId: 'extra' });
+    extra.send({ type: 'voice_audio', recordingId: 'extra', data: b64(1000) });
+    extra.send({ type: 'voice_stop', recordingId: 'extra' });
+    const told = await extra.until((m) => m.reason === 'busy');
+    expect(told.recordingId).toBe('extra');
+    expect(stub.calls).toHaveLength(MAX_TRANSCRIPTIONS_IN_FLIGHT);
+    release();
+    await waitUntil(() => voiceLedger.running === 0 && voiceLedger.held === 0);
+  });
+
+  it('a provider that never answers is given up on after VOICE_TRANSCRIBE_TIMEOUT_MS: the audio is released and the client is told it failed, in plain terms', async () => {
+    stub.hold = new Promise<void>(() => {});
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'slow' });
+    s.send({ type: 'voice_audio', recordingId: 'slow', data: b64(5000) });
+    await s.settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // before the job starts, so its timeout is the fake one
+    s.send({ type: 'voice_stop', recordingId: 'slow' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(voiceLedger.held).toBe(5000);
+    vi.advanceTimersByTime(VOICE_TRANSCRIBE_TIMEOUT_MS + 1);
+    const told = await s.until((m) => m.reason === 'failed');
+    expect(told.error).toBe('Transcription failed'); // never the provider's own words
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+  });
+});
+
+describe('a recorder that sends faster than the allowance', () => {
+  it('has its recording ended with too_fast, not left to go idle, and its stop is not refused for rate', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'quick' });
+    for (let i = 0; i < 650; i++) s.send({ type: 'voice_audio', recordingId: 'quick', data: b64(10) });
+    s.send({ type: 'voice_stop', recordingId: 'quick' });
+    await s.settle();
+    const ended = s.statuses().filter((m) => m.reason === 'too_fast');
+    expect(ended).toHaveLength(1);
+    expect(ended[0].recordingId).toBe('quick');
+    expect(s.statuses().filter((m) => m.reason === 'idle')).toEqual([]);
+    expect(stub.calls).toEqual([]);
+  });
+  it('a stop goes through even when the allowance is exactly spent', async () => {
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'exact' });
+    for (let i = 0; i < 599; i++) s.send({ type: 'voice_audio', recordingId: 'exact', data: b64(2) });
+    s.send({ type: 'voice_stop', recordingId: 'exact' });
+    await waitUntil(() => stub.calls.length === 1);
+    expect(stub.calls).toEqual([1198]);
   });
 });
