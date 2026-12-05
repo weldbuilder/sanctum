@@ -10,23 +10,20 @@
 //   runs     runs with text on at least one side
 //   between  runs with text on both sides
 //   intra    `_` runs with a letter or digit on both sides
-//   peak     most delimiter characters waiting for a partner at once (a `___` that a `_` has closed still waits for
-//            two more); a run with a space before it opens, one with a space after it closes, one between two
-//            characters closes if something is waiting and opens otherwise
-// and says yes when peak x (runs + 99 x intra) > MAX_EMPHASIS_LOAD (MAX_STRIKE_LOAD for `~`) with at least MIN_PEAK
-// waiting (or any intra), or between > MAX_EMPHASIS_BETWEEN, or any run (spaces on both sides included) is longer than
-// MAX_EMPHASIS_RUN_LENGTH. It need not agree with marked on what pairs: a wrong "yes" shows one message as plain text,
-// intact. It misses a message whose delimiters are a random jumble that marked half-pairs (about 0.5 s at 20 KB, 2 s at
-// 40 KB), because that cannot be told from ordinary text without doing marked's pairing.
+//   peak     most openers waiting at once; a run with a space before it opens, one with a space after it closes the
+//            nearest opener, one between two characters closes if something is waiting and opens otherwise
+// and says yes when peak x (runs + 99 x intra) > MAX_EMPHASIS_LOAD (MAX_STRIKE_LOAD for `~`), or between >
+// MAX_EMPHASIS_BETWEEN, or any run (spaces on both sides included) is longer than MAX_EMPHASIS_RUN_LENGTH. It need not agree with marked on what pairs: a wrong
+// "yes" shows one message as plain text, intact.
 
-/** peak x (runs + 99 x intra) above this is slow for `*` and `_`: 1,500,000 is about 0.2 s of marked here: 866 unpaired `**a ` (peak 1,732 characters), 1,224 `*a `. */
-export const MAX_EMPHASIS_LOAD = 1_500_000;
+/** peak x (runs + 99 x intra) above this is slow for `*` and `_`: 800,000 is about 0.2 s of marked here; 1,000 unpaired `**a ` is 1,000,000. */
+export const MAX_EMPHASIS_LOAD = 800_000;
 /** The same for `~`, which marked scans far more cheaply: 80,000,000 is about 0.3 s. */
 export const MAX_STRIKE_LOAD = 80_000_000;
 /** Runs with text on both sides, in one unit, however well they pair (`*a*a*a`): 15,000 is about 0.2 s, 39,000 is 1 s. */
 export const MAX_EMPHASIS_BETWEEN = 15_000;
-/** Fewer delimiter characters than this waiting at once is shallow nesting, which pairs cheaply however many runs there are (not so for `_` inside words: one opener is enough there). */
-const MIN_PEAK = 12;
+/** Fewer openers than this waiting at once is shallow nesting, which pairs cheaply however many runs there are (not so for `_` inside words: one opener is enough there). */
+const MIN_PEAK = 4;
 /** A single run this long takes marked about 0.2 s; three times that, 2 s. */
 export const MAX_EMPHASIS_RUN_LENGTH = 8000;
 
@@ -105,8 +102,8 @@ export function emphasisWouldBeSlow(text: string): boolean {
           const inWord = k === 1 && isWord(before) && isWord(after);
           if (!inWord && !isWs(before) && !isWs(after)) between[k]++;
           if (inWord) intra[k]++;
-          else if (isWs(before) || (!isWs(after) && pend[k] === 0)) { if ((pend[k] += t - j) > peak[k]) peak[k] = pend[k]; }
-          else pend[k] = Math.max(0, pend[k] - (t - j));
+          else if (isWs(before) || (!isWs(after) && pend[k] === 0)) { if (++pend[k] > peak[k]) peak[k] = pend[k]; }
+          else if (pend[k] > 0) pend[k]--;
         }
         j = t;
       }
