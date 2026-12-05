@@ -492,15 +492,13 @@ function noticePlateCss(): string[] {
     const on = `${mat}[data-surface-decor="on"]:not([data-readability="extra"])`;
     const light = m.scheme === 'light';
     const radius = m.flat?.soft?.radius ?? CHIP_RADIUS[m.id] ?? PLATES.find(p => p.selector === '.composer-inner')!.radius;
-    // The skin's own edge colour on the root: the metal (Ember's copper, the silvers, Celestial's gold) and the Library's tan, which shows on its wood where the plates' oxblood rim is too faint.
-    const edge = 'var(--skin-trim)';
     out.push(`/* ── ${m.id}: the composer notice wears the chat bar's surface, the skin's error ink and the bar's edge ── */`);
-    out.push(`${mat} .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: ${edge}; border-radius: ${radius}px; }`);
+    out.push(`${mat} .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-trim); border-radius: ${radius}px; }`);
     // Decorations on: the bar's own plate colour and texture (Ember's black leather; the others' chrome, the Library's wood with the chrome's error ink).
     const own = !!m.texture?.composer;
-    const kind = own ? 'composer' : 'chrome';
+    const kind = own ? 'composer' : 'chrome', surface = own ? '--composer-bg' : '--surface-chrome';
     const blend = own ? '' : ' background-blend-mode: normal, var(--skin-tex-chrome-blend, normal);';
-    out.push(`${on} .upload-error { background-color: var(${own ? '--composer-bg' : '--surface-chrome'}); background-image: linear-gradient(color-mix(in srgb, var(${own ? '--composer-bg' : '--surface-chrome'}) var(--skin-veil-${kind}), transparent), color-mix(in srgb, var(${own ? '--composer-bg' : '--surface-chrome'}) var(--skin-veil-${kind}), transparent)), var(--skin-tex-${kind}); background-size: auto, var(--skin-tex-${kind}-size); background-repeat: no-repeat, repeat;${blend}${light ? ' color: var(--status-error-chrome);' : ''} }`);
+    out.push(`${on} .upload-error { background-color: var(${surface}); background-image: linear-gradient(color-mix(in srgb, var(${surface}) var(--skin-veil-${kind}), transparent), color-mix(in srgb, var(${surface}) var(--skin-veil-${kind}), transparent)), var(--skin-tex-${kind}); background-size: auto, var(--skin-tex-${kind}-size); background-repeat: no-repeat, repeat;${blend}${light ? ' color: var(--status-error-chrome);' : ''} }`);
   }
   out.push('');
   return out;
