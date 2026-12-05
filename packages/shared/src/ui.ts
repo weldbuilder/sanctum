@@ -22,12 +22,11 @@ export const PICTURES_NEEDS_SETUP = 'Picture making needs a provider and its key
 
 export const HIDEABLE_IDS: readonly string[] = HIDEABLE_ITEMS.map((i) => i.id);
 
-/** `value` as a clean hidden list: known ids only, each once, in the list's own order. null when it is not a list of known ids (the first unknown one is in `bad`). */
+/** `value` as a clean hidden list: known ids only, each once, in the list's own order. Not a list, or a list with an unknown entry: not ok, and `bad` names it ("a list", or the first unknown entry). */
 export function cleanHidden(value: unknown): { ok: true; ids: string[] } | { ok: false; bad: string } {
   if (!Array.isArray(value)) return { ok: false, bad: 'a list' };
-  for (const v of value) if (typeof v !== 'string' || !HIDEABLE_IDS.includes(v)) return { ok: false, bad: typeof v === 'string' ? v : typeof v };
-  const set = new Set(value as string[]);
-  return { ok: true, ids: HIDEABLE_IDS.filter((id) => set.has(id)) };
+  const k = knownHidden(value);
+  return k.dropped.length ? { ok: false, bad: k.dropped[0] } : { ok: true, ids: k.ids };
 }
 
 /** `value` read from a hand-edited file: the known ids in it, in the list's own order. An unknown id is dropped (and named in `dropped`), the rest are kept. */
