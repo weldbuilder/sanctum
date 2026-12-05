@@ -1,12 +1,14 @@
 // The mic in the composer: tap to record, tap to stop, and the words land in the message box for the person to read and send. Nothing sends on its
 // own. It never hides: when voice is off, offline or not set up it stays, with a marker, and a tap says why in one plain line.
 // Written for Sanctum.
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square, X, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
   useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, isRecordingSupported,
 } from '../aerie';
+import { measureHeaderBottom } from './ErrorToast';
+import { setFloatReserve } from '../lib/float-reserve';
 import { plainVoiceError } from '../lib/voice-lines';
 import { useVoiceAvailability, VOICE_OFF_LINE, VOICE_NO_KEY_LINE } from '../lib/voice-status';
 
@@ -88,6 +90,19 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
   // What the line says: a failed recording (by its reason) first, else the phone's own notice.
   const errorLine = transcription.status === 'error' ? plainVoiceError(transcription.error, transcription.reason) : null;
   const line = errorLine ?? notice;
+  // The line stays under the header (it scrolls inside a short window when the screen is short), and the messages are moved up out from under it.
+  const [lineRoom, setLineRoom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!line || typeof document.querySelector !== 'function') { setLineRoom(null); setFloatReserve('voice', 0); return; }
+    const wrap = document.querySelector('.aerie-composer-wrap');
+    const header = measureHeaderBottom();
+    const wrapTop = wrap ? wrap.getBoundingClientRect().top : null;
+    if (wrapTop !== null && header !== null) setLineRoom(Math.max(44, wrapTop - header - (generating ? 56 : 8) - 8));
+    const el = document.querySelector('[data-voice-line]');
+    if (el && wrapTop !== null) setFloatReserve('voice', wrapTop - el.getBoundingClientRect().top);
+    return () => setFloatReserve('voice', 0);
+  }, [line, generating, lineRoom]);
+
   const dismiss = () => { setNotice(null); if (transcription.status === 'error') clearTranscription(); };
 
   const marked = availability.kind === 'off' || availability.kind === 'no_key' || connection !== 'connected' || !isRecordingSupported();
@@ -105,7 +120,7 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
             'absolute left-4 right-4 z-40 flex items-start gap-2 rounded-[var(--shape-control)] border px-3 py-2 text-xs shadow-md',
             colors.panelBg, colors.panelBorder, colors.textMain,
           )}
-          style={{ bottom: generating ? 'calc(100% + 3.5rem)' : 'calc(100% + 0.5rem)' }}
+          style={{ bottom: generating ? 'calc(100% + 3.5rem)' : 'calc(100% + 0.5rem)', ...(lineRoom !== null ? { maxHeight: lineRoom, overflowY: 'auto' as const } : {}) }}
         >
           <span className="min-w-0 flex-1">{line}</span>
           <button type="button" onClick={dismiss} className={cn('shrink-0 p-0.5', colors.textMuted)} aria-label="Dismiss"><X size={14} /></button>

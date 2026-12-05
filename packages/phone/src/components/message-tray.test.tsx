@@ -35,6 +35,19 @@ describe('the reaction row', () => {
   });
 });
 
+describe('a long reaction name', () => {
+  const html2 = renderToStaticMarkup(
+    <MessageBubble message={{ id: 'm3', timestamp: '2026-01-01T00:00:00Z', direction: 'outbound', content: 'hi', read: 0, reactions: [':a_really_long_shortcode_name_that_keeps_going_and_going_forever:'] } as never} themeConfig={themeConfig} themeMode="dark" />,
+  );
+  it('may shrink inside the row, and its text cell ends in an ellipsis, so it is not cut at the screen edge', () => {
+    const chip = /<span class="inline-flex[^"]*items-center gap-\[2px\]">/.exec(html2)?.[0] ?? '';
+    expect(chip).toContain('min-w-0');
+    expect(chip).toContain('max-w-full');
+    const cell = /<span class="inline-block[^"]*text-ellipsis[^"]*" title=":a_really/.exec(html2)?.[0] ?? '';
+    expect(cell).toContain('overflow-hidden');
+  });
+});
+
 describe('the date chip', () => {
   it('shows as usual when no delete or reroll question is up (it waits only while one is)', () => {
     const row = /<div class="[^"]*text-\[var\(--aerie-text\)\][^"]*"/.exec(html)?.[0] ?? '';

@@ -17,7 +17,7 @@ import { isStickerOnly } from '../lib/sticker-lines';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { CodeBlock } from './CodeBlock';
-import { flushSync } from 'react-dom';
+import { watchResize } from '../lib/resize-watch';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
 import { readAloud, readMessage } from '../lib/read-aloud-player';
 import { speakableTextOrEmpty } from '../lib/read-aloud';
@@ -117,11 +117,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
     if (!el) { setReactionRoom(0); return; }
     const measure = () => setReactionRoom(extraRoomFor(el.offsetHeight));
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    // Applied before the next paint: a resize that wraps the row must not show one frame of it over the date line.
-    const watcher = new ResizeObserver(() => flushSync(measure));
-    watcher.observe(el);
-    return () => watcher.disconnect();
+    return watchResize(el, measure);
   });
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState('');

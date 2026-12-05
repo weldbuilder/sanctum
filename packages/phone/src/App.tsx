@@ -1592,7 +1592,7 @@ export default function App() {
       <CompactionBanner themeConfig={activeTheme} themeMode={theme.mode} />
 
       {/* Message Thread */}
-      <main ref={scrollContainerRef} className="aerie-wallpaper-text flex-1 overflow-y-auto overflow-x-hidden px-4 py-6 scrollbar-hide relative z-1">
+      <main ref={scrollContainerRef} data-message-list="" style={{ paddingBottom: 'calc(1.5rem + var(--float-reserve, 0px))' }} className="aerie-wallpaper-text flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 pb-6 scrollbar-hide relative z-1">
         <div className="max-w-4xl mx-auto min-h-full flex flex-col">
           {isLoading && messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center flex-1 py-20 opacity-40">

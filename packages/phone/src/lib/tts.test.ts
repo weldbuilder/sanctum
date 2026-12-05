@@ -33,6 +33,13 @@ describe('the phone cleaner says what the server cleaner says', () => {
   });
 });
 
+describe('private-use characters in a message', () => {
+  it('are taken out first, so a message cannot forge the placeholders the cleaner holds code in', () => {
+    expect(cleanForTTS('a\uE000 `b` \uE001c\uE002 *d*')).toBe('a b c d');
+    expect(cleanForTTS('x \uE0000\uE001 `secret`')).toBe('x 0 secret');
+  });
+});
+
 describe('what is speakable', () => {
   it('drops pictures and attachments, keeps the words', () => {
     expect(speakableText('Look ![a cat](https://x.io/c.png) at this')).toBe('Look at this');

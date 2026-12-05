@@ -3,6 +3,7 @@
 // Written for Sanctum.
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { placeToast, type ToastPlace } from '../lib/toast-place';
+import { setFloatReserve } from '../lib/float-reserve';
 
 /** The measured top of the message box and of everything marked as floating above it. */
 export function measureFloorTop(root: ParentNode = document): number | null {
@@ -19,6 +20,11 @@ export function measureFloorTop(root: ParentNode = document): number | null {
 export function measureHeaderBottom(root: ParentNode = document): number | null {
   const header = root.querySelector<HTMLElement>('[data-messages-header]');
   return header ? header.getBoundingClientRect().bottom : null;
+}
+
+/** Taps pass through the pop-up (Stop generating and the box stay reachable) except where it scrolls inside its own window above the box. */
+export function toastPointerEvents(place: ToastPlace | null): 'auto' | 'none' {
+  return place && place.scrolls && !place.overlapsBox ? 'auto' : 'none';
 }
 
 export function ErrorToast({ message, accent }: { message: string | null; accent: string }) {
@@ -61,6 +67,14 @@ export function ErrorToast({ message, accent }: { message: string | null; accent
     };
   }, [message]);
 
+  // The messages are moved up out from under it (not covered): room for the band from its top down to the message box.
+  useLayoutEffect(() => {
+    if (!message || !place) { setFloatReserve('toast', 0); return; }
+    const wrap = document.querySelector('.aerie-composer-wrap');
+    setFloatReserve('toast', wrap ? wrap.getBoundingClientRect().top - place.top : 0);
+    return () => setFloatReserve('toast', 0);
+  }, [message, place?.top, place?.maxHeight]);
+
   return (
     <div role="status" aria-live="polite" aria-atomic="true">
       {message && (
@@ -70,8 +84,9 @@ export function ErrorToast({ message, accent }: { message: string | null; accent
           className="aerie-on-accent fixed left-1/2 z-50 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-[var(--shape-control)] px-4 py-2 text-xs font-medium opacity-90 backdrop-blur-sm"
           style={{
             backgroundColor: accent,
-            // Nothing taps through to it, so "Stop generating" and the box stay reachable the whole time it is up.
-            pointerEvents: 'none',
+            // Taps pass through it (Stop generating and the box stay reachable), except where it scrolls inside its own window above the box: there it
+            // takes the touch so its words can be read.
+            pointerEvents: toastPointerEvents(place),
             top: place ? place.top : undefined,
             bottom: place ? undefined : '6rem',
             maxHeight: place ? place.maxHeight : undefined,
