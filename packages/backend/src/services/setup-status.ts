@@ -37,11 +37,14 @@ export interface SetupItem {
   blanks?: string[];
 }
 
+/** `switch`: 'off' only when voice.enabled was set to false by someone (yaml, .env or the Settings page); never set is 'unset'. */
+export interface VoiceTypingFacts { switch: 'off' | 'on' | 'unset'; speechKey: boolean }
+
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }
 
 export interface SetupFacts {
   pictures: 'offered' | 'not_configured' | 'app_write_off';
-  voice: { enabled: boolean; keys: boolean };
+  voice: { enabled: boolean; keys: boolean; /** What voice TYPING (dictation) needs: whether the switch was set at all, and whether the speech-to-text key is there. */ typing?: VoiceTypingFacts };
   stickers: number;
   references: number;
   /** Which memory the person chose, and whether Revien answered (null when the choice is not Revien). */
@@ -220,6 +223,13 @@ export async function gatherFacts(src: SetupSources): Promise<SetupFacts> {
     voice: {
       enabled: safe(() => resolveSetting('voice.enabled').value === true, false),
       keys: !!env.ELEVENLABS_API_KEY && !!(env.ELEVENLABS_VOICE_ID || cfg.voice?.elevenlabs_voice_id),
+      typing: {
+        switch: safe((): VoiceTypingFacts['switch'] => {
+          const r = resolveSetting('voice.enabled');
+          return r.value === true ? 'on' : r.value === false && r.source !== 'default' ? 'off' : 'unset';
+        }, 'unset'),
+        speechKey: !!env.GROQ_API_KEY,
+      },
     },
     stickers: safe(() => countStickers(), 0),
     references: safe(() => countReferences(), 0),
@@ -238,8 +248,11 @@ export async function gatherFacts(src: SetupSources): Promise<SetupFacts> {
 }
 
 /** The list for the running app. */
-export async function currentSetupStatus(src: SetupSources): Promise<{ items: SetupItem[] }> {
-  return { items: setupItems(await gatherFacts(src)) };
+export async function currentSetupStatus(src: SetupSources): Promise<{ items: SetupItem[]; voice_typing: VoiceTypingFacts }> {
+  const facts = await gatherFacts(src);
+  // `voice_typing` is additional: the `voice` item above keeps its meaning for the rooms (the companion's voice, which needs the switch and the
+  // ElevenLabs key). Dictation needs only the speech key, and an explicit "off" is the only thing that switches it off.
+  return { items: setupItems(facts), voice_typing: facts.voice.typing ?? { switch: 'unset', speechKey: true } };
 }
 
 /** The real sources, from the Express app's services. */
