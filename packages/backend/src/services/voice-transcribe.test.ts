@@ -1,6 +1,7 @@
 // What the transcribe call hands to the provider: one copy of the audio, sent as a stream with its length stated, and cancellable.
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { loadConfig } from '../config.js';
+import './ws.js'; // loaded first: voice.ts is part of an import cycle that only resolves in the app's own order
 import { VoiceService } from './voice.js';
 
 beforeAll(() => { loadConfig('/nonexistent/sanctum.yaml'); process.env.GROQ_API_KEY = 'test-key-not-real'; });
