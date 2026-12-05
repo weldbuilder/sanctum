@@ -133,6 +133,20 @@ describe('VoiceRecorder', () => {
     expect(button().props['aria-label']).toBe('Voice input');
   });
 
+  it('a failed transcription of the last recording does not end the next recording that is already open', async () => {
+    vi.stubGlobal('FileReader', class { readAsDataURL() { /* never finishes: the first stop is still waiting for this chunk */ } });
+    await tap();
+    recorders[0].ondataavailable!({ data: { size: 1 } });
+    await tap(); // stop A: its voice_stop waits for the chunk
+    await tap(); // start B
+    expect(types()).toEqual(['voice_start', 'voice_start']);
+    setStore({ transcription: { status: 'error', text: null, error: 'Transcription failed', reason: 'failed' } }); // A failed; the message names no recording
+    expect(recorders[1].state).toBe('recording');
+    await tap(); // stop B
+    expect(types()).toEqual(['voice_start', 'voice_start', 'voice_stop']);
+    expect(sent[2].recordingId).toBe(sent[1].recordingId);
+  });
+
   it('when the connection drops mid-recording the recording ends at once with the lost notice, and sends nothing', async () => {
     await tap();
     setStore({ connectionState: 'reconnecting' });
