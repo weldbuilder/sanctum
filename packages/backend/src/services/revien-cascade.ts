@@ -98,6 +98,14 @@ function holderState(id: string): 'dead' | 'live' | 'foreign' {
   return row.archived_at || row.archive_requested_at ? 'dead' : 'live';
 }
 
+/** The nodes on the other end of a live holding edge of node `id` (its type is as the listing gives it). */
+function holdingNeighbours(d: any, id: string): Array<{ id: string; type: string | undefined }> {
+  const types = new Map<string, string>((d?.connected_nodes ?? []).map((c: any) => [c.node_id, String(c.node_type)] as [string, string]));
+  return (d?.edges ?? [])
+    .filter((e: any) => !e.invalidated_at && HOLDING_EDGES.has(String(e.edge_type)))
+    .map((e: any) => { const other = e.source_node_id === id ? e.target_node_id : e.source_node_id; return { id: other, type: types.get(other) }; });
+}
+
 /** Why a node must be kept ('' = it may be invalidated). */
 function keepReason(turnNodeId: string, id: string, d: any): string {
   const n = d?.node;
@@ -108,12 +116,9 @@ function keepReason(turnNodeId: string, id: string, d: any): string {
   if (n.metadata?.curated) return 'curated';
   if (n.source_type !== 'extracted' && n.source_type !== 'inferred') return 'source_type';
   if (typeof n.source_id !== 'string' || !n.source_id.startsWith(SANCTUM_SOURCE)) return 'not_saved_by_sanctum';
-  const types = new Map<string, string>((d.connected_nodes ?? []).map((c: any) => [c.node_id, String(c.node_type)] as [string, string]));
-  for (const e of d.edges ?? []) {
-    if (e.invalidated_at || !HOLDING_EDGES.has(String(e.edge_type))) continue;
-    const other = e.source_node_id === id ? e.target_node_id : e.source_node_id;
-    if (other === turnNodeId || types.get(other) !== 'context') continue;
-    const h = holderState(other);
+  for (const o of holdingNeighbours(d, id)) {
+    if (o.id === turnNodeId || o.type !== 'context') continue;
+    const h = holderState(o.id);
     if (h === 'foreign') return 'held_by_other_source';
     if (h === 'live') return 'held_by_live_turn';
   }
@@ -130,14 +135,8 @@ async function cascadeOne(run: Run, turnNodeId: string): Promise<void> {
   const done = new Set((db.prepare('SELECT node_id FROM revien_cascade WHERE turn_node_id = ?').all(turnNodeId) as Array<{ node_id: string }>).map((x) => x.node_id));
   const ctx = await read(run, turnNodeId);
   const candidates: Array<{ id: string; type: string }> = [];
-  if (ctx) {
-    const types = new Map<string, string>((ctx.connected_nodes ?? []).map((c: any) => [c.node_id, String(c.node_type)] as [string, string]));
-    for (const e of ctx.edges ?? []) {
-      if (e.invalidated_at || !HOLDING_EDGES.has(String(e.edge_type))) continue;
-      const other = e.source_node_id === turnNodeId ? e.target_node_id : e.source_node_id;
-      const t = types.get(other);
-      if (other !== turnNodeId && t && t !== 'context' && !candidates.some((c) => c.id === other)) candidates.push({ id: other, type: t });
-    }
+  for (const o of holdingNeighbours(ctx, turnNodeId)) {
+    if (o.id !== turnNodeId && o.type && o.type !== 'context' && !candidates.some((c) => c.id === o.id)) candidates.push({ id: o.id, type: o.type });
   }
   for (const c of candidates) {
     if (done.has(c.id)) continue;
