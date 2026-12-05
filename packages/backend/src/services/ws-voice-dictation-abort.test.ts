@@ -12,6 +12,7 @@ import { initDb, getDb } from './db.js';
 import { loadConfig } from '../config.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
 import { VoiceService } from './voice.js';
+import { voiceTuning } from './voice-recording.js';
 
 interface Held { res: http.ServerResponse; closed: boolean; at: number }
 const requests: Held[] = [];
@@ -102,6 +103,39 @@ describe('a dictation called off while it is being turned into text', () => {
     expect(s.got.some((m) => m.recordingId === 'second' && (m.status === 'complete' || m.status === 'error'))).toBe(false);
     s.ws.close();
   });
+  it('a called-off one that was still waiting gives its place in the queue up at once: the next recording is not turned away as busy', async () => {
+    const s = await openSocket();
+    record(s, 'inflight', 'dictation');
+    await until(() => requests.length === 1);
+    record(s, 'waiting', 'dictation'); // queued behind the first
+    await s.quiet(150);
+    s.send({ type: 'voice_cancel', recordingId: 'waiting' });
+    await s.quiet(150);
+    record(s, 'third', 'dictation'); // would be ended 'busy' while the called-off one still held the place
+    await s.quiet(300);
+    expect(s.got.filter((m) => m.status === 'error' && m.reason === 'busy')).toEqual([]);
+    answerAt = 'now'; answer(requests[0]);
+    await s.waitFor((m) => m.status === 'complete' && m.recordingId === 'inflight');
+    await s.waitFor((m) => m.status === 'complete' && m.recordingId === 'third');
+    expect(requests.length).toBe(2); // 'waiting' never reached the provider
+    s.ws.close();
+  });
+  it('the provider is given voiceTuning.transcribeMs, then the request is closed and the person is told it failed, and the slot is free', async () => {
+    const before = voiceTuning.transcribeMs;
+    voiceTuning.transcribeMs = 400;
+    try {
+      const s = await openSocket();
+      record(s, 'slow', 'dictation');
+      await until(() => requests.length === 1);
+      const err = await s.waitFor((m) => m.status === 'error' && m.recordingId === 'slow', 3000);
+      expect(err.reason).toBe('failed');
+      await until(() => requests[0].closed, 2000);
+      answerAt = 'now';
+      record(s, 'after-timeout', 'dictation');
+      expect((await s.waitFor((m) => m.status === 'complete' && m.recordingId === 'after-timeout')).text).toBe('hello from the provider');
+      s.ws.close();
+    } finally { voiceTuning.transcribeMs = before; }
+  });
   it('closing the socket stops the transcription too', async () => {
     const s = await openSocket();
     record(s, 'drop', 'dictation');
@@ -119,6 +153,21 @@ describe('a dictation called off while it is being turned into text', () => {
 });
 
 describe('a rooms recording (no mode) is different: the message is the point', () => {
+  it('a cancel for one that is still queued does not drop it: it is transcribed and posted when its turn comes', async () => {
+    const s = await openSocket();
+    const before = stored();
+    record(s, 'rooms-first', 'dictation');
+    await until(() => requests.length === 1);
+    record(s, 'rooms-queued'); // no mode, waits behind the first
+    await s.quiet(150);
+    s.send({ type: 'voice_cancel', recordingId: 'rooms-queued' });
+    await s.quiet(150);
+    answerAt = 'now'; answer(requests[0]);
+    await until(() => requests.length === 2);
+    await s.waitFor((m) => m.status === 'complete' && m.recordingId === 'rooms-queued');
+    await until(() => stored() === before + 1);
+    s.ws.close();
+  });
   it('a cancel after its stop does not stop it: it is transcribed and posted', async () => {
     const s = await openSocket();
     const before = stored();

@@ -125,7 +125,7 @@ export class VoiceRecording {
   /** Bytes of finished recordings waiting for or in transcription. */
   pendingBytes = 0;
   private inFlight = false;
-  private waiting: { run: () => Promise<void>; bytes: number } | null = null;
+  private waiting: { run: () => Promise<void>; bytes: number; id?: string } | null = null;
   /** Dictation transcriptions in flight or waiting their turn, by recording id: what a cancel from the person calls to stop them. */
   private aborts = new Map<string, () => void>();
   private disposed = false;
@@ -241,7 +241,7 @@ export class VoiceRecording {
    * `stop` has already refused anything beyond that. Its audio counts in `pendingBytes` until its turn is over. A job may return a
    * function to run after that, outside the slot.
    */
-  inTurn(bytes: number, job: () => Promise<void | (() => Promise<void>)>): void {
+  inTurn(bytes: number, job: () => Promise<void | (() => Promise<void>)>, id?: string): void {
     this.pendingBytes += bytes;
     const run = async () => {
       this.ledger.running++;
@@ -258,7 +258,7 @@ export class VoiceRecording {
       if (after) { try { await after(); } catch { /* it reports its own failures */ } }
     };
     if (!this.inFlight) { this.inFlight = true; void run(); }
-    else this.waiting = { run, bytes };
+    else this.waiting = { run, bytes, id };
   }
 
   private armIdle(): void {
@@ -287,6 +287,8 @@ export class VoiceRecording {
     if (!abort) return false;
     this.aborts.delete(id);
     abort();
+    // A dictation still waiting its turn is taken out of the queue now, with its audio, so the slot is free at once (not when the one in flight ends).
+    if (this.waiting?.id === id) { this.pendingBytes -= this.waiting.bytes; this.ledger.held -= this.waiting.bytes; this.waiting = null; }
     return true;
   }
 

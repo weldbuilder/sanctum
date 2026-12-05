@@ -1144,7 +1144,7 @@ async function handleVoiceStop(
     } catch (error) {
       reportVoiceError(error, tell);
     }
-  });
+  }, dictation ? recordingId : undefined);
 }
 
 function reportVoiceError(error: unknown, tell: (frame: Record<string, unknown>) => void): void {
