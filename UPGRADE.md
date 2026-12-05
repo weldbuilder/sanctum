@@ -344,3 +344,13 @@ A voice recording is now bounded on the server, so a stuck or runaway recording 
 - **A dropped connection.** A recording interrupted by the connection dropping ends at once with a notice that it was lost, instead of silently vanishing. A transcription already running when a connection closes finishes and is posted.
 - **A dictation is posted once.** The rooms composer used to post the words a second time after the server had; it no longer does.
 - **Nothing to set.** These limits are fixed. See "Limits on a voice recording" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+---
+
+# Limits on the connection, and recording through a reply
+
+- **Refused frames are answered once a second.** A connection over its allowance (120 messages a minute, the voice allowance, frame size, or text that is not JSON) is told at most once a second; the rest are dropped silently. Text that is not JSON now counts toward the 120 a minute.
+- **At most 12 connections per person.** The 13th is closed at once with code 1013 and a short reason. Before that, connections that do not answer a ping within 1.5 seconds and hold no recording are ended to make room. The rooms app says "Too many Sanctum windows are open. Close one and this one will reconnect." and retries after 10 seconds, then 20, 30 and 60. The phone app does not yet know the 1013 code (it retries every second or two).
+- **One frame is at most 1 MiB.** A larger one closes that connection (code 1009). Nothing the apps send is larger than 512 KB.
+- **A reply no longer ends a recording in the rooms app.** If a reply starts while you are recording (a message from another window, a wake, a scheduled turn), the recorder stays, with its stop square and timer beside Stop.
+- **Nothing to set.** See "Limits on the connection itself" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
