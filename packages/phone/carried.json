@@ -211,6 +211,8 @@
   "components/ErrorToast.test.tsx",
   "components/ErrorToast.tsx",
   "components/MessageBubble.wiring.test.tsx",
+  "components/MessageListFrame.test.tsx",
+  "components/MessageListFrame.tsx",
   "components/ReadAloudBar.tsx",
   "components/VoiceNotePlayer.test.tsx",
   "components/VoiceNotePlayer.tsx",

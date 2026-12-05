@@ -11,6 +11,7 @@ import { MessageBubble } from './components/MessageBubble';
 import { TypingIndicator } from './components/TypingIndicator';
 import { ChatInput } from './components/ChatInput';
 import { ErrorToast } from './components/ErrorToast';
+import { MessageListFrame } from './components/MessageListFrame';
 import { Message, AppTheme, ContactProfile, AppSettings } from './types';
 import { Loader2, Smartphone, Search, X, Star, ChevronLeft, Sun, Moon, WifiOff, TreePine } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -1592,7 +1593,7 @@ export default function App() {
       <CompactionBanner themeConfig={activeTheme} themeMode={theme.mode} />
 
       {/* Message Thread */}
-      <main ref={scrollContainerRef} data-message-list="" style={{ paddingBottom: 'calc(1.5rem + var(--float-reserve, 0px))' }} className="aerie-wallpaper-text flex-1 overflow-y-auto overflow-x-hidden px-4 pt-6 pb-6 scrollbar-hide relative z-1">
+      <MessageListFrame scrollRef={scrollContainerRef}>
         <div className="max-w-4xl mx-auto min-h-full flex flex-col">
           {isLoading && messages.length === 0 ? (
             <div className="flex flex-col items-center justify-center flex-1 py-20 opacity-40">
@@ -1638,7 +1639,7 @@ export default function App() {
             </div>
           )}
         </div>
-      </main>
+      </MessageListFrame>
 
       {/* Error Toast: above whatever floats over the message box, under the header (components/ErrorToast.tsx) */}
       <ErrorToast message={error} accent={colors.accent} />

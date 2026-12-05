@@ -31,18 +31,3 @@ describe('the room kept for what floats over the message list', () => {
     for (const bad of [NaN, -5, Infinity * 0, 0]) { setFloatReserve('x', bad, doc); expect(vars['--float-reserve']).toBeUndefined(); }
   });
 });
-
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-
-describe('the message list reads the room', () => {
-  // App.tsx cannot be mounted here, so this reads its source: the list carries the marker the reserve looks for, and its bottom padding is the
-  // reserve (a change to either would leave the reserve with nothing to move).
-  const app = readFileSync(fileURLToPath(new URL('../App.tsx', import.meta.url)), 'utf8');
-  it('the list is the element the reserve looks for, and pads its bottom by the reserve', () => {
-    const list = /<main[^>]*>/.exec(app)?.[0] ?? '';
-    expect(list).toContain('data-message-list=""');
-    expect(list).toContain('var(--float-reserve, 0px)');
-    expect(list).toMatch(/pb-6/);
-  });
-});
