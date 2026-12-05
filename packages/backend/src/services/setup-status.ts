@@ -132,8 +132,7 @@ export function setupItems(f: SetupFacts): SetupItem[] {
   );
 
   const blanks = f.identityBlanks;
-  if (blanks === null) out.push(item('identity', 'Identity', 'ready', 'Your companion has an identity.', 'you'));
-  else if (blanks.length > 0) out.push({ ...item('identity', 'Identity', 'needs_setup', IDENTITY_BLANKS_HINT, 'you'), blanks: blanks.slice(0, 3) });
+  if (blanks?.length) out.push({ ...item('identity', 'Identity', 'needs_setup', IDENTITY_BLANKS_HINT, 'you'), blanks: blanks.slice(0, 3) });
   else out.push(item('identity', 'Identity', 'ready', 'Your companion has an identity.', 'you'));
 
   out.push(f.password
