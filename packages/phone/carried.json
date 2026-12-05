@@ -203,6 +203,7 @@
  },
  "sanctumOnly": [
   "aerie/gif-message.test.ts",
+  "aerie/socket-voice.test.ts",
   "aerie/speaker.test.ts",
   "aerie/voice-recorder.test.ts",
   "components/DictationMic.test.tsx",
