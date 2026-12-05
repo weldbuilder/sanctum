@@ -90,9 +90,17 @@ describe('read aloud', () => {
 });
 
 describe('which audio addresses are played', () => {
-  it('this house\'s own paths and https are; everything else is refused', () => {
-    for (const ok of ['/api/files/abc.mp3', 'https://cdn.example.com/a.mp3', ' /api/files/x ']) expect(safeAudioUrl(ok), ok).not.toBeNull();
-    for (const bad of ['javascript:alert(1)', 'data:audio/mp3;base64,AAA', 'http://example.com/a.mp3', '//evil.example/a.mp3', '/\\evil', 'blob:https://x/1', 'file:///etc/passwd', '', '  ', '/a b', '/x/../y', 'https://', 'vbscript:x', '/api/files/a\nb', null, undefined, 7, {}]) expect(safeAudioUrl(bad), String(bad)).toBeNull();
+  it('only this house\'s own stored files are', () => {
+    for (const ok of ['/api/files/abc.mp3', '/api/files/3f2a9c1e-0d2b-4c55-9d1e-aaaaaaaaaaaa', ' /api/files/x ', '/c/echo/api/files/abc.mp3', '/api/files/a.b.c-d_e']) expect(safeAudioUrl(ok), ok).not.toBeNull();
+  });
+  it('everything else is refused: other schemes, other hosts, other paths, and every way of reaching another path through this one', () => {
+    for (const bad of [
+      'javascript:alert(1)', 'data:audio/mp3;base64,AAA', 'http://example.com/a.mp3', 'https://cdn.example.com/a.mp3', '//evil.example/a.mp3', '/\\evil', 'blob:https://x/1', 'file:///etc/passwd', 'vbscript:x',
+      '', '  ', '/a b', '/x/../y', 'https://', '/api/files/a\nb', null, undefined, 7, {},
+      '/api/setup-status', '/api/files', '/api/files/', '/api/files/../setup-status', '/api/files/%2e%2e/%2e%2e/api/setup-status', '/api/files/%2E%2E%2Fsecret', '/api/files/a%2fb',
+      '/api/files/%252e%252e/x', '/api/files/..', '/api/files/.', '/api/files/a/b', '/api/files/a?x=1', '/api/files/a#x', '/api/files/a\\b', '/api/files/\u202eevil', '/c/a/b/api/files/x', '/c//api/files/x',
+      '/api/filesx/abc', '/x/api/files/abc', '/api/files/' + 'a'.repeat(300),
+    ]) expect(safeAudioUrl(bad), String(bad)).toBeNull();
   });
   it('the sums of the player', () => {
     expect(formatClock(83.4)).toBe('1:23');

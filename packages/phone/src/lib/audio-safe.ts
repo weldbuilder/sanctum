@@ -1,18 +1,17 @@
 // Written for Sanctum. Which audio addresses the phone will play, and the small sums of a player.
 
 /**
- * An address that is safe to hand to an audio element: one of this house's own paths (`/api/files/...`) or an https address. Anything else
- * (a script address, a data address, plain http from elsewhere, a protocol-relative `//host`, a path with a backslash, blanks or control
- * characters in it) is refused, and the bubble says so instead of playing it.
+ * An address the phone will play: one of this house's own stored files and nothing else, `/api/files/<id>` (in household mode behind its
+ * `/c/<companion>` prefix). The id is plain letters, digits, dots, dashes and underscores. Nothing is decoded: a percent sign anywhere refuses the
+ * address (an encoded dot or slash is the way past a plain check, and a file id has no use for one), and so does a dot-only segment, a backslash,
+ * a query, a fragment, a blank or a control character. An address on another host is refused too: drawing a message must never make the phone
+ * contact a third party (it would show the reader's address to a stranger just by being on screen), and a voice note is always a stored file.
  */
 export function safeAudioUrl(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const url = raw.trim();
-  if (url === '' || url.length > 2048) return null;
-  if (/[\u0000- \u007f\\]/.test(url)) return null;
-  if (url.startsWith('/')) return url.startsWith('//') || url.includes('/../') || url.endsWith('/..') ? null : url;
-  if (/^https:\/\/[^/]/i.test(url)) return url;
-  return null;
+  if (url === '' || url.length > 300) return null;
+  return /^(?:\/c\/[A-Za-z0-9_-]{1,64})?\/api\/files\/(?!\.+$)[A-Za-z0-9][A-Za-z0-9._-]{0,200}$/.test(url) ? url : null;
 }
 
 /** 83.4 -> "1:23". Anything that is not a time reads as 0:00. */

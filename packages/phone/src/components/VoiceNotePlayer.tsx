@@ -20,7 +20,7 @@ export function VoiceNotePlayer({ url }: { url: string }) {
     return (
       <div role="note" data-voice-note-refused="" className="mb-2 flex w-fit items-center gap-2 rounded-full border border-current/20 px-3 py-1.5 text-[11px] opacity-80">
         <AlertCircle size={14} aria-hidden="true" />
-        This voice note's link is not safe to open, so it is not played.
+        This voice note's link is not one of Sanctum's own files, so it is not opened or played.
       </div>
     );
   }
