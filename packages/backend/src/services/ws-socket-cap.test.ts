@@ -19,7 +19,7 @@ vi.mock('../config.js', async () => {
 });
 
 import { initDb } from './db.js';
-import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, SOCKET_PROBE_MS, SOCKET_REFUSED_CODE } from './ws.js';
+import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, SOCKET_REFUSED_CODE, socketTuning } from './ws.js';
 import { createWebSession } from './db.js';
 
 const realSetTimeout = globalThis.setTimeout;
@@ -45,15 +45,15 @@ afterAll(async () => {
   await new Promise<void>((ok) => server.close(() => ok()));
 });
 
-interface Sock { ws: WebSocket; got: any[]; closed: { code: number; reason: string } | null; opened: boolean; send: (m: unknown) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; connected: () => boolean; gone: (ms?: number) => Promise<void> }
+interface Sock { ws: WebSocket; got: any[]; closed: { code: number; reason: string; at: number } | null; opened: boolean; pings: number; send: (m: unknown) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; connected: () => boolean; gone: (ms?: number) => Promise<void> }
 const sockets: Sock[] = [];
-interface DialOpts { silent?: boolean; cookie?: string }
+interface DialOpts { silent?: boolean; cookie?: string; /** Answers every ping, but this many ms late (a slow link). */ lag?: number }
 /** Open a socket; resolves when it has either opened or failed. `silent`: never answers a ping (a connection whose network died without a close). */
 function dial(o: DialOpts = {}): Promise<Sock> {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: 'http://localhost:5173', ...(o.cookie ? { Cookie: o.cookie } : {}) }, autoPong: !o.silent });
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { Origin: 'http://localhost:5173', ...(o.cookie ? { Cookie: o.cookie } : {}) }, autoPong: !o.silent && o.lag === undefined });
   const got: any[] = [];
   const sock: Sock = {
-    ws, got, closed: null, opened: false,
+    ws, got, closed: null, opened: false, pings: 0,
     send: (m) => ws.send(JSON.stringify(m)),
     until: (pred, ms = 6000) => new Promise((ok, bad) => {
       const t0 = Date.now();
@@ -63,9 +63,10 @@ function dial(o: DialOpts = {}): Promise<Sock> {
     connected: () => got.some((m) => m.type === 'connected'),
     gone: (ms = 6000) => new Promise((ok, bad) => { const t0 = Date.now(); const tick = () => { if (sock.closed) ok(); else if (Date.now() - t0 > ms) bad(new Error('socket did not close')); else realSetTimeout(tick, 5); }; tick(); }),
   };
+  ws.on('ping', () => { sock.pings++; if (o.lag !== undefined) setTimeout(() => { try { ws.pong(); } catch { /* closed */ } }, o.lag); });
   ws.on('message', (d) => { got.push(JSON.parse(String(d))); });
   ws.on('error', () => {});
-  ws.on('close', (code, reason) => { sock.closed = { code, reason: String(reason) }; });
+  ws.on('close', (code, reason) => { sock.closed = { code, reason: String(reason), at: Date.now() }; });
   sockets.push(sock);
   return new Promise((ok) => { ws.on('open', () => { sock.opened = true; ok(sock); }); ws.on('error', () => ok(sock)); ws.on('unexpected-response', () => ok(sock)); });
 }
@@ -75,6 +76,8 @@ async function join(o: DialOpts = {}): Promise<Sock> {
   await new Promise<void>((ok) => { const t0 = Date.now(); const tick = () => { if (s.connected() || s.closed || Date.now() - t0 > 8000) ok(); else realSetTimeout(tick, 5); }; tick(); });
   return s;
 }
+beforeAll(() => { socketTuning.probeMs = 1500; });
+afterAll(() => { socketTuning.probeMs = SOCKET_PROBE_MS; });
 const pause = (ms: number) => new Promise((ok) => realSetTimeout(ok, ms));
 const waitUntil = async (f: () => boolean, ms = 6000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error('timed out'); await pause(5); } };
 afterEach(async () => {
@@ -127,8 +130,8 @@ describe('at most 12 sockets per person', () => {
     const next = await join();
     const took = Date.now() - t0;
     expect(next.connected()).toBe(true);
-    expect(took).toBeGreaterThanOrEqual(SOCKET_PROBE_MS - 100);
-    expect(took).toBeLessThan(SOCKET_PROBE_MS + 2500);
+    expect(took).toBeGreaterThanOrEqual(socketTuning.probeMs - 100);
+    expect(took).toBeLessThan(socketTuning.probeMs + 1500);
     for (const g of ghosts) await g.gone();
     expect(registry.getCount()).toBe(1);
   });
@@ -207,12 +210,12 @@ describe('a reconnect storm', () => {
     expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
   });
 
-  it('40 at once landing on a cap full of ghosts: the ghosts are reaped by one shared probe and 12 of the 40 get in', async () => {
+  it('40 at once landing on a cap full of ghosts: the ghosts are reaped by one shared probe, and the few allowed to wait get in', async () => {
     for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ silent: true });
     const all = await Promise.all(Array.from({ length: 40 }, () => dial()));
     await waitUntil(() => all.every((s) => s.connected() || s.closed));
-    expect(all.filter((s) => s.connected()).length).toBe(MAX_SOCKETS_PER_USER);
-    expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
+    expect(all.filter((s) => s.connected()).length).toBe(MAX_WAITING_NEWCOMERS); // the ones that waited; the other 36 were refused at once and retry
+    expect(registry.getCount()).toBe(MAX_WAITING_NEWCOMERS);
   });
 
   it('clean closes, abrupt drops and half-open drops, in turn, never accumulate: the next person in always gets a place', async () => {
@@ -237,5 +240,133 @@ describe('a reconnect storm', () => {
     }
     expect(refusedFor).toBe(0);
     expect(registry.getCount()).toBeLessThanOrEqual(MAX_SOCKETS_PER_USER);
+  });
+});
+
+const serverSocks = () => [...wss.clients] as any[];
+
+describe('a slow link is not a ghost', () => {
+  it('the real patience is eight seconds', () => { expect(SOCKET_PROBE_MS).toBe(8000); });
+
+  it('12 sockets that answer a ping 500 ms late: the newcomer is refused as soon as they have answered, and not one socket is touched, nor is its heartbeat flag cleared', async () => {
+    const live = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) live.push(await join({ lag: 500 }));
+    const t0 = Date.now();
+    const pending = dial();
+    await pause(150);
+    expect(serverSocks().every((c) => c.isAlive === true)).toBe(true); // the probe leaves the heartbeat's flag alone
+    const extra = await pending;
+    await extra.gone();
+    const took = Date.now() - t0;
+    expect(extra.closed!.code).toBe(1013);
+    expect(extra.connected()).toBe(false);
+    expect(took).toBeGreaterThanOrEqual(450);
+    expect(took).toBeLessThan(socketTuning.probeMs); // all answered: no waiting out the full patience
+    for (const s of live) expect(s.closed).toBeNull();
+    expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
+  });
+
+  it('12 sockets that answer 1000 ms late with 3 s of patience: still all alive, newcomer refused', async () => {
+    socketTuning.probeMs = 3000;
+    try {
+      const live = [];
+      for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) live.push(await join({ lag: 1000 }));
+      const extra = await join();
+      await extra.gone();
+      expect(extra.closed!.code).toBe(1013);
+      for (const s of live) expect(s.closed).toBeNull();
+    } finally { socketTuning.probeMs = 1500; }
+  });
+
+  it('12 sockets that answer later than the patience are ended, and the newcomer gets in after the patience, not before', async () => {
+    const slow = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) slow.push(await join({ lag: 5000 }));
+    const t0 = Date.now();
+    const next = await join();
+    const took = Date.now() - t0;
+    expect(next.connected()).toBe(true);
+    expect(took).toBeGreaterThanOrEqual(socketTuning.probeMs - 100);
+    for (const s of slow) await s.gone();
+  });
+
+  it('11 live sockets and 1 ghost: only the ghost is ended', async () => {
+    const live = [];
+    for (let i = 0; i < 11; i++) live.push(await join());
+    const ghost = await join({ silent: true });
+    const next = await join();
+    expect(next.connected()).toBe(true);
+    await ghost.gone();
+    for (const s of live) expect(s.closed).toBeNull();
+  });
+
+  it('a newcomer that has to wait is still connecting (it does not look connected, and cannot send anything) until it is told', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ lag: 700 });
+    const pending = dial();
+    const sock = sockets[sockets.length - 1];
+    await pause(250);
+    expect(sock.ws.readyState).toBe(WebSocket.CONNECTING);
+    expect(sock.opened).toBe(false);
+    await pending;
+    await sock.gone();
+    expect(sock.closed!.code).toBe(1013);
+  });
+
+  it('a socket with an open recording is never pinged for this, and never ended', async () => {
+    const recording = await join({ silent: true });
+    recording.send({ type: 'voice_start', recordingId: 'r1' });
+    const others = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER - 1; i++) others.push(await join());
+    await pause(100);
+    const extra = await join();
+    await extra.gone();
+    expect(extra.closed!.code).toBe(1013);
+    expect(recording.pings).toBe(0);
+    expect(others.every((s) => s.pings === 1)).toBe(true);
+    expect(recording.closed).toBeNull();
+  });
+
+  it('a socket the heartbeat has waited on for the patience is ended at once, one with a recording is not', async () => {
+    const quiet = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) quiet.push(await join());
+    const [a, b] = serverSocks().slice(0, 2);
+    quiet[1].send({ type: 'voice_start', recordingId: 'r1' });
+    await pause(100);
+    for (const c of [a, b]) { c.isAlive = false; c.pingedAt = Date.now() - 60_000; }
+    const t0 = Date.now();
+    const next = await join();
+    expect(next.connected()).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(500); // no probe wait: the heartbeat had already found it
+    await quiet[0].gone();
+    expect(quiet[1].closed).toBeNull(); // the one with the recording stays
+    // and with no place left for another, a heartbeat-silent socket that holds a recording does not make one
+    const more = await join();
+    await more.gone();
+    expect(more.closed!.code).toBe(1013);
+    expect(quiet[1].closed).toBeNull();
+  });
+
+  it('only a few newcomers wait at once; the rest are refused straight away', async () => {
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) await join({ lag: 700 });
+    const t0 = Date.now();
+    const all = await Promise.all(Array.from({ length: 10 }, () => dial()));
+    await waitUntil(() => all.every((s) => s.closed), 5000);
+    expect(all.every((s) => s.closed!.code === 1013)).toBe(true);
+    const early = all.filter((s) => s.closed!.at - t0 < 350).length;
+    expect(early).toBe(10 - MAX_WAITING_NEWCOMERS); // refused at once; the 4 that waited were told after the live sockets answered (about 700 ms)
+    expect(MAX_WAITING_NEWCOMERS).toBe(4);
+  });
+
+  it('a silent socket that starts a recording while the probe waits is not ended when the wait is over', async () => {
+    const live = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER - 1; i++) live.push(await join());
+    const quiet = await join({ silent: true });
+    const pending = dial();
+    await pause(300);
+    quiet.send({ type: 'voice_start', recordingId: 'late' });
+    const extra = await pending;
+    await extra.gone();
+    expect(extra.closed!.code).toBe(1013);
+    expect(quiet.closed).toBeNull();
+    for (const s of live) expect(s.closed).toBeNull();
   });
 });
