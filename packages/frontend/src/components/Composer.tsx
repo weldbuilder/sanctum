@@ -859,13 +859,12 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
               </button>
             )}
 
-            {/* Voice recorder — only when not in pure stop mode */}
-            {buttonMode !== 'stop' && (
-              <VoiceRecorder
-                onTranscript={handleTranscript}
-                disabled={disabled}
-              />
-            )}
+            {/* Voice recorder — always mounted: unmounting it ends a recording in progress. In pure stop mode it draws nothing unless it is recording or waiting for words. */}
+            <VoiceRecorder
+              onTranscript={handleTranscript}
+              disabled={disabled}
+              hidden={buttonMode === 'stop'}
+            />
 
             {buttonMode === 'stop' ? (
               /* Pure Stop — empty composer while generating */
