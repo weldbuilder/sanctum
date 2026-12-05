@@ -126,6 +126,8 @@ export class VoiceRecording {
   pendingBytes = 0;
   private inFlight = false;
   private waiting: { run: () => Promise<void>; bytes: number } | null = null;
+  /** Dictation transcriptions in flight or waiting their turn, by recording id: what a cancel from the person calls to stop them. */
+  private aborts = new Map<string, () => void>();
   private disposed = false;
   /** Ids this socket has started (recent ones), and ids already answered with 'lost'. Both bounded. */
   private known: string[] = [];
@@ -272,9 +274,27 @@ export class VoiceRecording {
     this.onEnded(reason, id);
   }
 
+  /** Remember how to stop the transcription of a finished dictation (queued or running). Returns the function that forgets it. */
+  trackTranscription(id: string, abort: () => void): () => void {
+    this.aborts.set(id, abort);
+    return () => { if (this.aborts.get(id) === abort) this.aborts.delete(id); };
+  }
+
+  /** The person left or cancelled while their words were being turned into text: stop that transcription (true when one was there to stop). */
+  abortTranscription(id: unknown): boolean {
+    if (typeof id !== 'string') return false;
+    const abort = this.aborts.get(id);
+    if (!abort) return false;
+    this.aborts.delete(id);
+    abort();
+    return true;
+  }
+
   /** The socket is gone: free everything it held, including a recording waiting for its turn, and stop the timer. */
   dispose(): void {
     this.disposed = true;
+    for (const abort of [...this.aborts.values()]) { try { abort(); } catch { /* it was already over */ } }
+    this.aborts.clear();
     if (this.waiting) { this.pendingBytes -= this.waiting.bytes; this.ledger.held -= this.waiting.bytes; this.waiting = null; }
     this.reset();
   }

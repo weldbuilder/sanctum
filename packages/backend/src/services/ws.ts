@@ -461,7 +461,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         if (msgType === 'voice_cancel') {
           if (data.length <= MAX_TEXT_MESSAGE_SIZE) {
             const m = JSON.parse(rawMessage) as Extract<ClientMessage, { type: 'voice_cancel' }>;
-            if (!extWs.voice.cancel(m.recordingId)) extWs.voice.cancelsIgnored++;
+            // The open recording is thrown away; failing that, a dictation of theirs still being turned into text is stopped (nobody will read it,
+            // so it is not sent to the speech service or paid for). Anything else is counted and ignored.
+            if (!extWs.voice.cancel(m.recordingId) && !extWs.voice.abortTranscription(m.recordingId)) extWs.voice.cancelsIgnored++;
           }
           return;
         }
@@ -1035,7 +1037,13 @@ async function handleVoiceStop(
   // One transcription at a time per socket: a recording finished while another is being transcribed waits its turn (room for one).
   // Its audio counts against the socket's budget until its turn is over, dictation included. The audio is joined only when its turn comes.
   const total = chunks.reduce((n, c) => n + c.length, 0);
+  // A dictation can be called off while it waits or runs (the person left, or cancelled): then it is stopped, nothing is said back, and the audio is
+  // not sent to the speech service (or its request is closed if it already was). A rooms recording is not: the message is the point of it.
+  const give = new AbortController();
+  let calledOff = false;
+  const forget = dictation && recordingId !== undefined ? ws.voice.trackTranscription(recordingId, () => { calledOff = true; give.abort(); }) : () => {};
   ws.voice.inTurn(total, async () => {
+    if (calledOff) { forget(); chunks.length = 0; return; }
     tell({ status: 'processing' });
 
     // Concatenate all chunks
@@ -1044,22 +1052,28 @@ async function handleVoiceStop(
 
     const voiceServiceInstance = voiceInstance();
     if (!voiceServiceInstance?.canTranscribe) {
+      forget();
       tell({ status: 'error', error: 'Transcription not configured — set GROQ_API_KEY in .env', reason: 'not_configured' });
       return;
     }
 
     // Dictation: transcribe, give the words back to this socket, and stop. No prosody call (nothing uses it), nothing sent to the companion,
-    // nothing stored.
+    // nothing stored. The provider gets voiceTuning.transcribeMs, and the request is closed if the dictation is called off.
     if (dictation) {
+      const timer = setTimeout(() => give.abort(), voiceTuning.transcribeMs);
+      const ended = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error(calledOff ? 'Dictation called off' : 'Transcription timed out')), { once: true }));
+      ended.catch(() => {});
       try {
-        const transcript = await voiceServiceInstance.transcribe(audioBuffer, mime);
+        const transcript = await Promise.race([ended, voiceServiceInstance.transcribe(audioBuffer, mime, give.signal)]);
+        if (calledOff) return;
         if (!transcript.trim()) { tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' }); return; }
         tell({ status: 'complete', text: transcript });
       } catch (error) {
+        if (calledOff) return; // the person is not there to be told
         // The provider's own words stay in the log: the client words its own sentence from the reason.
         console.error('[Voice] Dictation transcription error:', error);
         tell({ status: 'error', error: 'Transcription failed', reason: 'failed' });
-      }
+      } finally { clearTimeout(timer); forget(); }
       return;
     }
 
