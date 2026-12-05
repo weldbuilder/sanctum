@@ -73,8 +73,6 @@ function getAllowedOrigins(): string[] {
 
 const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
-// The per-recording voice limits (idle time, bytes, chunks, length, frames a minute) live in voice-recording.ts, which this module uses for every socket.
-export { VOICE_IDLE_MS, MAX_RECORDING_BYTES, VOICE_MAX_MS, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, SOCKET_AUDIO_BUDGET_BYTES, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS } from './voice-recording.js';
 const COOKIE_NAME = 'sanctum_session';
 
 interface ExtendedWebSocket extends WebSocket {
@@ -457,10 +455,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           return;
         }
 
-        // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio frames come several a second, so
-        // they count only there; start and stop are rare and count in both.
-        // A stop is never refused by this allowance: it frees memory and ends the flow.
-        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt' && msgType !== 'voice_stop') {
+        // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio counts only here; start counts
+        // here and in the general limit below; a stop never counts here (it frees memory and ends the flow, so it is never refused).
+        if (msgType === 'voice_start' || msgType === 'voice_audio') {
           if (!extWs.voice.allowFrame()) {
             // The open recording is missing frames now: a few are dropped, past that it ends with the true reason. Either way that is
             // the whole answer for an audio frame (no second 'rate_limited' on top).
