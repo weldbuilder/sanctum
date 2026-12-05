@@ -24,6 +24,18 @@ describe('the message list frame', () => {
     expect(main.props.className).toContain('overflow-y-auto');
     expect(main.props.className).toMatch(/\bpt-6\b/);
   });
+  it('hands the scroll area back to its owner: the ref it is given is the one on the element', () => {
+    const ref = { current: null };
+    const v = mount(MessageListFrame, { scrollRef: ref, children: 'x' });
+    expect(v.tree().props.ref).toBe(ref);
+  });
+  it('carries its children inside the element, unwrapped', () => {
+    const v = mount(MessageListFrame, { scrollRef: { current: null }, children: 'the thread' });
+    expect(v.tree().props.children).toBe('the thread');
+  });
+  it('the padding is the usual room plus the reserve, nothing less', () => {
+    expect(LIST_BOTTOM_PADDING).toBe('calc(1.5rem + var(--float-reserve, 0px))');
+  });
   it('the reserve really finds it: a list at its bottom is kept at its bottom when the reserve is set', () => {
     const list = { scrollTop: 600, scrollHeight: 1000, clientHeight: 400 };
     const vars: Record<string, string> = {};

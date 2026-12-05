@@ -1,5 +1,5 @@
 {
- "note": "Every file under src/ is either carried from Aerie (path -> sha256 of Aerie's copy, cef48de) or written for Sanctum (sanctumOnly). headers.test.ts holds the first-line and second-line rules to this list. Files added in step 2 are hashed against Aerie's copy at d33f56d. lib/tts.ts is Aerie's file of that name, rewritten: it keeps Aerie's first line and says on its next lines how little of the original remains.",
+ "note": "Every file under src/ is either carried from Aerie (path -> sha256 of Aerie's copy, cef48de) or written for Sanctum (sanctumOnly). headers.test.ts holds the first-line and second-line rules to this list. Files added in step 2 are hashed against Aerie's copy at d33f56d. lib/tts.ts is Aerie's file of that name, rewritten: it keeps Aerie's first line and says on its next lines how little of the original remains. components/MessageListFrame.tsx holds an element moved out of Aerie's App.tsx (its hash here is that of App.tsx at d33f56d).",
  "carried": {
   "App.tsx": "95fe0436105ae02a52ee94f0ef3ed23631ae9f3a151b4099f21712099698e8ed",
   "aerie-shared/index.ts": "80457199a849b0f623f5fbab52680e6b3d1a9dff8e6e3f60bf12910bf679b63f",
@@ -52,6 +52,7 @@
   "components/LockScreen.tsx": "99530bca0eda449d1b922c60335e52caf9746e502539548e8513edc3ad9513cb",
   "components/LongPressImage.tsx": "f96c70862e66264f471eb27fc4df97f4d9a4a557975effbb44e1fa2fa1691fb3",
   "components/MessageBubble.tsx": "aefbbdae447c7ccb598376c9cd7108446c8be1a88a48376b4ebe483a51f0d908",
+  "components/MessageListFrame.tsx": "9ba2e2aa5fafc899357bdc551bb42c7401d8d09c4c3c59a8e0ae631fdda1515f",
   "components/MessageSegments.tsx": "7522147562a17b712cacf45541a67b7246f0c316c103e0853c4b96c0723b7f0b",
   "components/ModelPalette.tsx": "07b2ffba0a16a70aea7600e56e3d6f7e1e0848edc221fbd738de23cec35f3e36",
   "components/QuickReactionsSetting.tsx": "1538e7416ec7c8449fd666c042e341b6ebb76612492b452287fb06b05c8a2f90",
@@ -212,7 +213,6 @@
   "components/ErrorToast.tsx",
   "components/MessageBubble.wiring.test.tsx",
   "components/MessageListFrame.test.tsx",
-  "components/MessageListFrame.tsx",
   "components/ReadAloudBar.tsx",
   "components/VoiceNotePlayer.test.tsx",
   "components/VoiceNotePlayer.tsx",

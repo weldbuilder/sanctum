@@ -721,3 +721,48 @@ describe('dictation mode and cancel', () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+
+describe('a dictation called off while it waits its turn', () => {
+  const rec = () => { const ledger = new VoiceLedger(); const r = new VoiceRecording(undefined, ledger); return { r, ledger }; };
+  const finished = (r: VoiceRecording, id: string, bytes: number) => { r.start(id, 'dictation'); r.audio(id, chunk(bytes)); r.stop(id); };
+
+  it('leaves the queue at once with its audio: the socket and process counts are given back, and the slot is free', () => {
+    const { r, ledger } = rec();
+    let release!: () => void; let ranSecond = false;
+    r.start('a', 'dictation'); r.audio('a', chunk(100)); r.stop('a');
+    r.inTurn(100, () => new Promise<void>((ok) => { release = ok; }), 'a');
+    r.start('b', 'dictation'); r.audio('b', chunk(300)); r.stop('b');
+    r.inTurn(300, async () => { ranSecond = true; }, 'b');
+    const pending = r.pendingBytes; const held = ledger.held;
+    r.trackTranscription('b', () => {});
+    expect(r.abortTranscription('b')).toBe(true);
+    expect(r.pendingBytes).toBe(pending - 300); // the waiting one's audio is no longer held, by this socket
+    expect(ledger.held).toBe(held - 300); // nor by the process
+    release();
+    return Promise.resolve().then(() => Promise.resolve()).then(() => { expect(ranSecond).toBe(false); });
+  });
+  it('only the waiting recording with THAT id is taken out: another id, or the one in flight, leaves the queue as it was', () => {
+    const { r, ledger } = rec();
+    r.inTurn(100, () => new Promise<void>(() => {}), 'a'); // in flight
+    r.inTurn(300, async () => {}, 'b'); // waiting
+    const pending = r.pendingBytes; const held = ledger.held;
+    r.trackTranscription('a', () => {}); r.trackTranscription('c', () => {});
+    expect(r.abortTranscription('c')).toBe(true); // tracked, but not the waiting one
+    expect(r.pendingBytes).toBe(pending);
+    expect(ledger.held).toBe(held);
+    expect(r.abortTranscription('a')).toBe(true); // in flight: aborted, the queue untouched
+    expect(r.pendingBytes).toBe(pending);
+    expect(r.abortTranscription('nothing')).toBe(false);
+    expect(r.abortTranscription(7)).toBe(false);
+  });
+  it('a recording queued without an id (an older client) is never removed by an id', () => {
+    const { r } = rec();
+    r.inTurn(100, () => new Promise<void>(() => {}));
+    r.inTurn(300, async () => {});
+    const pending = r.pendingBytes;
+    r.trackTranscription('x', () => {});
+    r.abortTranscription('x');
+    expect(r.pendingBytes).toBe(pending);
+  });
+});
