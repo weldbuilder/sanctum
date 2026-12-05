@@ -14,7 +14,8 @@ class FakeSocket {
   onclose: ((e?: { code?: number }) => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(public url: string) { FakeSocket.all.push(this); }
-  send() {}
+  sent: string[] = [];
+  send(d: string) { this.sent.push(d); }
   close() {}
 }
 
@@ -90,5 +91,61 @@ describe('a refused connection (close code 1013)', () => {
     const { ConnectionStatus } = await import('../components/ConnectionStatus');
     const html = renderToStaticMarkup(React.createElement(ConnectionStatus, { state: 'disconnected', error: { code: 'too_many_windows', message: TOO_MANY_WINDOWS_NOTICE }, pendingCount: 0 }));
     expect(html).toContain(TOO_MANY_WINDOWS_NOTICE);
+  });
+});
+
+describe('a message typed while the connection is down is not lost to a refused socket', () => {
+  const msg = { type: 'message', threadId: 't1', content: 'Sam to Echo: are you there?', contentType: 'text' } as never;
+  const sentMessages = (sock: FakeSocket) => sock.sent.map((x) => JSON.parse(x)).filter((m) => m.type === 'message');
+
+  it('queued while connecting, then the socket opens and is refused (1013): nothing was sent and the message is still queued and counted', async () => {
+    const { useChatStore } = await fresh();
+    const first = last();
+    first.readyState = 0;
+    useChatStore.getState().send(msg);
+    expect(useChatStore.getState().pendingMessages).toHaveLength(1);
+    first.readyState = 1;
+    first.onopen?.();
+    expect(sentMessages(first)).toEqual([]); // opening is not being accepted
+    first.onclose?.({ code: 1013 });
+    expect(sentMessages(first)).toEqual([]);
+    expect(useChatStore.getState().pendingMessages).toHaveLength(1);
+    expect(useChatStore.getState().lastError?.code).toBe('too_many_windows');
+  });
+
+  it('a message sent on a socket that is open but not yet accepted is queued, not sent', async () => {
+    const { useChatStore } = await fresh();
+    last().onopen?.();
+    useChatStore.getState().send(msg);
+    expect(sentMessages(last())).toEqual([]);
+    expect(useChatStore.getState().pendingMessages).toHaveLength(1);
+  });
+
+  it('the queue is sent when the server says connected, once, with everything it carried', async () => {
+    const { useChatStore } = await fresh();
+    useChatStore.getState().send({ ...(msg as object), metadata: { attachments: [{ fileId: 'f1' }] } } as never);
+    last().onopen?.();
+    last().onmessage?.({ data: JSON.stringify({ type: 'connected', threads: [], activeThreadId: null, commands: [] }) });
+    const sent = sentMessages(last());
+    expect(sent).toHaveLength(1);
+    expect(sent[0].content).toBe('Sam to Echo: are you there?');
+    expect(sent[0].metadata).toEqual({ attachments: [{ fileId: 'f1' }] });
+    expect(useChatStore.getState().pendingMessages).toEqual([]);
+  });
+
+  it('the attempt count keeps rising across refusals (it used to be reset by the open that came first)', async () => {
+    const { useChatStore } = await fresh();
+    openThenClose(1013);
+    vi.advanceTimersByTime(10000);
+    openThenClose(1013);
+    expect(useChatStore.getState().reconnectAttempt).toBe(2);
+  });
+
+  it('the banner shows the sentence and the queued count together', async () => {
+    const { TOO_MANY_WINDOWS_NOTICE } = await fresh();
+    const { ConnectionStatus } = await import('../components/ConnectionStatus');
+    const html = renderToStaticMarkup(React.createElement(ConnectionStatus, { state: 'disconnected', error: { code: 'too_many_windows', message: TOO_MANY_WINDOWS_NOTICE }, pendingCount: 1 }));
+    expect(html).toContain(TOO_MANY_WINDOWS_NOTICE);
+    expect(html).toContain('1 message queued');
   });
 });
