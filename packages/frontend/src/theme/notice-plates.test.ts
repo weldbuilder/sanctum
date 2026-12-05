@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_DRAWER_SHADOW_ALPHA, NOTICE_PLATE, hedgewitchNoticePairs, hedgewitchTexturedPairs, texturedPairs, type HedgewitchNoticeValues } from './materials';
-import { contrastRatio } from './contrast';
 import { MATERIAL_IDS } from './types';
 import { buildSkinsCss } from './skins-css';
 
@@ -76,25 +75,22 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
     expect(v).toEqual(HEDGEWITCH_NOTICE); // the constants behind hedgewitchTexturedPairs cannot drift from the stylesheet either
     // in Extra readable --composer-border follows the control border (skins.css)
     expect(SKINS_CSS).toMatch(/:root\[data-readability="extra"\] \{[^}]*--composer-border: var\(--control-border\);/);
-    for (const p of hedgewitchNoticePairs(v)) expect(contrastRatio(p.fg, p.bg), p.id).toBeGreaterThanOrEqual(p.min + 0.1);
     expect(hedgewitchNoticePairs(v).length).toBe(2 * 3 + 3);
   });
 
-  it('holds each plated skin\'s notice edge to 3:1 on its surface (normal and Extra readable) and the dark ink under the phone drawer\'s shadow', () => {
+  it('has each plated skin\'s notice edge pairs (normal and Extra readable) and the dark ink under the phone drawer\'s shadow, which textures.test.ts holds', () => {
     for (const id of Object.keys(EXPECTED)) {
       const m = MATERIALS[id as keyof typeof MATERIALS], r = m.roles!, pairs = texturedPairs(m);
       const edges = pairs.filter(p => p.id.startsWith('notice edge'));
       expect(edges.some(p => p.id.includes('Extra readable') && p.bg === r.composer && p.fg === r.trim), `${id} Extra readable edge`).toBe(true);
       expect(edges.filter(p => !p.id.includes('Extra readable')).length, `${id} decorated edge`).toBeGreaterThanOrEqual(1);
-      for (const p of edges) expect(contrastRatio(p.fg, p.bg), `${id} ${p.id}`).toBeGreaterThanOrEqual(3.1);
       const shadow = pairs.filter(p => p.id.includes('phone drawer shadow'));
       expect(shadow.length, id).toBe(m.scheme === 'light' ? 1 : 0); // light inks on dark strips only gain from the shadow
-      for (const p of shadow) expect(contrastRatio(p.fg, p.bg), p.id).toBeGreaterThanOrEqual(4.6);
     }
     expect(NOTICE_DRAWER_SHADOW_ALPHA).toBeGreaterThanOrEqual(0.06);
   });
 
-  it('holds the notice\'s error ink to 4.5:1 (plus the texture margin) on the worst texture of the bar and, in Extra readable, on the flat bar', () => {
+  it('has the notice\'s error ink pairs on the worst texture of the bar and, in Extra readable, on the flat bar, which textures.test.ts holds', () => {
     for (const id of Object.keys(EXPECTED)) {
       const m = MATERIALS[id as keyof typeof MATERIALS], pairs = texturedPairs(m).filter(p => p.id.startsWith('notice error ink'));
       expect(pairs.filter(p => p.id.includes('worst texture')).length, `${id} textured`).toBeGreaterThanOrEqual(1);
@@ -102,10 +98,8 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
       expect(extra, `${id} Extra readable`).toHaveLength(1);
       expect(extra[0].bg, id).toBe(m.roles!.composer); // the bar's flat colour in Extra readable (the Library's is parchment)
       expect(extra[0].fg, id).toBe(m.roles!.error);
-      for (const p of pairs) expect(contrastRatio(p.fg, p.bg), `${id} ${p.id}`).toBeGreaterThanOrEqual(4.6);
     }
     const hw = hedgewitchTexturedPairs().filter(p => p.id.startsWith('notice error ink'));
     expect(hw.some(p => p.id.includes('Extra readable'))).toBe(true);
-    for (const p of hw) expect(contrastRatio(p.fg, p.bg), p.id).toBeGreaterThanOrEqual(4.6);
   });
 });
