@@ -6,7 +6,7 @@
 //
 // States: ready (nothing to show), needs_setup (the person has not finished it), degraded (set up, but not working right now), off
 // (deliberately off, or an optional extra nobody has begun: never a marker).
-import type { MindState } from '@sanctum/shared';
+import { PICTURES_NEEDS_SETUP, type MindState } from '@sanctum/shared';
 import { getSanctumConfig } from '../config.js';
 import { envFor } from '../tenancy/context.js';
 import { imagegenStatusReason } from './imagegen/index.js';
@@ -78,7 +78,7 @@ export function setupItems(f: SetupFacts): SetupItem[] {
   out.push(
     f.pictures === 'offered' ? item('pictures', 'Pictures', 'ready', 'Picture making is on.', 'mind')
       : f.pictures === 'app_write_off' ? item('pictures', 'Pictures', 'off', 'App writes are switched off, so your companion cannot send pictures.', 'permissions')
-      : item('pictures', 'Pictures', 'needs_setup', 'Picture making needs a provider and its key.', 'mind'),
+      : item('pictures', 'Pictures', 'needs_setup', PICTURES_NEEDS_SETUP, 'mind'),
   );
 
   const voiceBegun = f.voice.enabled || f.voice.keys;

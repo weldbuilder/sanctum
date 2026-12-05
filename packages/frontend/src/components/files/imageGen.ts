@@ -3,6 +3,8 @@
  * and the reading of GET /api/files?source=image-gen. No React, no fetch; ImageGenPanel and FilesView call these.
  */
 
+import { PICTURES_NEEDS_SETUP } from '@sanctum/shared';
+
 export const PROMPT_MAX = 2000;
 
 export interface ImageStatus {
@@ -17,9 +19,6 @@ export interface ImageStatus {
   self_references?: number;
   reference_model?: string | null;
 }
-
-/** The one sentence for "picture making is not set up": the status endpoint's hint for it, word for word (imageGen.test.ts holds the two together). */
-export const PICTURES_NEEDS_SETUP = 'Picture making needs a provider and its key.';
 
 /** Why generation is not on offer, as one plain line; null when it is on offer. */
 export function statusReason(s: ImageStatus | null): string | null {

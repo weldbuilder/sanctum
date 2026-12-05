@@ -17,6 +17,9 @@ export const HIDEABLE_ITEMS: readonly HideableItem[] = [
   { id: 'files.generate', label: 'Generate button', kind: 'feature', hint: 'The Generate button in Files.' },
 ];
 
+/** The one sentence for "picture making is not set up": the status endpoint's hint and the Generate button say it alike. */
+export const PICTURES_NEEDS_SETUP = 'Picture making needs a provider and its key.';
+
 export const HIDEABLE_IDS: readonly string[] = HIDEABLE_ITEMS.map((i) => i.id);
 
 /** `value` as a clean hidden list: known ids only, each once, in the list's own order. null when it is not a list of known ids (the first unknown one is in `bad`). */
