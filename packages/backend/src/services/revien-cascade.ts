@@ -73,11 +73,6 @@ export function turnsAwaitingCascade(limit: number): string[] {
   } catch { return []; }
 }
 
-/** The node ids an archive invalidated (the record a restore would read). */
-export function cascadedNodes(turnNodeId: string): string[] {
-  try { return (getDb().prepare("SELECT node_id FROM revien_cascade WHERE turn_node_id = ? AND action = 'invalidated' ORDER BY at").all(turnNodeId) as Array<{ node_id: string }>).map((r) => r.node_id); } catch { return []; }
-}
-
 interface Run { r: RevienSettings; nodes: Map<string, any | null>; kept: number; turnReads: number }
 
 /** One read of a node (shared across the turns of a run). */

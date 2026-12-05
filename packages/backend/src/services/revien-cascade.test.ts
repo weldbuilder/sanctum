@@ -9,8 +9,10 @@ vi.mock('./local-recall.js', () => ({ localRecall: async () => '' }));
 
 import { initDb, getDb } from './db.js';
 import { recordTurn, archiveTurnsForMessages, archiveTurnsForThread, flushPendingArchives, _resetTurnState } from './revien-turns.js';
-import { cascadedNodes, cascadeTuning, _resetCascadeWindow } from './revien-cascade.js';
+import { cascadeTuning, _resetCascadeWindow } from './revien-cascade.js';
 import { recordScratch } from './memory-scratch.js';
+
+const cascadedNodes = (turnNodeId: string) => (getDb().prepare("SELECT node_id FROM revien_cascade WHERE turn_node_id = ? AND action = 'invalidated' ORDER BY at").all(turnNodeId) as Array<{ node_id: string }>).map((r) => r.node_id);
 
 interface N { source_id?: string; node_type: string; pinned?: boolean; source_type?: string; origin_runtime?: string | null; origin_source?: string | null; metadata?: any; invalidated_at?: string | null }
 const g = { nodes: new Map<string, N>(), edges: [] as Array<{ s: string; t: string; type: string }>, calls: [] as Array<{ method: string; path: string }>, down: false, failAfter: -1 };

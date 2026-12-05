@@ -24,10 +24,9 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('the turn\'s node id', () => {
-  it('is stored with the thread and both message ids, and the response is returned', async () => {
+  it('is stored with the thread and both message ids', async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({ context_node_id: 'node-abc', nodes_created: 3 }) });
-    const res = await ingestTurn({ threadId: 't1', user: 'hi Echo', assistant: 'hello Sam', userMessageId: 'u1', companionMessageId: 'c1' });
-    expect(res).toMatchObject({ context_node_id: 'node-abc' });
+    await ingestTurn({ threadId: 't1', user: 'hi Echo', assistant: 'hello Sam', userMessageId: 'u1', companionMessageId: 'c1' });
     expect(rows()).toEqual([expect.objectContaining({ node_id: 'node-abc', thread_id: 't1', user_message_id: 'u1', companion_message_id: 'c1', archived_at: null })]);
   });
 
@@ -39,10 +38,10 @@ describe('the turn\'s node id', () => {
     expect(rows()).toEqual([]);
   });
 
-  it('a failed ingest stores nothing and returns nothing', async () => {
+  it('a failed ingest stores nothing', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
-    expect(await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' })).toBeUndefined();
+    await ingestTurn({ threadId: 't1', user: 'a', assistant: 'b' });
     expect(rows()).toEqual([]);
   });
 

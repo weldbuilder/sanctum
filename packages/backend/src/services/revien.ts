@@ -115,12 +115,12 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
  * its own source: Revien's /v1/ingest never sets an ingest_key, so it always
  * appends, and a unique source_id keeps turns from sharing one.
  *
- * Returns Revien's response (undefined when Revien is off, unreachable or refused). The turn's node id (`context_node_id`) is kept in
+ * The turn's node id (`context_node_id`) is kept in
  * revien_turns with the ids of the two messages it holds, so removing either message can archive the node later.
  */
-export async function ingestTurn(p: { threadId: string; user: string; assistant: string; userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api' }): Promise<any | undefined> {
+export async function ingestTurn(p: { threadId: string; user: string; assistant: string; userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api' }): Promise<void> {
   const r = settings();
-  if (!r) return undefined;
+  if (!r) return;
   try {
     const at = new Date().toISOString();
     const res = await post(`${r.url}/v1/ingest`, {
@@ -144,10 +144,8 @@ export async function ingestTurn(p: { threadId: string; user: string; assistant:
       console.log('[revien] recall is back to normal');
       resumeArchives();
     } else void flushPendingArchives();
-    return res ?? undefined;
   } catch (err) {
     noteFailure(r.url, err);
-    return undefined;
   }
 }
 
