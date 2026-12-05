@@ -7,8 +7,13 @@ import { speakableTextOrEmpty, textToSend } from './read-aloud';
 export type ReaderPhase = 'idle' | 'loading' | 'playing' | 'error';
 export interface ReaderState { phase: ReaderPhase; messageId: string | null; error: string | null }
 
-/** The most characters of a message sent for speaking (the server shortens what it speaks further). */
-export const MAX_SENT_FOR_SPEECH = 20_000;
+/**
+ * The most characters of a message the phone sends for speaking: far more than the server looks at (it reads the first 100,000 and judges code fences with
+ * the whole text in view), so the server's own cut decides what is spoken, as it does for the rooms. A cap below that would cut a code block in half and the
+ * server would read the half it was given. This one only keeps an absurd message from being posted whole (the server takes bodies up to 10 MB).
+ */
+export const MAX_SENT_FOR_SPEECH = 1_000_000;
+export const MAX_SENT_FOR_SPEECH = 1_000_000;
 
 /** One plain sentence for a refused or failed request, by status. */
 export function readAloudError(status: number | null): string {

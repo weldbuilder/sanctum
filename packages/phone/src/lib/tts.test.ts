@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { cleanForTTS } from './tts';
-import { cleanForSpeech } from '../../../backend/src/services/speech-text';
+import { cleanForSpeech, limitForSpeech } from '../../../backend/src/services/speech-text';
 import { speakableText, speakableTextOrEmpty, stripFileBlocks, stripMarkdownImages, textToSend } from './read-aloud';
 import { toPhoneMessage } from '../aerie/adapter';
 
@@ -93,6 +93,25 @@ describe('what the phone posts is what the rooms post, so the server speaks the 
       const metadata = withFile ? { attachments: [{ contentType: 'image', url: '/api/files/p.png' }] } : null;
       const m = toPhoneMessage({ ...(row(s) as object), metadata } as never);
       expect(cleanForSpeech(textToSend(m.content, m.attachmentTail)), JSON.stringify(s)).toBe(cleanForSpeech(withFile ? s : s.trim())); // the adapter trims the edges of a message with no attachment before the bubble sees it: the only difference
+    }
+  });
+});
+
+describe('a code block that crosses a cut point is never read, whatever the cut', () => {
+  it('what the phone posts, cleaned the way the server cleans a post (its 100,000-character look, then the cleaner), is what the full message gives', async () => {
+    const { createReader } = await import('./read-aloud-player');
+    const posted: string[] = [];
+    const reader = createReader({ fetchSpeech: async (t) => { posted.push(t); return { ok: false, status: 503, blob: async () => new Blob() }; }, makeAudio: () => { throw new Error('unused'); } });
+    const lead = 'Here is the file:\n';
+    // the block crosses 20,000 (where the phone used to cut), 100,000 (where the server cuts), and ends well after both
+    for (const codeLines of [1_000, 2_500, 5_800, 9_000, 12_000]) {
+      const message = lead + '```js\n' + 'const secretValue = computeSomething(0);\n'.repeat(codeLines) + '```\nAnd that is the summary.';
+      posted.length = 0;
+      await reader.start('m' + codeLines, textToSend(message));
+      reader.dismiss();
+      const heard = cleanForSpeech(limitForSpeech(posted[0]));
+      expect(heard, String(codeLines)).not.toContain('secretValue');
+      expect(heard, String(codeLines)).toBe(cleanForSpeech(limitForSpeech(message)));
     }
   });
 });

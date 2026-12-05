@@ -78,13 +78,17 @@ describe('read aloud', () => {
     }
     expect(readAloudError(null)).toBe(readAloudError(500));
   });
-  it('sends no more than the limit, and nothing at all for blank text', async () => {
+  it('sends the whole message up to a cap far past what the server reads (so the server cuts, with the whole text in view), and nothing at all for blank text', async () => {
     const { reader, asked } = rig();
+    expect(MAX_SENT_FOR_SPEECH).toBeGreaterThanOrEqual(1_000_000);
+    await reader.start('m0', 'b'.repeat(150_000));
+    expect(asked[0].length).toBe(150_000);
+    reader.stop();
     await reader.start('m1', 'a'.repeat(MAX_SENT_FOR_SPEECH + 5000));
-    expect(asked[0].length).toBe(MAX_SENT_FOR_SPEECH);
+    expect(asked[1].length).toBe(MAX_SENT_FOR_SPEECH);
     reader.stop();
     await reader.start('m2', '   ');
-    expect(asked.length).toBe(1);
+    expect(asked.length).toBe(2);
     expect(reader.get().phase).toBe('error');
   });
 });
