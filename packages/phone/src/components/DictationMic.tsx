@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { Mic, Square, X, Loader2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import {
-  useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, isRecordingSupported, watchLiveness,
+  useAerie, startVoiceRecording, stopVoiceRecording, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, processingLost, isRecordingSupported, watchLiveness,
 } from '../aerie';
 import { measureHeaderBottom } from './ErrorToast';
 import { setFloatReserve } from '../lib/float-reserve';
@@ -70,6 +70,15 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) watch.hint();
     return () => { watch.stop(); hintRef.current = null; };
   }, [recording]);
+
+  // While the words are being turned into text the same line carries them back: if it drops, or the watch gives it up, they are lost, and the
+  // spinner must not stay for good. A sentence says so, and the next tap records.
+  useEffect(() => { if (transcribing && connection !== 'connected') processingLost(); }, [transcribing, connection]);
+  useEffect(() => {
+    if (!transcribing) return;
+    const watch = watchLiveness(() => processingLost());
+    return () => watch.stop();
+  }, [transcribing]);
 
   // The words arrive: into the box, for the person to read. Only while Messages is in front.
   useEffect(() => {

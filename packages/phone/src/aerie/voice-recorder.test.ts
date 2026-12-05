@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const sent: Array<Record<string, unknown>> = [];
 vi.mock('./socket', () => ({ send: (m: Record<string, unknown>) => { sent.push(m); } }));
 
-import { cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, ownsRecording, serverEndedRecording, startVoiceRecording, stopVoiceRecording } from './voice-recorder';
+import { PROCESSING_TIMEOUT_MS, processingLost, cancelVoiceRecording, clearTranscription, connectionLostWhileRecording, ownsRecording, serverEndedRecording, startVoiceRecording, stopVoiceRecording } from './voice-recorder';
 import { getState, setState } from './store';
 
 class Track { readyState: 'live' | 'ended' = 'live'; stop() { this.readyState = 'ended'; } }
@@ -108,6 +108,47 @@ describe('leaving while the words are being turned into text', () => {
     expect(framesOf('voice_cancel')).toEqual([{ type: 'voice_cancel', recordingId: id }]);
     expect(getState().transcription).toEqual({ status: 'idle' });
     expect(ownsRecording(id)).toBe(false); // the words that arrive later are not shown
+  });
+});
+
+describe('the words that never come back', () => {
+  const stopped = async (fake = false) => { const id = await startVoiceRecording(); stopVoiceRecording(); if (fake) await vi.advanceTimersByTimeAsync(10); else await flush(); expect(getState().transcription.status).toBe('processing'); return id; };
+  it('processingLost lets go of everything, says the words were lost, drops a late answer, and the next tap records', async () => {
+    const id = await stopped();
+    processingLost();
+    expect(streams[0].live).toBe(false);
+    expect(getState().transcription).toMatchObject({ status: 'error', reason: 'words_lost' });
+    expect(ownsRecording(id)).toBe(false);
+    const next = await startVoiceRecording();
+    expect(next).not.toBe('');
+    expect(streams[1].live).toBe(true);
+  });
+  it('is nothing when nothing is being turned into text', async () => {
+    await startVoiceRecording();
+    processingLost();
+    expect(getState().transcription.status).toBe('recording');
+    expect(streams[0].live).toBe(true);
+  });
+  it('a wait with no end is given one: after a little longer than the server\'s own limit the words are given up on', async () => {
+    vi.useFakeTimers();
+    try {
+      await stopped(true);
+      await vi.advanceTimersByTimeAsync(PROCESSING_TIMEOUT_MS - 1_000);
+      expect(getState().transcription.status).toBe('processing');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(getState().transcription).toMatchObject({ status: 'error', reason: 'words_lost' });
+      expect(PROCESSING_TIMEOUT_MS).toBeGreaterThan(300_000);
+    } finally { vi.useRealTimers(); }
+  });
+  it('the timer of a recording that got its answer does not touch the next one', async () => {
+    vi.useFakeTimers();
+    try {
+      await stopped(true);
+      clearTranscription(); // the words came (or the person left)
+      await startVoiceRecording();
+      await vi.advanceTimersByTimeAsync(PROCESSING_TIMEOUT_MS + 5_000);
+      expect(getState().transcription.status).toBe('recording');
+    } finally { vi.useRealTimers(); }
   });
 });
 

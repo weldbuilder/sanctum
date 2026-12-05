@@ -451,10 +451,18 @@ export function discardOnServer(recordingId: string): void {
   send({ type: 'voice_cancel', recordingId });
 }
 
+/**
+ * How long the phone waits for the words of a finished recording: a little longer than the server's own limit on a transcription (300 s), so the server's
+ * answer, whatever it is, always comes first when the line is alive. After this the words are given up on, with a sentence, and the next tap records.
+ */
+export const PROCESSING_TIMEOUT_MS = 320_000;
+
 function stopSpecificRecording(recorder: MediaRecorder, recordingId: string): void {
   if (activeRecordingId !== recordingId || recorder.state === 'inactive') return;
   stopAnalyser();
   setState({ transcription: { status: 'processing', recordingId } });
+  // The wait for the words has an end: a line that dies, or a server that never answers, must not leave the spinner up for good.
+  setTimeout(() => { if (liveRecordingId() === recordingId && getState().transcription.status === 'processing') processingLost(); }, PROCESSING_TIMEOUT_MS);
   recorder.stop();
 }
 
@@ -713,6 +721,27 @@ export function connectionLostWhileRecording(): void {
   pendingTranscriptionId = null;
   startingRecordingId = null;
   fail('connection', 'The connection dropped.');
+}
+
+/**
+ * The words are not coming: the connection dropped while they were being turned into text (or the liveness watch gave the line up, or the wait ran out).
+ * Whatever the recorder still holds is let go (the microphone included, even if the last chunks were still being sent), the pending recording is
+ * forgotten so a late answer is not shown, and the screen says the words were lost. The next tap records.
+ */
+export function processingLost(): void {
+  if (getState().transcription.status !== 'processing') return;
+  const id = liveRecordingId();
+  if (id) remember(discardedIds, id);
+  suppressStopFrame = true;
+  stopAnalyser();
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') { try { mediaRecorder.stop(); } catch { /* already stopped */ } }
+  releaseStream(activeStream);
+  activeStream = null;
+  activeRecordingId = null;
+  mediaRecorder = null;
+  pendingTranscriptionId = null;
+  startingRecordingId = null;
+  fail('words_lost', 'Your words were lost.');
 }
 
 export function clearTranscription(): void {

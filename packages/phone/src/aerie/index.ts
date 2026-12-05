@@ -101,6 +101,7 @@ export {
   cancelVoiceRecording,
   clearTranscription,
   connectionLostWhileRecording,
+  processingLost,
   isRecordingSupported,
   isVoiceRecording,
   discardOnServer,

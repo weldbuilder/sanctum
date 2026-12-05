@@ -3,9 +3,10 @@
 
 export type VoiceReason =
   | 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed'
-  | 'mic_blocked' | 'no_mic' | 'connection' | 'offline' | 'start_failed' | 'unsupported';
+  | 'words_lost' | 'mic_blocked' | 'no_mic' | 'connection' | 'offline' | 'start_failed' | 'unsupported';
 
 const LINES: Record<VoiceReason, string> = {
+  words_lost: 'Your words were lost: the connection dropped, or the answer took too long, before they came back. Tap the mic to try again.',
   mic_blocked: 'The microphone is blocked. Allow it for this page in your browser or phone settings, then tap the mic to try again.',
   no_mic: 'No microphone was found. Check that one is connected and that no other app is using it.',
   no_speech: 'No speech was heard. Try again a little closer to the microphone.',

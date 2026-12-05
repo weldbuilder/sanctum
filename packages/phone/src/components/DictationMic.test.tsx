@@ -19,7 +19,7 @@ beforeAll(async () => {
   vi.doMock('../aerie/socket', () => ({ send: (m: Record<string, unknown>) => { sent.push(m); } }));
   store = await import('../aerie/store');
   recorder = await import('../aerie/voice-recorder');
-  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, watchLiveness: (onDead: () => void) => { const w = { onDead, hints: 0, stopped: false }; watches.push(w); return { stop: () => { w.stopped = true; }, hint: () => { w.hints++; } }; }, isRecordingSupported: recorder.isRecordingSupported }));
+  vi.doMock('../aerie', () => ({ useAerie: store.useAerie, startVoiceRecording: recorder.startVoiceRecording, stopVoiceRecording: recorder.stopVoiceRecording, cancelVoiceRecording: recorder.cancelVoiceRecording, clearTranscription: recorder.clearTranscription, connectionLostWhileRecording: recorder.connectionLostWhileRecording, processingLost: recorder.processingLost, watchLiveness: (onDead: () => void) => { const w = { onDead, hints: 0, stopped: false }; watches.push(w); return { stop: () => { w.stopped = true; }, hint: () => { w.hints++; } }; }, isRecordingSupported: recorder.isRecordingSupported }));
   vi.doMock('../lib/voice-status', async () => ({ ...(await vi.importActual<object>('../lib/voice-status')), useVoiceAvailability: () => availability, refreshVoiceAvailability: async () => { refreshed++; availability = nextAvailability ?? availability; return availability; } }));
   ({ DictationMic } = await import('./DictationMic'));
 });
@@ -141,6 +141,36 @@ describe('a connection that goes while recording', () => {
     await startRecording();
     expect(watches[0].hints).toBe(1);
     expect(streams[0].live).toBe(true);
+  });
+});
+
+describe('the words that cannot come back', () => {
+  const toProcessing = async () => { view = mount(DictationMic, props()); await startRecording(); click(mic()); await flush(); expect(store.getState().transcription.status).toBe('processing'); };
+  it('a connection that drops while the words are being turned into text ends the wait with the words-lost sentence, and the next tap records', async () => {
+    await toProcessing();
+    store.setState({ connectionState: 'reconnecting' });
+    await flush();
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'words_lost' });
+    expect(streams[0].live).toBe(false);
+    store.setState({ connectionState: 'connected' });
+    view.rerender(props());
+    click(mic()); await flush();
+    expect(store.getState().transcription.status).toBe('recording');
+  });
+  it('the liveness watch giving the line up during the wait does the same', async () => {
+    await toProcessing();
+    const live = watches.filter((w) => !w.stopped);
+    expect(live.length).toBe(1);
+    live[0].onDead();
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'words_lost' });
+  });
+  it('and the watch is stopped when the words arrive', async () => {
+    await toProcessing();
+    const id = store.getState().transcription.recordingId;
+    store.setState({ transcription: { status: 'complete', text: 'hello', recordingId: id } });
+    await flush();
+    expect(watches.every((w) => w.stopped)).toBe(true);
+    expect(words).toEqual(['hello']);
   });
 });
 
