@@ -97,11 +97,12 @@ describe('messages marked would spend seconds on are shown whole as plain text, 
 
 describe('the rule, one piece at a time', () => {
   it('counts openers waiting at once times the runs, per delimiter: just under and just over the limit', () => {
-    expect(MAX_EMPHASIS_LOAD).toBe(800_000);
-    expect(emphasisWouldBeSlow('**a '.repeat(894))).toBe(false); // 894 x 894 = 799,236
-    expect(emphasisWouldBeSlow('**a '.repeat(895))).toBe(true);
-    expect(emphasisWouldBeSlow('_a '.repeat(894))).toBe(false);
-    expect(emphasisWouldBeSlow('_a '.repeat(895))).toBe(true);
+    expect(MAX_EMPHASIS_LOAD).toBe(1_500_000);
+    // Openers are counted in characters: 866 x `**` is 1,732 waiting x 866 runs = 1,499,912.
+    expect(emphasisWouldBeSlow('**a '.repeat(866))).toBe(false);
+    expect(emphasisWouldBeSlow('**a '.repeat(867))).toBe(true);
+    expect(emphasisWouldBeSlow('_a '.repeat(1224))).toBe(false);
+    expect(emphasisWouldBeSlow('_a '.repeat(1225))).toBe(true);
   });
   it('is far more tolerant of ~ (marked scans it cheaply)', () => {
     expect(MAX_STRIKE_LOAD).toBe(80_000_000);
@@ -133,7 +134,7 @@ describe('the rule, one piece at a time', () => {
     expect(emphasisWouldBeSlow('a ' + '*'.repeat(8001) + ' b')).toBe(true);
   });
   it('counts a letter-to-letter underscore as 100 runs once an opener is waiting, and as nothing before one', () => {
-    const snake = ' a_b_c'.repeat(5000);
+    const snake = ' a_b_c'.repeat(8000);
     expect(emphasisWouldBeSlow(snake)).toBe(false);
     expect(emphasisWouldBeSlow('_a ' + snake)).toBe(true);
     expect(emphasisWouldBeSlow('*a ' + snake)).toBe(false); // an unrelated delimiter does not rescan underscores
