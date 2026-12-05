@@ -30,11 +30,13 @@ export function atBottom(s: ScrollBox, slack = BOTTOM_SLACK): boolean {
  * The padding to publish when the measured reserve changes.
  * At the bottom: exactly the measured reserve, and re-pin. Scrolled up: never less than the measured reserve, and
  * never less than what keeps the reader's scroll position valid (the published padding may drop by at most the room
- * below them), so nothing they are looking at moves.
+ * below them, less the slack, so they stay outside it), so nothing they are looking at moves.
  */
 export function nextPublished(i: { published: number; measured: number; fromBottom: number; slack?: number }): { published: number; pin: boolean } {
   if (i.fromBottom <= (i.slack ?? BOTTOM_SLACK)) return { published: i.measured, pin: true };
-  const room = Math.max(0, Math.floor(i.fromBottom) - 1);
+  // Leave the reader just outside the at-bottom slack, so a notice that comes and goes again (a replaced upload error
+  // clears for a moment) never makes them look pinned.
+  const room = Math.max(0, Math.floor(i.fromBottom) - ((i.slack ?? BOTTOM_SLACK) + 1));
   return { published: Math.max(i.measured, i.published - room), pin: false };
 }
 

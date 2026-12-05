@@ -82,8 +82,10 @@ describe('nextPublished', () => {
     expect(nextPublished({ published: 0, measured: 40, fromBottom: 5 })).toEqual({ published: 40, pin: true });
   });
   it('scrolled up gives up no more padding than the room below the reader', () => {
-    expect(nextPublished({ published: 143, measured: 0, fromBottom: 60 })).toEqual({ published: 84, pin: false });
-    expect(nextPublished({ published: 143, measured: 0, fromBottom: 142 })).toEqual({ published: 2, pin: false });
+    expect(nextPublished({ published: 143, measured: 0, fromBottom: 60 })).toEqual({ published: 92, pin: false });
+    expect(nextPublished({ published: 143, measured: 0, fromBottom: 142 })).toEqual({ published: 10, pin: false });
+    expect(nextPublished({ published: 143, measured: 0, fromBottom: 20 })).toEqual({ published: 132, pin: false });
+    expect(nextPublished({ published: 143, measured: 0, fromBottom: 9 })).toEqual({ published: 143, pin: false });
     expect(nextPublished({ published: 143, measured: 0, fromBottom: 300 })).toEqual({ published: 0, pin: false });
   });
   it('never goes below the measured reserve, and a growing notice takes effect at once', () => {
@@ -127,19 +129,36 @@ describe('syncNoticeReserve', () => {
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
     expect(c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight).toBe(0);
   });
-  it('moves a scrolled-up reader by nothing when a notice comes or goes, however far up', () => {
+  it('moves a scrolled-up reader by nothing when the notice shrinks, grows, is replaced or goes, however far up', () => {
     for (const px of [20, 33, 60, 100, 142, 144, 300]) {
       const c = chat();
-      const n = c.notice(137); // reserve 143
-      c.up(px); const t0 = c.list.scrollTop;
+      const n = c.notice(137); // reserve 143, the reader at the bottom of the padded list
       sync(c);
-      expect(c.list.scrollTop, `${px} up, notice comes`).toBe(t0);
+      c.up(px); const t0 = c.list.scrollTop;
       n.height = 60; sync(c);
       expect(c.list.scrollTop, `${px} up, notice shrinks`).toBe(t0);
       n.height = 137; sync(c);
       expect(c.list.scrollTop, `${px} up, notice grows`).toBe(t0);
+      // replaced: it clears for a moment, then the new one comes
+      c.composer.children.length = 0; sync(c);
+      expect(c.list.scrollTop, `${px} up, notice clears`).toBe(t0);
+      const n2 = c.notice(137); sync(c);
+      expect(c.list.scrollTop, `${px} up, new notice`).toBe(t0);
+      expect(c.list.scrollHeight - c.list.scrollTop - c.list.clientHeight, `${px} up, still not pinned`).toBeGreaterThan(BOTTOM_SLACK);
+      n2.height = 20; sync(c);
       c.composer.children.length = 0; sync(c);
       expect(c.list.scrollTop, `${px} up, notice goes`).toBe(t0);
+    }
+  });
+  it('moves a reader scrolled up before the notice came by nothing when it comes or goes', () => {
+    for (const px of [20, 60, 300]) {
+      const c = chat();
+      c.up(px); const t0 = c.list.scrollTop;
+      const n = c.notice(137); sync(c);
+      expect(c.list.scrollTop, `${px} up, comes`).toBe(t0);
+      c.composer.children.length = 0; sync(c);
+      expect(c.list.scrollTop, `${px} up, goes`).toBe(t0);
+      void n;
     }
   });
   it('is red for the old behaviour: dropping the whole reserve would clamp a reader 60px up', () => {
@@ -154,9 +173,10 @@ describe('syncNoticeReserve', () => {
     const c = chat();
     c.notice(137);
     const stop = watchNoticeReserve(asEl(c.composer));
-    c.up(60);
+    c.up(60); const t0 = c.list.scrollTop;
     c.composer.children.length = 0; sync(c);
     expect(c.reserve()).toBeGreaterThan(0); // held
+    expect(c.list.scrollTop).toBe(t0);
     // scrolling up again does not release it
     c.list.scrollTop -= 200; fire(c.area, c.list);
     expect(c.reserve()).toBeGreaterThan(0);
