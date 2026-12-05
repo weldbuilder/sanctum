@@ -491,7 +491,7 @@ function noticePlateCss(): string[] {
     const light = m.scheme === 'light';
     const radius = m.flat?.soft?.radius ?? CHIP_RADIUS[m.id] ?? PLATES.find(p => p.selector === '.composer-inner')!.radius;
     out.push(`/* ── ${m.id}: the composer notice wears the chat bar's surface, the skin's error ink and the bar's edge ── */`);
-    out.push(`${mat} .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-trim); border-radius: ${radius}px; }`);
+    out.push(`${mat} .upload-error { background-color: var(--composer-bg); border-color: var(--skin-trim); border-radius: ${radius}px; }`);
     // Decorations on: the bar's own plate colour and texture (Ember's black leather; the others' chrome, the Library's wood with the chrome's error ink).
     const own = !!m.texture?.composer;
     const kind = own ? 'composer' : 'chrome', surface = own ? '--composer-bg' : '--surface-chrome';

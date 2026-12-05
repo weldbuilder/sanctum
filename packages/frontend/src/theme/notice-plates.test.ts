@@ -45,7 +45,7 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
   for (const [id, e] of Object.entries(EXPECTED)) {
     it(`${id}: exactly two notice rules, with the bar's surface, ink, edge and corner`, () => {
       const veilVar = e.kind === 'composer' ? '--skin-veil-composer' : '--skin-veil-chrome';
-      const flat = `:root[data-material="${id}"] .upload-error { background-color: var(--composer-bg); color: var(--status-error-text); border-color: var(--skin-trim); border-radius: ${e.radius}px; }`;
+      const flat = `:root[data-material="${id}"] .upload-error { background-color: var(--composer-bg); border-color: var(--skin-trim); border-radius: ${e.radius}px; }`;
       const blend = e.kind === 'chrome' ? ' background-blend-mode: normal, var(--skin-tex-chrome-blend, normal);' : '';
       const textured = `:root[data-material="${id}"][data-surface-decor="on"]:not([data-readability="extra"]) .upload-error { background-color: var(${e.surface}); background-image: linear-gradient(color-mix(in srgb, var(${e.surface}) var(${veilVar}), transparent), color-mix(in srgb, var(${e.surface}) var(${veilVar}), transparent)), var(--skin-tex-${e.kind}); background-size: auto, var(--skin-tex-${e.kind}-size); background-repeat: no-repeat, repeat;${blend}${e.texturedInkSuffix} }`;
       // the flat rule has no decoration or readability condition: it is what the strip wears in Extra readable and with decorations off, where the bar is the flat composer colour
@@ -58,7 +58,7 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
   });
 
   it('Hedgewitch\'s notice rule names the bar\'s own edge token (--composer-border), never the customisable Companion accent', () => {
-    expect(HW_CSS).toContain(':root:not([data-material]) .upload-error,\n:root[data-material="hedgewitch"] .upload-error {\n  background: var(--composer-bg);\n  color: var(--status-error-text);\n  border-color: var(--composer-border);\n}');
+    expect(HW_CSS).toContain(':root:not([data-material]) .upload-error,\n:root[data-material="hedgewitch"] .upload-error {\n  background: var(--composer-bg);\n  border-color: var(--composer-border);\n}');
   });
 
   it('Hedgewitch\'s notice pairs hold the values the stylesheet really has (theme-hedgewitch.css is parsed, not copied)', () => {
