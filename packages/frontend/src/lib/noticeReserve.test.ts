@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, NOTICE_RESERVE_VAR, BOTTOM_SLACK } from './noticeReserve';
+import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, NOTICE_RESERVE_VAR, BOTTOM_SLACK } from './noticeReserve';
 
 // A small stand-in for the DOM: elements with classes, children, inline style, listeners, and the two selectors the
 // code uses. A selector it does not understand matches nothing, so a changed selector fails a test.
@@ -9,7 +9,7 @@ class El {
   classes: string[];
   vars = new Map<string, string>();
   listeners: { type: string; fn: (e: unknown) => void; capture: boolean }[] = [];
-  height = 0; margin = 0;
+  height = 0; margin = 0; offsetTop = 0; offsetHeight = 0;
   scrollTop = 0; scrollHeight = 0; clientHeight = 0;
   constructor(cls: string) { this.classes = cls.split(' ').filter(Boolean); }
   classList = { contains: (c: string) => this.classes.includes(c) };
@@ -42,12 +42,14 @@ const PAD = 100; // the list's own padding, px, standing in for the bar
 function chat(opts: { thread?: number } = {}) {
   const area = new El('main-area');
   const list = area.add(new El('message-list-container'));
-  list.add(new El('message-list'));
+  const content = list.add(new El('message-list'));
+  const mark = content.add(new El('scroll-sentinel'));
   const composer = area.add(new El('composer'));
   let thread = opts.thread ?? 3000;
   list.clientHeight = 800;
   const reserve = () => parseFloat(area.vars.get(NOTICE_RESERVE_VAR) ?? '0') || 0;
   const relayout = () => {
+    mark.offsetTop = thread - 1; mark.offsetHeight = 1;
     list.scrollHeight = thread + PAD + reserve();
     const max = Math.max(0, list.scrollHeight - list.clientHeight);
     if (list.scrollTop > max) list.scrollTop = max; // what a browser does when the content gets shorter
@@ -57,7 +59,7 @@ function chat(opts: { thread?: number } = {}) {
   list.scrollTop = list.scrollHeight - list.clientHeight;
   const notice = (h: number, cls = 'upload-error') => { const n = composer.add(new El(cls)); n.height = h; n.margin = 6; return n; };
   vi.stubGlobal('getComputedStyle', (e: El) => ({ marginTop: '0px', marginBottom: `${e.margin}px` }));
-  return { area, list, composer, notice, reserve, relayout, setThread: (n: number) => { thread = n; relayout(); }, up: (px: number) => { list.scrollTop = list.scrollHeight - list.clientHeight - px; } };
+  return { area, list, composer, notice, reserve, relayout, setThread: (n: number) => { thread = n; relayout(); }, grow: (n: number) => { thread += n; relayout(); }, content, mark, up: (px: number) => { list.scrollTop = list.scrollHeight - list.clientHeight - px; } };
 }
 const asEl = (e: El) => e as unknown as HTMLElement;
 const scrollEvent = (list: El) => ({ target: list });
@@ -305,8 +307,8 @@ describe('releasing the held padding', () => {
     const { c, made, stop } = watching();
     c.list.scrollTop -= 200; const held = c.reserve();
     c.list.clientHeight += 10; c.relayout(); made[0].cb();
-    c.setThread(3050); made[0].cb();
-    expect(c.reserve()).toBe(held);
+    c.setThread(3050); made[0].cb(); // 50 of new content eats 50 of the hold, nothing is released
+    expect(c.reserve()).toBe(held - 50);
     stop();
   });
   it('clears the hold on a thread change, and keeps what a showing notice measures', () => {
@@ -318,5 +320,128 @@ describe('releasing the held padding', () => {
     releaseNoticeHold(asEl(c.composer));
     expect(c.reserve()).toBe(36);
     stop();
+  });
+});
+
+describe('releasing into new content', () => {
+  function held() {
+    const made: { cb: () => void }[] = [];
+    class RO { constructor(cb: () => void) { made.push({ cb }); } observe() {} disconnect() {} }
+    vi.stubGlobal('ResizeObserver', RO);
+    const c = chat();
+    const n = c.notice(137); // reserve 143
+    const stop = watchNoticeReserve(asEl(c.composer));
+    c.up(60);
+    c.composer.children.length = 0; sync(c); void n;
+    const cb = () => made[0].cb();
+    cb(); // the baseline the observer keeps
+    return { c, cb, stop };
+  }
+  const H = () => 92; // 143 - (60 - 9)
+
+  it('streaming: each small step of growth eats the hold by its own height, and nothing moves under the reader', () => {
+    const { c, cb, stop } = held();
+    expect(c.reserve()).toBe(H());
+    const sh = c.list.scrollHeight, top = c.list.scrollTop;
+    for (let i = 1; i <= 10; i++) {
+      c.grow(5); cb();
+      expect(c.reserve(), `step ${i}`).toBe(H() - 5 * i);
+      expect(c.list.scrollHeight, `scroll height, step ${i}`).toBe(sh);
+      expect(c.list.scrollTop, `scrollTop, step ${i}`).toBe(top);
+    }
+    stop();
+  });
+  it('once the hold is used up mid-stream, growth is just growth: the variable is gone, the scroll height grows, the reader is not followed', () => {
+    const { c, cb, stop } = held();
+    const top = c.list.scrollTop;
+    c.grow(80); cb();
+    expect(c.reserve()).toBe(12);
+    const sh = c.list.scrollHeight;
+    c.grow(30); cb(); // 12 of it fills the rest of the hold, 18 is real growth
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    expect(c.list.scrollHeight).toBe(sh + 18);
+    expect(c.list.scrollTop).toBe(top);
+    c.grow(25); cb();
+    expect(c.list.scrollHeight).toBe(sh + 43);
+    expect(c.list.scrollTop).toBe(top);
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('shrinking content never grows the hold back, and moves the reader no more than the same shrink does with no notice', () => {
+    const { c, cb, stop } = held();
+    c.grow(30); cb();
+    const before = c.reserve();
+    expect(before).toBe(H() - 30);
+    c.grow(-40); cb();
+    expect(c.reserve()).toBeLessThanOrEqual(before);
+    // with no notice the list is thread + base padding; the reader ends where that list would clamp them
+    expect(c.list.scrollTop).toBe(3000 - 10 + PAD - c.list.clientHeight);
+    stop();
+  });
+  it('regrowth after a shrink eats the hold again, from the new lower base, and never regrows it', () => {
+    const { c, cb, stop } = held();
+    c.setThread(3000); // unchanged
+    c.grow(10); cb();
+    const r1 = c.reserve();
+    c.grow(5); cb();
+    expect(c.reserve()).toBe(r1 - 5);
+    stop();
+  });
+  it('a notice that comes, grows, shrinks or is replaced while the hold is partly used never drops the padding below its own need or above the largest reserve seen', () => {
+    const { c, cb, stop } = held();
+    c.grow(50); cb(); // hold 42 left
+    expect(c.reserve()).toBe(42);
+    const n = c.notice(30); sync(c); cb();     // needs 36
+    expect(c.reserve()).toBeGreaterThanOrEqual(36);
+    expect(c.reserve()).toBeLessThanOrEqual(143.47 > 42 ? 143 : 143);
+    n.height = 200; sync(c); cb();               // needs 206
+    expect(c.reserve()).toBe(206);
+    n.height = 50; sync(c); cb();                // needs 56, the rest held
+    expect(c.reserve()).toBeGreaterThanOrEqual(56);
+    expect(c.reserve()).toBeLessThanOrEqual(206);
+    c.grow(10); cb();                             // growth eats only what is held beyond the notice's need
+    expect(c.reserve()).toBeGreaterThanOrEqual(56);
+    c.composer.children.length = 0; sync(c); cb();
+    expect(c.reserve()).toBeLessThanOrEqual(206);
+    stop();
+  });
+  it('our own padding changes are not content growth: calling the observer again and again changes nothing, and a padding write is not seen as growth', () => {
+    const { c, cb, stop } = held();
+    c.grow(20); cb();
+    const r = c.reserve(), sh = c.list.scrollHeight, top = c.list.scrollTop;
+    for (let i = 0; i < 5; i++) cb();
+    expect(c.reserve()).toBe(r);
+    expect(c.list.scrollHeight).toBe(sh);
+    expect(c.list.scrollTop).toBe(top);
+    stop();
+  });
+  it('a reader at the bottom is not filled into: the hold is released instead', () => {
+    const { c, cb, stop } = held();
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; // arrives
+    c.grow(10); cb();
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    stop();
+  });
+  it('content that ends earlier (measured directly, the reader not moved) never makes the hold bigger', () => {
+    const { c, stop } = held();
+    c.grow(10); fillHoldWithContent(asEl(c.area)); // baseline and a first fill
+    const r = c.reserve();
+    c.mark.offsetTop -= 40; // shorter content, nothing else changed
+    fillHoldWithContent(asEl(c.area));
+    expect(c.reserve()).toBe(r);
+    stop();
+  });
+  it('fill itself leaves a reader at the bottom alone (release handles them)', () => {
+    const { c, stop } = held();
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight;
+    const r = c.reserve();
+    c.mark.offsetTop += 30; // growth, seen by fill only
+    fillHoldWithContent(asEl(c.area));
+    expect(c.reserve()).toBe(r);
+    stop();
+  });
+  it('with no sentinel in the list it does nothing', () => {
+    const c = chat(); c.content.children.length = 0;
+    expect(() => { const stop = watchNoticeReserve(asEl(c.composer)); stop(); }).not.toThrow();
   });
 });

@@ -93,6 +93,38 @@ export function releaseHoldIfDue(area: HTMLElement): void {
   pinToBottom(list);
 }
 
+/**
+ * Where the thread's content ends, in the list's own coordinates (the end-of-thread marker's bottom edge). Padding
+ * sits below the marker, so a padding change of ours never moves it: only real content growth or shrinkage does.
+ */
+function contentExtent(area: HTMLElement): number | null {
+  const mark = area.querySelector<HTMLElement>('.scroll-sentinel');
+  return mark ? mark.offsetTop + mark.offsetHeight : null;
+}
+const extents = new WeakMap<object, number>();
+
+/**
+ * Release into new content. While a hold exists and the reader is not at the bottom, content that grows (a message
+ * arrives, a reply streams, a message gets longer) takes the room the held padding was keeping: the held padding
+ * shrinks by the height the content grew, never below zero held, so the scroll height and the reader's position are
+ * unchanged and the new text appears in the blank. Content that shrinks changes nothing here (the hold never grows
+ * back) and, once the hold is used up, growth behaves exactly as it does with no notice.
+ */
+export function fillHoldWithContent(area: HTMLElement): void {
+  const now = contentExtent(area);
+  if (now === null) return;
+  const before = extents.get(area);
+  extents.set(area, now);
+  const st = states.get(area);
+  if (before === undefined || !st || st.published <= st.measured) return;
+  const grew = now - before;
+  if (grew <= 0) return;
+  const list = area.querySelector<HTMLElement>('.message-list-container');
+  if (!list || atBottom(list)) return; // at the bottom the hold is released instead
+  st.published = Math.max(st.measured, st.published - grew);
+  publish(area, st.published);
+}
+
 /** A new thread starts with no hold: the padding held for the old thread's reader means nothing to the new one. */
 export function releaseNoticeHold(composer: HTMLElement): void {
   const area = composer.parentElement;
@@ -106,8 +138,10 @@ export function releaseNoticeHold(composer: HTMLElement): void {
 export function watchNoticeReserve(composer: HTMLElement): () => void {
   const area = composer.parentElement; // read once: the cleanup must not depend on where the composer is by then
   if (!area) return () => {};
-  const sync = () => { syncNoticeReserve(composer, area); releaseHoldIfDue(area); };
+  const sync = () => { syncNoticeReserve(composer, area); fillHoldWithContent(area); releaseHoldIfDue(area); };
   const scroll = (ev: Event) => { if ((ev.target as HTMLElement | null)?.classList?.contains('message-list-container')) releaseHoldIfDue(area); };
+  const e0 = contentExtent(area);
+  if (e0 !== null) extents.set(area, e0);
   sync();
   // The list scrolls inside the chat area; scroll events do not bubble, so listen in the capture phase.
   area.addEventListener('scroll', scroll, true);
@@ -129,6 +163,7 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
     mo?.disconnect();
     area.removeEventListener('scroll', scroll, true);
     states.delete(area);
+    extents.delete(area);
     area.style.removeProperty(NOTICE_RESERVE_VAR);
   };
 }
