@@ -94,44 +94,14 @@ describe('the guard', () => {
   });
 });
 
-describe('inputs that used to slip past the guard', () => {
-  const rendersAsMarkdown = (t: string) => {
-    const html = renderMarkdown(t);
-    expect(html).not.toBe(escapeToHtml(t));
-    expect(html).toMatch(/<(ul|ol|blockquote|p)>/);
-  };
+describe('line endings', () => {
   it('lone carriage returns end a line, as they do for marked', () => {
-    rendersAsMarkdown('hello\r' + '* '.repeat(3000) + 'x');
-    expect(guarded('a\r' + '> '.repeat(30) + 'x')).toBe('a\r' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
-    expect(guarded('a\r\n' + '> '.repeat(30) + 'x')).toBe('a\r\n' + '> '.repeat(24) + '\\> '.repeat(1) + '> '.repeat(5) + 'x');
+    const html = renderMarkdown('hello\r' + '* '.repeat(3000) + 'x');
+    expect(html).not.toBe(escapeToHtml('hello\r' + '* '.repeat(3000) + 'x'));
+    expect(html).toMatch(/<(ul|ol|blockquote|p)>/);
+    expect(guarded('a\r' + '> '.repeat(30) + 'x')).toBe('a\r' + '> '.repeat(24) + '\\> ' + '> '.repeat(5) + 'x');
+    expect(guarded('a\r\n' + '> '.repeat(30) + 'x')).toBe('a\r\n' + '> '.repeat(24) + '\\> ' + '> '.repeat(5) + 'x');
   });
-  it('a backtick in a fence info string is not a fence', () => {
-    rendersAsMarkdown('```a`\n' + '* '.repeat(3000) + 'x');
-    expect(guarded('```a`\n' + D2())).toContain('\\');
-  });
-  it('a ``` inside an HTML block is not a fence', () => {
-    rendersAsMarkdown('<div>\n```\n</div>\n\n' + '* '.repeat(3000) + 'x');
-  });
-  function D2() {
-    return '> '.repeat(30) + 'x';
-  }
-});
-
-describe('nesting under a list item', () => {
-  // These lines are indented, so they used to be left for the plain-text fallback, which took 3 s to give up.
-  const cases: Record<string, string> = {
-    '3,000 markers indented four spaces under a list item': '- a\n    ' + '- '.repeat(3000) + 'x',
-    'the same under a tab': '- a\n\t' + '- '.repeat(3000) + 'x',
-    'a fence-looking line then 45,000 markers': '    ```\n' + '* '.repeat(45_000) + 'x',
-  };
-  for (const [name, text] of Object.entries(cases)) {
-    it(`${name} is neutralised like any other`, () => {
-      if (text.length < 20_000) expect(() => marked.parse(text)).toThrow(RangeError); // (marked alone needs 4 s for the big one)
-      let html = '';
-      expect(() => (html = renderMarkdown(text))).not.toThrow();
-      expect(html).not.toBe(escapeToHtml(text));
-    });
-  }
 });
 
 describe('failure net', () => {

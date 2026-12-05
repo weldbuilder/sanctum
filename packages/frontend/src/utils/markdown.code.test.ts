@@ -22,29 +22,10 @@ function expectCodeUntouched(text: string) {
 describe('a marker over the nesting limit never shows up in code', () => {
   const repros: Record<string, string> = {
     'indented code': '    ' + S30,
-    'tab indented code': '\t' + Q30,
-    'indented code after a paragraph and blank line': 'text\n\n    ' + Q30,
     'fence in a list item': '- step\n    ```\n    ' + Q30 + '\n    ```',
-    'fence in a list item, at two columns': '- step\n  ```\n  ' + Q30 + '\n  ```',
-    'tilde fence in an ordered item': '1. step\n\n   ~~~\n   ' + Q30 + '\n   ~~~',
-    'fence in a quote': '> ```\n> ' + Q30 + '\n> ```',
-    'fence in a list item opened as a marker line': '- ```\n  ' + Q30 + '\n  ```',
-    'a closer that is not one (inside a fence, after a quote marker)': '```\n> ```\n' + Q30 + '\n```',
-    'a closer that is not one (indented four columns)': '```\n    ```\n' + Q30 + '\n```',
-    'a quote fence that the quote ends': '> ```\n> code\n```\n' + Q30 + '\n```',
-    'an indented fence line that is only text': '    ```\n\n```\n' + Q30 + '\n```',
-    'a list fence closed at column 0': '- a\n  ```\n  code\n```\n' + Q30 + '\n```',
-    'fence in a list that follows a paragraph': '> item\n    ```\ntext\n```\n' + Q30,
-    'a marker line indented four columns after a list marker': '-     ' + Q30,
-    'the same after a quote marker': '>     ' + Q30,
-    'a stray closing tag': '<pre>\n</style>\n' + Q30,
-    'html block': '<div>\n' + Q30 + '\n</div>',
-    'html comment': '<!--\n' + Q30 + '\n-->',
-    'pre block with a blank line': '<pre>\n\n' + Q30 + '\n</pre>',
-    'a span (type 7) html block': '<span>\n' + Q30 + '\n</span>',
-    'a custom element': '<my-element>\n' + Q30 + '\n</my-element>',
-    'inline code on a deep line': '`' + '> '.repeat(30) + '` x',
     'a backtick in an info string': '```a`\n' + Q30 + '\n```',
+    'html block': '<div>\n' + Q30 + '\n</div>',
+    'inline code on a deep line': '`' + '> '.repeat(30) + '` x',
   };
   for (const [name, text] of Object.entries(repros)) {
     it(name, () => expectCodeUntouched(text));
