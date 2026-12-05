@@ -53,7 +53,7 @@ afterEach(() => { useChatStore.getState().disconnect(); vi.unstubAllGlobals(); }
 describe('the store keeps what the server said about a recording', () => {
   it('keeps the reason of a recording the server ended (R4)', () => {
     const s = new VoiceSession({ send: () => {}, readChunk: async () => null, stopRecorder: () => {}, releaseMic: () => {} }, 'mine');
-    for (const reason of ['idle', 'too_long', 'busy', 'lost', 'too_fast', 'failed'] as const) {
+    for (const reason of ['idle', 'too_long', 'busy', 'server_busy', 'lost', 'too_fast', 'failed'] as const) {
       deliver({ type: 'transcription_status', status: 'error', error: 'Recording ended', reason, recordingId: 'mine' });
       expect(useChatStore.getState().transcription.reason).toBe(reason);
       useChatStore.getState().clearTranscription();
@@ -83,6 +83,7 @@ describe('the composer draws the notice for the reason in the store (R3)', () =>
       idle: 'The recording stopped because no sound was arriving. Tap the mic to try again.',
       too_long: 'That recording reached the length limit, so it was stopped.',
       busy: 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.',
+      server_busy: 'Sanctum is busy turning other recordings into text. Tap the mic to try again in a moment.',
       lost: 'The connection dropped during that recording, so it was lost. Tap the mic to try again.',
       too_fast: 'That recording was arriving faster than it could be taken in, so it was stopped. Tap the mic to try again.',
       failed: 'That recording could not be turned into text. Tap the mic to try again.',

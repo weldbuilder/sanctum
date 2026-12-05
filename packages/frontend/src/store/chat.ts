@@ -100,7 +100,7 @@ export interface TranscriptionState {
   text: string | null;
   error: string | null;
   /** Set when the server ended the recording itself ('idle', 'too_long'); the composer words its own sentence from it. */
-  reason: 'idle' | 'too_long' | 'busy' | 'lost' | 'too_fast' | 'failed' | null;
+  reason: 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed' | null;
 }
 
 // ─── Store shape ──────────────────────────────────────────────────────────────
