@@ -324,6 +324,7 @@ export function MindView() {
   const enabled = useMindStore(s => s.enabled);
   const data = useMindStore(s => s.data);
   const fetchSurface = useMindStore(s => s.fetchSurface);
+  const observatoryHidden = useHidden(s => s.ids).includes('observatory');
 
   useEffect(() => {
     void fetchSurface();
@@ -353,7 +354,6 @@ export function MindView() {
     );
   }
 
-  const observatoryHidden = useHidden(s => s.ids).includes('observatory');
   return <MindRoom data={data} enabled={enabled} observatoryHidden={observatoryHidden} />;
 }
 
