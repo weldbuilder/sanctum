@@ -95,3 +95,9 @@ export function findAll(node: any, pred: (el: any) => boolean, out: any[] = []):
   if (node.props) { if (pred(node)) out.push(node); findAll(node.props.children, pred, out); }
   return out;
 }
+
+/** Press a control the way a person can: a disabled one does nothing, and a test that tries it is wrong, so it throws. */
+export function click(el: { props: { disabled?: boolean; onClick?: (e?: unknown) => void } }): void {
+  if (el.props.disabled) throw new Error('a disabled control cannot be pressed');
+  el.props.onClick?.({ preventDefault() {} });
+}

@@ -164,6 +164,22 @@ describe('a chunk that arrives after the recording has finished', () => {
   });
 });
 
+describe('a read that finishes after the stop was sent but before it would give up', () => {
+  it('is not sent after voice_stop (the last chunk can be read late: it started 1.5 s after the stop was asked for)', async () => {
+    let release!: (v: string) => void;
+    const { session, sent } = make(() => new Promise((r) => { release = r; }));
+    session.begin();
+    session.requestStop();
+    await vi.advanceTimersByTimeAsync(1500);
+    session.chunk(blob); // the recorder's last chunk, after the stop was asked for
+    await vi.advanceTimersByTimeAsync(1500); // the 3 s deadline passes: voice_stop goes out
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+    release('QUJD'); // its read ends at 3.5 s, before its own 3 s limit (4.5 s)
+    await vi.advanceTimersByTimeAsync(0);
+    expect(types(sent)).toEqual(['voice_start', 'voice_stop']);
+  });
+});
+
 describe('TapGuard', () => {
   it('ignores a second tap while the first is under way, and lets the next one in afterwards', async () => {
     const guard = new TapGuard();

@@ -1,22 +1,32 @@
 // The VoiceRecorder component as it runs: its hooks and effects really execute (test-helpers/hookRuntime.ts), the store, the microphone and the
 // MediaRecorder are fakes, and every test builds its own list of sent messages and its own tracks, so nothing is shared between tests.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 
-const shared = vi.hoisted(() => ({ state: {} as any, listeners: new Set<() => void>() }));
-vi.mock('react', async (orig) => {
-  const actual = await orig<typeof import('react')>();
-  const { hooks } = await import('../test-helpers/hookRuntime');
-  return { ...actual, ...hooks, default: { ...actual, ...hooks } };
-});
-vi.mock('../store/chat', () => {
-  const useChatStore: any = (sel: (s: any) => any) => sel(shared.state);
-  useChatStore.setState = (p: any) => { Object.assign(shared.state, typeof p === 'function' ? p(shared.state) : p); for (const f of [...shared.listeners]) f(); };
-  useChatStore.getState = () => shared.state;
-  return { useChatStore };
-});
+import { mount, findAll, click, hooks, type Mounted } from '../test-helpers/hookRuntime';
 
-import { mount, findAll, type Mounted } from '../test-helpers/hookRuntime';
-import { VoiceRecorder } from './VoiceRecorder';
+// The react and store stand-ins are set up for THIS file only: they are installed before the component is loaded and removed (with the module
+// cache cleared) when the file is done, so they cannot leak into another file when tests run without isolation.
+const shared = { state: {} as any, listeners: new Set<() => void>() };
+let VoiceRecorder: (props: any) => any;
+beforeAll(async () => {
+  vi.resetModules();
+  vi.doMock('react', async () => {
+    const actual = await vi.importActual<typeof import('react')>('react');
+    return { ...actual, ...hooks, default: { ...actual, ...hooks } };
+  });
+  vi.doMock('../store/chat', () => {
+    const useChatStore: any = (sel: (s: any) => any) => sel(shared.state);
+    useChatStore.setState = (p: any) => { Object.assign(shared.state, typeof p === 'function' ? p(shared.state) : p); for (const f of [...shared.listeners]) f(); };
+    useChatStore.getState = () => shared.state;
+    return { useChatStore };
+  });
+  ({ VoiceRecorder } = await import('./VoiceRecorder'));
+});
+afterAll(() => {
+  vi.doUnmock('react');
+  vi.doUnmock('../store/chat');
+  vi.resetModules();
+});
 
 const idle = { status: 'idle', text: null, error: null, reason: null };
 let sent: any[];
@@ -24,6 +34,7 @@ let tracks: { stopped: number }[];
 let recorders: FakeRecorder[];
 let getUserMedia: () => Promise<any>;
 let view: Mounted | null;
+let intervals: Map<number, () => void>;
 
 class FakeRecorder {
   static isTypeSupported() { return true; }
@@ -38,12 +49,15 @@ class FakeRecorder {
 
 const settle = () => new Promise((ok) => setTimeout(ok, 0));
 const button = () => findAll(view!.tree(), (e) => String(e.props.className ?? '').startsWith('vr-btn'))[0];
-const tap = async () => { button().props.onClick(); await settle(); };
+const tap = async () => { click(button()); await settle(); };
 const types = () => sent.map((m) => m.type);
 const live = () => tracks.filter((t) => t.stopped === 0).length;
 
 beforeEach(() => {
-  sent = []; tracks = []; recorders = []; view = null;
+  sent = []; tracks = []; recorders = []; view = null; intervals = new Map();
+  let nextInterval = 0;
+  vi.stubGlobal('setInterval', (fn: () => void) => { intervals.set(++nextInterval, fn); return nextInterval; });
+  vi.stubGlobal('clearInterval', (id: number) => { intervals.delete(id); });
   shared.listeners.clear();
   shared.state = {
     send: (m: any) => { sent.push(m); },
@@ -76,8 +90,8 @@ describe('VoiceRecorder', () => {
   it('a second tap while the mic is still being asked for does not start a second recording', async () => {
     let grant!: () => void;
     getUserMedia = () => new Promise((ok) => { grant = () => { const t = { stopped: 0, stop() { t.stopped++; } }; tracks.push(t); ok({ getTracks: () => [t] }); }; });
-    button().props.onClick();
-    button().props.onClick();
+    click(button());
+    click(button());
     grant();
     await settle();
     expect(types()).toEqual(['voice_start']);
@@ -102,7 +116,7 @@ describe('VoiceRecorder', () => {
   it('leaving the screen while the browser is still asking for the mic releases it when it arrives', async () => {
     let grant!: () => void;
     getUserMedia = () => new Promise((ok) => { grant = () => { const t = { stopped: 0, stop() { t.stopped++; } }; tracks.push(t); ok({ getTracks: () => [t] }); }; });
-    button().props.onClick();
+    click(button());
     view!.unmount();
     grant();
     await settle();
@@ -138,5 +152,37 @@ describe('VoiceRecorder', () => {
     const badge = findAll(view!.tree(), (e) => e.props.className === 'vr-error')[0];
     expect(JSON.stringify(badge.props)).not.toContain('Groq');
     expect(JSON.stringify(badge.props)).not.toContain('sk-secret');
+  });
+
+  it('counts the seconds while recording, and shows them', async () => {
+    await tap();
+    expect(intervals.size).toBe(1);
+    for (let i = 0; i < 3; i++) [...intervals.values()][0]();
+    const shown = findAll(view!.tree(), (e) => e.props.className === 'vr-duration')[0];
+    expect(shown.props.children).toBe('0:03');
+  });
+
+  it('stops the clock when the recording stops, when the server ends it, and when the screen goes away', async () => {
+    await tap(); await tap();
+    expect(intervals.size).toBe(0);
+    await tap();
+    setStore({ transcription: { status: 'error', text: null, error: 'x', reason: 'idle' } });
+    expect(intervals.size).toBe(0);
+    setStore({ transcription: { ...idle } });
+    await tap();
+    expect(intervals.size).toBe(1);
+    view!.unmount();
+    expect(intervals.size).toBe(0);
+  });
+
+  it('the button cannot be pressed while the words are being worked out, or when the composer says so', async () => {
+    setStore({ transcription: { status: 'processing', text: null, error: null, reason: null } });
+    expect(button().props.disabled).toBe(true);
+    expect(() => click(button())).toThrow('disabled');
+    setStore({ transcription: { ...idle } });
+    expect(button().props.disabled).toBe(false);
+    view!.rerender({ onTranscript: () => {}, disabled: true });
+    expect(button().props.disabled).toBe(true);
+    expect(sent).toEqual([]);
   });
 });
