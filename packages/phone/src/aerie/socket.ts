@@ -10,7 +10,7 @@ import type { ClientMessage, ServerMessage, Message, ThreadSummary } from './pro
 import { withMissedReadMarks } from './read-marks';
 import { messagePreviewText } from '@aerie/shared';
 import { getState, setState } from './store';
-import { ownsRecording, serverEndedRecording } from './voice-recorder';
+import { isRecordingInProgress, ownsRecording, serverEndedRecording } from './voice-recorder';
 import { isVoiceReason } from '../lib/voice-lines';
 import { buildStreamingSegments } from './hooks';
 import { apiFetch } from './api';
@@ -759,6 +759,9 @@ function handleMessage(event: MessageEvent): void {
     // behind) is not shown. A recording the server ended (idle, too long) stops the recorder and lets the mic go; the rest fill the store.
     case 'transcription_status': {
       if (!ownsRecording(msg.recordingId)) break;
+      // Any error frame that names the recording being made ends it here, whatever its reason: a recording the server has answered with an error is over, and
+      // its microphone must not stay live under a hidden control. (A well-behaved server only sends the end reasons below while a recording is open.)
+      if (msg.status === 'error' && isRecordingInProgress(msg.recordingId)) { serverEndedRecording(msg.recordingId, isVoiceReason(msg.reason) ? msg.reason : 'failed'); break; }
       if (msg.status === 'error' && (msg.reason === 'idle' || msg.reason === 'too_long' || msg.reason === 'busy' || msg.reason === 'lost' || msg.reason === 'too_fast' || msg.reason === 'server_busy')) { serverEndedRecording(msg.recordingId, msg.reason); break; }
       setState({
         transcription: {

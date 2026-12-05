@@ -684,7 +684,12 @@ export function cancelVoiceRecording(): void {
  * The server ended the recording itself (no sound for a while, too long) and has dropped its audio. The recorder stops, the microphone is
  * released, nothing more is sent for it, and the screen shows its own sentence. A notice for any other recording is ignored.
  */
-export function serverEndedRecording(recordingId: string | undefined, reason: 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast'): void {
+/** Is this the recording being made right now (its microphone open, its audio going out)? */
+export function isRecordingInProgress(recordingId: string | undefined): boolean {
+  return recordingId !== undefined && recordingId === activeRecordingId && getState().transcription.status === 'recording';
+}
+
+export function serverEndedRecording(recordingId: string | undefined, reason: VoiceReason): void {
   if (!ownsRecording(recordingId)) return;
   const ending = recordingId ?? liveRecordingId();
   if (ending) remember(endedIds, ending);

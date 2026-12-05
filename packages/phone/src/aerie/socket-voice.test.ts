@@ -62,6 +62,21 @@ describe('the server ends a recording', () => {
     expect(sent.filter((m) => m.type === 'voice_stop' || m.type === 'voice_cancel')).toEqual([]);
     expect(store.getState().transcription).toMatchObject({ status: 'error', reason });
   });
+  it.each(['failed', 'no_speech', 'not_configured', 'no_audio'] as const)('an error frame (%s) that names the recording being made ends it too: the microphone is released, nothing more is sent', async (reason) => {
+    const id = await recordingOnALiveSocket();
+    FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason, recordingId: id, error: 'x' });
+    await flush();
+    expect(streams[0].live).toBe(false);
+    expect(sent.filter((m) => m.type === 'voice_stop' || m.type === 'voice_cancel')).toEqual([]);
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason });
+  });
+  it('but the same error for a recording already stopped (the normal answer to a stop) is shown as ever, with nothing else disturbed', async () => {
+    const id = await recordingOnALiveSocket();
+    recorder.stopVoiceRecording();
+    await flush();
+    FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason: 'no_speech', recordingId: id, error: 'x' });
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'no_speech' });
+  });
   it('a notice for some other recording leaves this one running', async () => {
     await recordingOnALiveSocket();
     FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason: 'idle', recordingId: 'an-older-one' });
