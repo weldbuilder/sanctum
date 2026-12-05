@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach, vi } from 'vitest';
-import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, NOTICE_RESERVE_VAR, BOTTOM_SLACK } from './noticeReserve';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
+import { fillHoldWithContent, noticeReserve, atBottom, nextPublished, syncNoticeReserve, watchNoticeReserve, releaseNoticeHold, NOTICE_RESERVE_VAR, BOTTOM_SLACK, GROWTH_QUIET_MS } from './noticeReserve';
 
 // A small stand-in for the DOM: elements with classes, children, inline style, listeners, and the two selectors the
 // code uses. A selector it does not understand matches nothing, so a changed selector fails a test.
@@ -324,6 +324,8 @@ describe('releasing the held padding', () => {
 });
 
 describe('releasing into new content', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
   function held() {
     const made: { cb: () => void }[] = [];
     class RO { constructor(cb: () => void) { made.push({ cb }); } observe() {} disconnect() {} }
@@ -374,6 +376,8 @@ describe('releasing into new content', () => {
     expect(before).toBe(H() - 30);
     c.grow(-40); cb();
     expect(c.reserve()).toBeLessThanOrEqual(before);
+    vi.advanceTimersByTime(GROWTH_QUIET_MS + 50); // the content has been quiet: whatever is left goes
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
     // with no notice the list is thread + base padding; the reader ends where that list would clamp them
     expect(c.list.scrollTop).toBe(3000 - 10 + PAD - c.list.clientHeight);
     stop();
@@ -415,27 +419,38 @@ describe('releasing into new content', () => {
     expect(c.list.scrollTop).toBe(top);
     stop();
   });
-  it('a reader at the bottom is not filled into: the hold is released instead', () => {
+  it('a reader the list has already carried to the bottom is still filled into, and the hold goes only once the content is quiet', () => {
     const { c, cb, stop } = held();
-    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; // arrives
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; // the list followed the first token
     c.grow(10); cb();
+    expect(c.reserve()).toBe(H() - 10); // not released mid-growth
+    c.grow(10); cb();
+    expect(c.reserve()).toBe(H() - 20);
+    vi.advanceTimersByTime(GROWTH_QUIET_MS - 50);
+    fire(c.area, c.list); // a scroll event inside the quiet period does not release either
+    expect(c.reserve()).toBe(H() - 20); // still within the quiet period
+    vi.advanceTimersByTime(100);
+    expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false); // quiet: the rest is released
+    stop();
+  });
+  it('arriving at the bottom with no growth releases at once (no waiting)', () => {
+    const { c, cb, stop } = held();
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight; cb();
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
     stop();
+  });
+  it('cleanup cancels a pending release', () => {
+    const { c, cb, stop } = held();
+    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight;
+    c.grow(10); cb();
+    stop();
+    expect(vi.getTimerCount()).toBe(0);
   });
   it('content that ends earlier (measured directly, the reader not moved) never makes the hold bigger', () => {
     const { c, stop } = held();
     c.grow(10); fillHoldWithContent(asEl(c.area)); // baseline and a first fill
     const r = c.reserve();
     c.mark.offsetTop -= 40; // shorter content, nothing else changed
-    fillHoldWithContent(asEl(c.area));
-    expect(c.reserve()).toBe(r);
-    stop();
-  });
-  it('fill itself leaves a reader at the bottom alone (release handles them)', () => {
-    const { c, stop } = held();
-    c.list.scrollTop = c.list.scrollHeight - c.list.clientHeight;
-    const r = c.reserve();
-    c.mark.offsetTop += 30; // growth, seen by fill only
     fillHoldWithContent(asEl(c.area));
     expect(c.reserve()).toBe(r);
     stop();

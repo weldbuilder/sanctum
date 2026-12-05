@@ -12,6 +12,8 @@
 export const NOTICE_RESERVE_VAR = '--notice-reserve';
 /** How far from the bottom still counts as "at the bottom" (sub-pixel and touch rounding, nothing more). */
 export const BOTTOM_SLACK = 8;
+/** A reader who is at the bottom because the list followed growing content keeps the hold while the content is still growing (ms). */
+export const GROWTH_QUIET_MS = 400;
 
 export interface Box { height: number; marginTop: number; marginBottom: number }
 export interface ScrollBox { scrollHeight: number; scrollTop: number; clientHeight: number }
@@ -41,7 +43,7 @@ export function nextPublished(i: { published: number; measured: number; fromBott
   return { published: Math.max(i.measured, i.published - room), pin: false };
 }
 
-interface State { measured: number; published: number }
+interface State { measured: number; published: number; lastGrow?: number; timer?: ReturnType<typeof setTimeout> }
 const states = new WeakMap<object, State>();
 
 function boxOf(el: HTMLElement): Box {
@@ -87,7 +89,15 @@ export function releaseHoldIfDue(area: HTMLElement): void {
   if (!list) return;
   const held = st.published - st.measured;
   const cannotScroll = list.scrollTop <= 1 && list.scrollHeight - held <= list.clientHeight + 1;
-  if (!atBottom(list) && !cannotScroll) return;
+  const bottom = atBottom(list);
+  if (!bottom && !cannotScroll) return;
+  // The list follows a reply as it streams in, which lands a held reader at the bottom on the first token. While the
+  // content is still growing into the hold, let it: releasing now would slide the whole thread down. Look again once it
+  // has been quiet.
+  if (bottom && !cannotScroll && st.lastGrow !== undefined && Date.now() - st.lastGrow < GROWTH_QUIET_MS) {
+    if (st.timer === undefined) st.timer = setTimeout(() => { st.timer = undefined; releaseHoldIfDue(area); }, GROWTH_QUIET_MS);
+    return;
+  }
   st.published = st.measured;
   publish(area, st.published);
   pinToBottom(list);
@@ -108,7 +118,8 @@ const extents = new WeakMap<object, number>();
  * arrives, a reply streams, a message gets longer) takes the room the held padding was keeping: the held padding
  * shrinks by the height the content grew, never below zero held, so the scroll height and the reader's position are
  * unchanged and the new text appears in the blank. Content that shrinks changes nothing here (the hold never grows
- * back) and, once the hold is used up, growth behaves exactly as it does with no notice.
+ * back) and, once the hold is used up, growth behaves exactly as it does with no notice. A reader at the bottom with
+ * a hold is filled into too (the list's own follow put them there); the release waits for the content to go quiet.
  */
 export function fillHoldWithContent(area: HTMLElement): void {
   const now = contentExtent(area);
@@ -119,8 +130,7 @@ export function fillHoldWithContent(area: HTMLElement): void {
   if (before === undefined || !st || st.published <= st.measured) return;
   const grew = now - before;
   if (grew <= 0) return;
-  const list = area.querySelector<HTMLElement>('.message-list-container');
-  if (!list || atBottom(list)) return; // at the bottom the hold is released instead
+  st.lastGrow = Date.now();
   st.published = Math.max(st.measured, st.published - grew);
   publish(area, st.published);
 }
@@ -131,6 +141,7 @@ export function releaseNoticeHold(composer: HTMLElement): void {
   const st = area && states.get(area);
   if (!area || !st || st.published <= st.measured) return;
   st.published = st.measured;
+  if (st.timer !== undefined) { clearTimeout(st.timer); st.timer = undefined; }
   publish(area, st.published);
 }
 
@@ -162,6 +173,8 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
     ro?.disconnect();
     mo?.disconnect();
     area.removeEventListener('scroll', scroll, true);
+    const pending = states.get(area)?.timer;
+    if (pending !== undefined) clearTimeout(pending);
     states.delete(area);
     extents.delete(area);
     area.style.removeProperty(NOTICE_RESERVE_VAR);

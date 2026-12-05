@@ -571,6 +571,8 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
       return;
     }
     const outAtt = (eff && eff.length > 0) ? eff : (attachments.length > 0 ? attachments : undefined);
+    // Sending takes the reader to the bottom as it always did: any padding held for a notice goes first.
+    if (composerRef.current) releaseNoticeHold(composerRef.current);
     onSend(content, outAtt ? [...outAtt] : undefined);
     clearDraft(activeThreadId);
     clearAttachments(activeThreadId);
