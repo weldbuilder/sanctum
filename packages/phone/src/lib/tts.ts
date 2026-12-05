@@ -1,7 +1,8 @@
-// Written for Sanctum, 2026. This file replaces Aerie's lib/tts.ts. Nothing of that file's rules is kept: its body dropped stage directions and speaker labels, and
-// this one reads them. What it takes from Aerie's file is the function name (cleanForTTS), the way it is called, and the technique of holding inline code in
-// placeholders while the other rules run. The rules themselves are the server's (packages/backend/src/services/speech-text.ts), which a test holds this to.
-// Aerie's copyright line is therefore not on this file; Aerie's credit for the name and the technique is in NOTICE.
+// Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: rewritten for Sanctum.
+// Rewritten for Sanctum: only the function name, call shape and placeholder restore remain from Aerie's lib/tts.ts. Aerie's rules (stage directions
+// and speaker labels dropped) are not kept: this file reads them. The rules here are the server's (packages/backend/src/services/speech-text.ts), which a test holds
+// this file to. Aerie's copyright line stays on it because the original's own request is that anyone porting code from it keeps that line.
 //
 // Text-to-speech preprocessing: the words of a message with the markup taken away, the same rules as the server's cleaner for the speech service. The phone
 // uses it to decide whether a message has anything to say aloud at all. Emphasis, stage directions and labels are read; link text is read and the address
