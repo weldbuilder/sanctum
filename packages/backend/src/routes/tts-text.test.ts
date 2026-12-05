@@ -66,6 +66,12 @@ describe('POST /api/tts', () => {
     expect((await post('word '.repeat(5000))).status).toBe(200);
     expect(spoken[0].length).toBeLessThanOrEqual(5000);
   });
+  it('looks at the first 100,000 characters only: words after that are never sent for speaking', async () => {
+    spoken.length = 0;
+    const r = await post('hello\n```\n' + 'code line\n'.repeat(11_000) + '```\nTAIL words after the limit');
+    expect(r.status).toBe(200);
+    expect(spoken).toEqual(['hello']); // the block open at the cut is dropped, and what came after the cut never reaches the speech service
+  });
   it('a message of a million marks is answered at once', async () => {
     spoken.length = 0;
     const t = performance.now();

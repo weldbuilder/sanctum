@@ -223,18 +223,20 @@ describe('a cancel is never dropped by a limiter, and a flood of cancels draws n
     expect((await mic.waitFor((m) => m.status === 'complete' && m.recordingId === 'after', 5000)).text).toBe('hello from Echo');
     mic.ws.close();
   }, 30_000);
-  it('a cancel for the open recording is honoured after the general message limit is spent', async () => {
-    const mic = await open();
-    mic.send({ type: 'voice_start', recordingId: 'late', mode: 'dictation' });
-    mic.send({ type: 'voice_audio', recordingId: 'late', data: b64(40) });
-    for (let i = 0; i < 140; i++) mic.send({ type: 'ping' }); // past 120 messages a minute
-    await mic.waitFor((m) => m.type === 'error' && m.code === 'rate_limited', 5000);
-    mic.send({ type: 'voice_cancel', recordingId: 'late' });
-    mic.send({ type: 'voice_stop', recordingId: 'late' }); // dropped by the limit, which is fine: nothing was left open to stop
-    await mic.quiet(300);
-    expect(heard).toEqual([]);
-    expect(statuses(mic)).toEqual([]);
-    mic.ws.close();
+  it('a cancel for the open recording is honoured after the general message limit is spent (proved by no idle notice a minute later)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+    try {
+      const mic = await open();
+      mic.send({ type: 'voice_start', recordingId: 'late', mode: 'dictation' });
+      mic.send({ type: 'voice_audio', recordingId: 'late', data: b64(40) });
+      for (let i = 0; i < 140; i++) mic.send({ type: 'ping' }); // past 120 messages a minute
+      await mic.waitFor((m) => m.type === 'error' && m.code === 'rate_limited', 5000);
+      mic.send({ type: 'voice_cancel', recordingId: 'late' });
+      await vi.advanceTimersByTimeAsync(300);
+      await vi.advanceTimersByTimeAsync(VOICE_IDLE_MS + 1000);
+      expect(statuses(mic)).toEqual([]); // a cancel that was dropped would leave the recording to be ended as idle
+      mic.ws.close();
+    } finally { vi.useRealTimers(); }
   });
 });
 
