@@ -9,10 +9,11 @@ const src = { pushConfigured: () => false, channel: () => ({ service: false, con
 const dirs: string[] = [];
 afterEach(() => { vi.doUnmock('../config.js'); vi.unstubAllEnvs(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-async function status(opts: { yamlVoice?: string; groq?: boolean }) {
+async function status(opts: { yamlVoice?: string; groq?: boolean; eleven?: boolean; elevenNoVoiceId?: boolean }) {
   vi.resetModules();
   vi.stubEnv('GROQ_API_KEY', opts.groq ? 'stub-key' : '');
-  vi.stubEnv('ELEVENLABS_API_KEY', '');
+  vi.stubEnv('ELEVENLABS_API_KEY', opts.eleven || opts.elevenNoVoiceId ? 'stub-eleven' : '');
+  vi.stubEnv('ELEVENLABS_VOICE_ID', opts.eleven ? 'stub-voice' : '');
   vi.stubEnv('VOICE_ENABLED', '');
   const dir = mkdtempSync(join(tmpdir(), 'vt-'));
   dirs.push(dir);
@@ -39,6 +40,24 @@ describe('a save in Settings shows at once, with no restart', () => {
     expect((await first.again()).voice_typing.switch).toBe('on');
     writeFileSync(first.file, base);
     expect((await first.again()).voice_typing.switch).toBe('unset');
+  });
+});
+
+describe('the voice item the rooms read, from the real facts (the switch and the ElevenLabs key and voice id)', () => {
+  const voice = async (o: Parameters<typeof status>[0]) => (await status(o)).answer.items.find((i) => i.id === 'voice')!;
+  it('on with its keys is ready; on without them needs setup; off with keys is off and says the keys are there; nothing set at all is off and not set up', async () => {
+    expect((await voice({ yamlVoice: 'voice: { enabled: true }', eleven: true }))).toMatchObject({ state: 'ready', hint: 'Voice is on.' });
+    expect((await voice({ yamlVoice: 'voice: { enabled: true }', eleven: false }))).toMatchObject({ state: 'needs_setup' });
+    expect((await voice({ yamlVoice: 'voice: { enabled: false }', eleven: true }))).toMatchObject({ state: 'off', hint: 'Voice has its keys but is switched off.' });
+    expect((await voice({ eleven: true }))).toMatchObject({ state: 'off', hint: 'Voice has its keys but is switched off.' });
+    expect((await voice({}))).toMatchObject({ state: 'off', hint: 'Voice is not set up.' });
+  });
+  it('an ElevenLabs key without a voice id is not keys: on with it still needs setup', async () => {
+    expect((await voice({ yamlVoice: 'voice: { enabled: true }', elevenNoVoiceId: true }))).toMatchObject({ state: 'needs_setup' });
+    expect((await voice({ elevenNoVoiceId: true }))).toMatchObject({ state: 'off', hint: 'Voice is not set up.' });
+  });
+  it('the Groq key does not make the voice item ready or begun: dictation is not the companion\'s voice', async () => {
+    expect((await voice({ groq: true }))).toMatchObject({ state: 'off', hint: 'Voice is not set up.' });
   });
 });
 
