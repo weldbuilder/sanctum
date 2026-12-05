@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
+import { VOICE_REFUSED_FRAMES_TOLERATED, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, namesOpenRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 // Each recording gets its own process ledger, so a job a test leaves running does not count against the next test.
@@ -544,7 +544,7 @@ describe('the whole process holds a bounded amount for transcription, closed soc
     const ok = socks.map((s, i) => finishOn(s.r, `r${i}`, 1000));
     expect(ok.filter(Boolean)).toHaveLength(MAX_TRANSCRIPTIONS_IN_FLIGHT);
     expect(ledger.running).toBe(MAX_TRANSCRIPTIONS_IN_FLIGHT);
-    expect(socks[3].ended).toEqual([['busy', 'r3']]);
+    expect(socks[3].ended).toEqual([['server_busy', 'r3']]);
     expect(socks[3].r.bytes).toBe(0);
   });
   it('held audio never passes PROCESS_AUDIO_BUDGET_BYTES, however many sockets reconnect and record', () => {
@@ -598,21 +598,68 @@ describe('the whole process holds a bounded amount for transcription, closed soc
 });
 
 describe('frames refused for rate', () => {
-  it('end the open recording with too_fast, once, and a later stop for it is silent', () => {
+  it('a few are dropped and the recording goes on; past VOICE_REFUSED_FRAMES_TOLERATED in 60 s it ends with too_fast, once, and a later stop is silent', () => {
     const ended: [string, string | undefined][] = [];
     const r = newRec((why, id) => ended.push([why, id]));
     r.start('fast');
     r.audio('fast', chunk(10));
-    r.refusedForRate();
-    r.refusedForRate();
+    for (let i = 0; i < VOICE_REFUSED_FRAMES_TOLERATED; i++) expect(r.refusedForRate(1000 + i)).toBe('dropped');
+    expect(ended).toEqual([]);
+    expect(r.open).toBe(true);
+    expect(r.bytes).toBe(10); // nothing from a refused frame is held
+    expect(r.refusedForRate(2000)).toBe('ended');
     expect(ended).toEqual([['too_fast', 'fast']]);
     expect(r.bytes).toBe(0);
+    expect(r.refusedForRate(2001)).toBe('none');
     expect(r.stop('fast')).toBeNull();
     expect(ended).toHaveLength(1);
   });
+  it('refusals older than 60 s are forgotten, so an occasional refusal never ends a long recording', () => {
+    const ended: string[] = [];
+    const r = newRec((why) => ended.push(why));
+    r.start('long');
+    for (let k = 0; k < 40; k++) expect(r.refusedForRate(k * 61_000)).toBe('dropped');
+    expect(ended).toEqual([]);
+  });
+  it('a new recording starts with a clean count', () => {
+    const r = newRec();
+    r.start('a');
+    for (let i = 0; i < VOICE_REFUSED_FRAMES_TOLERATED; i++) r.refusedForRate(1000);
+    r.start('b');
+    for (let i = 0; i < VOICE_REFUSED_FRAMES_TOLERATED; i++) expect(r.refusedForRate(1000)).toBe('dropped');
+  });
   it('with nothing open there is nothing to end', () => {
     const ended: string[] = [];
-    newRec((why) => ended.push(why)).refusedForRate();
+    expect(newRec((why) => ended.push(why)).refusedForRate()).toBe('none');
+    expect(ended).toEqual([]);
+  });
+});
+
+const finishOnPlain = (r: VoiceRecording, id: string, bytes: number) => { r.start(id); r.audio(id, chunk(bytes)); r.stop(id); r.inTurn(bytes, () => new Promise<void>(() => {})); };
+
+describe('the process limits, exactly', () => {
+  it('admits exactly PROCESS_AUDIO_BUDGET_BYTES and refuses one byte more (LG8)', () => {
+    const ledger = new VoiceLedger();
+    expect(ledger.admit(PROCESS_AUDIO_BUDGET_BYTES - 1, true)).toBe(true);
+    expect(ledger.admit(1, false)).toBe(true); // exactly the budget
+    expect(ledger.held).toBe(PROCESS_AUDIO_BUDGET_BYTES);
+    expect(ledger.admit(1, false)).toBe(false);
+  });
+  it('admits MAX_TRANSCRIPTIONS_IN_FLIGHT running and refuses the next that would start at once', () => {
+    const ledger = new VoiceLedger();
+    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT - 1;
+    expect(ledger.admit(10, true)).toBe(true);
+    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT;
+    expect(ledger.admit(10, true)).toBe(false);
+  });
+  it('a recording that waits behind its own socket\'s running one is not refused for the running count, only for bytes (LG9)', () => {
+    const ledger = new VoiceLedger();
+    const ended: string[] = [];
+    const r = newRec((why) => ended.push(why), ledger);
+    finishOnPlain(r, 'one', 1000); // this socket's one running
+    ledger.running = MAX_TRANSCRIPTIONS_IN_FLIGHT; // and two others elsewhere: all three slots are in use
+    r.start('two'); r.audio('two', chunk(1000));
+    expect(r.stop('two')).not.toBeNull(); // it waits for its own socket's turn; it does not need a slot yet
     expect(ended).toEqual([]);
   });
 });

@@ -66,6 +66,9 @@ export class VoiceService {
    * Same OpenAI-compatible format, free tier.
    * Returns the transcript text.
    */
+  /** Where transcription requests go. Only tests change it (to a local stub server). */
+  whisperUrl = GROQ_WHISPER_URL;
+
   async transcribe(audioBuffer: Buffer, mimeType: string, signal?: AbortSignal): Promise<string> {
     if (!this.groqKey) {
       throw new Error('GROQ_API_KEY not configured — cannot transcribe');
@@ -123,7 +126,7 @@ export class VoiceService {
       },
     });
 
-    const response = await fetch(GROQ_WHISPER_URL, {
+    const response = await fetch(this.whisperUrl, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${this.groqKey}`,

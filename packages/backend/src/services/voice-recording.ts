@@ -28,11 +28,12 @@ export const VOICE_FRAMES_PER_MIN = 600;
 
 /**
  * Why the server ended a recording itself. The client words its own sentence from this; it never shows server text.
- * 'busy': earlier recordings are still being turned into text and there is no room for another. 'lost': a frame named a recording this
+ * 'busy': this connection's own earlier recordings are still being turned into text and there is no room for another.
+ * 'server_busy': the whole app is busy turning other recordings into text (the process limits below). 'lost': a frame named a recording this
  * connection never had (the connection dropped and came back mid-recording). 'too_fast': its frames arrived faster than the allowance.
  * 'failed': the speech provider did not turn it into text (or took too long); the audio is dropped.
  */
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'lost' | 'too_fast' | 'failed';
+export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed';
 
 /**
  * Most audio one SOCKET may hold at any moment: the open recording plus every finished recording still waiting for, or in, transcription.
@@ -66,11 +67,17 @@ export const MAX_TRANSCRIPTIONS_IN_FLIGHT = 3;
 export const PROCESS_AUDIO_BUDGET_BYTES = 3 * MAX_RECORDING_BYTES;
 
 /**
- * Longest the speech provider gets for one recording. A full 24 MB upload at 1 Mbit/s up takes about 190 s, which is a slow home line;
- * 180 s covers that with a normal provider answer. After it the request is cancelled, the audio freed, and the client (if still there)
- * told the recording could not be turned into text.
+ * Longest the speech provider gets for one recording. A full 24 MB upload at 1 Mbit/s up takes 192 s, which is a slow home line; 300 s
+ * covers that with about 100 s over for the provider to answer. (The three-slot limit above bounds what a long wait can cost.) After it the
+ * request is cancelled, the audio freed, and the client (if still there) told the recording could not be turned into text.
  */
-export const VOICE_TRANSCRIBE_TIMEOUT_MS = 180_000;
+export const VOICE_TRANSCRIBE_TIMEOUT_MS = 300_000;
+
+/** The numbers the voice handlers read at run time. Only tests change them (a real provider timeout is too long to wait for). */
+export const voiceTuning = { transcribeMs: VOICE_TRANSCRIBE_TIMEOUT_MS };
+
+/** Audio frames of one recording that may be refused for rate (and dropped) within 60 s before the recording is ended as too fast. */
+export const VOICE_REFUSED_FRAMES_TOLERATED = 5;
 
 /** The process-wide count of transcriptions running and audio bytes held for them (running, waiting its turn on a socket). */
 export class VoiceLedger {
@@ -94,6 +101,7 @@ export class VoiceRecording {
   bytes = 0;
   private startedAt = 0;
   /** Admission times of the voice frames let through in the last minute: at most VOICE_FRAMES_PER_MIN, so the limit holds for ANY 60 s. */
+  private refusals: number[] = [];
   private stamps: number[] = [];
   private head = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -172,18 +180,28 @@ export class VoiceRecording {
     if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return null; }
     if (this.chunks.length > 0 && this.inFlight && this.waiting) { this.end('busy'); return null; }
     // The whole process has room for it, or it is refused (ended 'busy', audio dropped) rather than held.
-    if (this.bytes > 0 && !this.ledger.admit(this.bytes, !this.inFlight)) { this.end('busy'); return null; }
+    if (this.bytes > 0 && !this.ledger.admit(this.bytes, !this.inFlight)) { this.end('server_busy'); return null; }
     const chunks = this.chunks;
     this.reset();
     return chunks;
   }
 
   /**
-   * A voice frame for this socket was refused for rate. If a recording is open, it cannot be complete any more: end it now, with the truthful
-   * reason, rather than letting it go quiet and be reported as idle a minute later.
+   * An audio frame for this socket was refused for rate. With a recording open, a few such frames are dropped and the recording goes on
+   * (a small gap in the audio, nothing stored); past VOICE_REFUSED_FRAMES_TOLERATED in 60 s the recording is ended, with the truthful reason,
+   * rather than left to go quiet and be reported as idle. 'none': nothing is open.
    */
-  refusedForRate(): void {
-    if (this.open) this.end('too_fast');
+  refusedForRate(now = Date.now()): 'ended' | 'dropped' | 'none' {
+    if (!this.open) return 'none';
+    this.refusals = this.refusals.filter((t) => now - t < 60_000);
+    this.refusals.push(now);
+    if (this.refusals.length > VOICE_REFUSED_FRAMES_TOLERATED) { this.end('too_fast'); return 'ended'; }
+    return 'dropped';
+  }
+
+  /** Does a frame carrying this id (or none) belong to the recording that is open right now? */
+  namesOpen(id: unknown): boolean {
+    return this.open && namesOpenRecording(this.id, id);
   }
 
   /**
@@ -236,6 +254,7 @@ export class VoiceRecording {
     if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     this.open = false;
     this.id = undefined;
+    this.refusals = [];
     this.chunks = [];
     this.bytes = 0;
   }

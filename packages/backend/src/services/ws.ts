@@ -37,7 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { bindVoiceRecording, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, voiceTuning, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -447,9 +447,11 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         // Peek at message type for size limit selection
         const rawMessage = data.toString();
         let msgType: string | undefined;
+        let peekId: unknown;
         try {
           const peek = JSON.parse(rawMessage);
           msgType = peek?.type;
+          peekId = peek?.recordingId;
         } catch {
           sendError(extWs, 'invalid_message', 'Invalid JSON');
           return;
@@ -457,18 +459,22 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
 
         // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio frames come several a second, so
         // they count only there; start and stop are rare and count in both.
-        // A stop is never refused here: it frees memory and ends the flow (it still counts in the general limit below).
+        // A stop is never refused by this allowance: it frees memory and ends the flow.
         if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt' && msgType !== 'voice_stop') {
           if (!extWs.voice.allowFrame()) {
-            // The open recording is missing frames now: end it with the true reason instead of letting it go quiet and be called idle.
-            if (msgType === 'voice_audio') extWs.voice.refusedForRate();
+            // The open recording is missing frames now: a few are dropped, past that it ends with the true reason. Either way that is
+            // the whole answer for an audio frame (no second 'rate_limited' on top).
+            if (msgType === 'voice_audio' && extWs.voice.refusedForRate() !== 'none') return;
             sendError(extWs, 'rate_limited', 'Too many messages');
             return;
           }
         }
 
+        // A stop for the recording that is open is always taken, by either limit: it only ends work and frees memory. Any other stop is counted.
+        const stopsOpenRecording = msgType === 'voice_stop' && extWs.voice.namesOpen(peekId);
+
         // Rate limit (120 msgs/min, exempt system messages)
-        if (msgType !== 'pong' && msgType !== 'visibility' && msgType !== 'voice_audio') {
+        if (msgType !== 'pong' && msgType !== 'visibility' && msgType !== 'voice_audio' && !stopsOpenRecording) {
           const now = Date.now();
           if (now - extWs.messageWindowStart > 60000) {
             extWs.messageCount = 0;
@@ -1038,10 +1044,10 @@ async function handleVoiceStop(
       ws.prosodyAbort = prosodyAbort;
 
       // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then the request is cancelled and this job lets go of the audio, whether or not the
+      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS (voiceTuning.transcribeMs). Then the request is cancelled and this job lets go of the audio, whether or not the
       // service itself honours the signal.
       const give = new AbortController();
-      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
+      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, voiceTuning.transcribeMs);
       const timedOut = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error('Transcription timed out')), { once: true }));
       timedOut.catch(() => {});
       let transcript: string;
