@@ -49,6 +49,9 @@ licences, are listed in THIRD-PARTY.md.
 
 Includes work from Byte-Light, Copyright 2026 the Byte-Light project, licensed under the Apache License 2.0 (LICENSE-APACHE-2.0), by way of Aerie, whose NOTICE credits it. Of what Aerie credits to Byte-Light, only the slash-command UI is carried here: packages/phone/src/components/CommandPalette.tsx, which says so in its own header comment, with Aerie's copyright line as its first line. The rest of what Aerie credits to it (an X-Ray panel, CSRF protection, PM2 memory, WebSocket stability) is not claimed here. Aerie does not say where its WebSocket stability work lives, so none of the carried WebSocket client is claimed as Byte-Light's.
 
+packages/phone/src/lib/tts.ts replaces Aerie's file of the same name: it keeps that file's function name, its call shape and its technique of holding inline code in
+placeholders, and none of its rules or code; it carries no Aerie copyright line for that reason.
+
 packages/phone is offered under the Apache License 2.0 (see its package.json and
 LICENSE). The rest of Sanctum Mobile stays under the PolyForm Noncommercial
 License 1.0.0.

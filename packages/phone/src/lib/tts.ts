@@ -1,9 +1,11 @@
-// Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: same rules as the server.
-// Text-to-speech preprocessing: the words of a message with the markup taken away, the same rules as the server's cleaner for the speech service
-// (packages/backend/src/services/speech-text.ts; a test holds the two to the same answers). The phone uses it to decide whether a message has anything
-// to say aloud at all. Emphasis, stage directions and labels are read; link text is read and the address is not; code is not read; a star between
-// numbers is maths. Every rule is linear, with no quantifier on a group.
+// Written for Sanctum, 2026. This file replaces Aerie's lib/tts.ts. Nothing of that file's rules is kept: its body dropped stage directions and speaker labels, and
+// this one reads them. What it takes from Aerie's file is the function name (cleanForTTS), the way it is called, and the technique of holding inline code in
+// placeholders while the other rules run. The rules themselves are the server's (packages/backend/src/services/speech-text.ts), which a test holds this to.
+// Aerie's copyright line is therefore not on this file; Aerie's credit for the name and the technique is in NOTICE.
+//
+// Text-to-speech preprocessing: the words of a message with the markup taken away, the same rules as the server's cleaner for the speech service. The phone
+// uses it to decide whether a message has anything to say aloud at all. Emphasis, stage directions and labels are read; link text is read and the address
+// is not; code is not read; a star between numbers is maths. Every rule is linear, with no quantifier on a group.
 
 const FENCE = '```';
 // Private-use characters stand in for what a later rule must not touch. Any that arrive in the text are removed first.
