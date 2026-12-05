@@ -230,6 +230,7 @@
   "lib/read-aloud-player.test.ts",
   "lib/read-aloud-player.ts",
   "lib/read-aloud.ts",
+  "lib/rec-dot.test.ts",
   "lib/signed-in.test.ts",
   "lib/signed-in.ts",
   "lib/single-companion.ts",
