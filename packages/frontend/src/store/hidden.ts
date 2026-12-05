@@ -6,7 +6,6 @@ import { BASE, storageKey } from '../lib/base';
 interface HiddenState {
   /** Hidden ids: the last known list, else empty (nothing hides on its own). */
   ids: string[];
-  loaded: boolean;
   /** The server has answered with the list (a saved hint is not enough to send anyone away from a room). Never goes back to false. */
   confirmed: boolean;
   fetchedAt: number;
@@ -30,7 +29,6 @@ function writeHint(ids: string[]): void { try { localStorage.setItem(HINT_KEY(),
 
 export const useHidden = create<HiddenState>((set, get) => ({
   ids: readHint(),
-  loaded: false,
   confirmed: false,
   fetchedAt: 0,
   async refresh(force = false) {
@@ -42,11 +40,9 @@ export const useHidden = create<HiddenState>((set, get) => ({
         const body = (await res.json()) as { ui?: { hidden?: unknown } };
         const ids = Array.isArray(body.ui?.hidden) ? (body.ui!.hidden as unknown[]).filter((v): v is string => typeof v === 'string') : [];
         writeHint(ids);
-        set({ ids, loaded: true, confirmed: true });
-        return;
+        set({ ids, confirmed: true });
       }
     } catch { /* keep what is known */ }
-    set({ loaded: true });
   },
-  set: (ids) => { writeHint(ids); set({ ids, loaded: true, confirmed: true, fetchedAt: Date.now() }); },
+  set: (ids) => { writeHint(ids); set({ ids, confirmed: true, fetchedAt: Date.now() }); },
 }));
