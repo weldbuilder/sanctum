@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { createReader, readAloudError, MAX_SENT_FOR_SPEECH, type PlayingAudio } from './read-aloud-player';
+import { createReader, readMessage, readAloudError, MAX_SENT_FOR_SPEECH, type PlayingAudio } from './read-aloud-player';
 import { claimSpeaker, formatClock, safeAudioUrl, seekTarget } from './audio-safe';
 import { toPhoneMessage, voiceNotesOf } from '../aerie/adapter';
 
@@ -131,5 +131,19 @@ describe('a companion\'s voice note', () => {
     expect(toPhoneMessage(row({})).voiceNotes).toBeUndefined();
     expect(voiceNotesOf(null)).toEqual([]);
     expect(voiceNotesOf({ attachments: [{ contentType: 'audio' }, null, 5] })).toEqual([]);
+  });
+});
+
+describe('the speaker button sends the message\'s own text', () => {
+  it('not the phone-cleaned words: "__init__" and "ls *.txt" go as written, and the attachment markers stay behind', () => {
+    const started: Array<[string, string]> = [];
+    const reader = { start: async (id: string, text: string) => { started.push([id, text]); } };
+    expect(readMessage(reader, { id: 'a', content: 'run ls *.txt and __init__ [IMG]:/api/files/p.png', attachmentTail: '[IMG]:/api/files/p.png' })).toBe(true);
+    expect(started).toEqual([['a', 'run ls *.txt and __init__']]);
+  });
+  it('and starts nothing for a message with nothing to say', () => {
+    const started: unknown[] = [];
+    expect(readMessage({ start: async (...a: unknown[]) => { started.push(a); } }, { id: 'b', content: '```\ncode\n```' })).toBe(false);
+    expect(started).toEqual([]);
   });
 });

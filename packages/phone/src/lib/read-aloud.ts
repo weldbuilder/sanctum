@@ -57,3 +57,18 @@ export function speakableText(content: string): string {
 export function speakableTextOrEmpty(content: string): string {
   try { return speakableText(content); } catch { return ''; }
 }
+
+/**
+ * What the phone posts to POST /api/tts for a message: the message's own text, as the rooms layout sends it, so the server cleans it once and
+ * both layouts speak the same words. (The phone cleans for ITS OWN question only, whether there is anything to say; sending the cleaned text
+ * would be cleaned a second time, and "__init__" would be read as "init" and "ls *.txt" as "ls .txt".) What the phone adds to a message for what
+ * is attached (the tail of [IMG]:/[FILE:] markers) is taken off again.
+ */
+export function textToSend(content: string, attachmentTail?: string): string {
+  let text = content ?? '';
+  if (attachmentTail && text.endsWith(attachmentTail)) {
+    text = text.slice(0, text.length - attachmentTail.length);
+    if (text.endsWith(' ')) text = text.slice(0, -1); // the one blank the adapter put between the words and the markers
+  }
+  return text;
+}

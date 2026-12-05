@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { cleanForTTS } from './tts';
 import { cleanForSpeech } from '../../../backend/src/services/speech-text';
-import { speakableText, speakableTextOrEmpty, stripFileBlocks, stripMarkdownImages } from './read-aloud';
+import { speakableText, speakableTextOrEmpty, stripFileBlocks, stripMarkdownImages, textToSend } from './read-aloud';
+import { toPhoneMessage } from '../aerie/adapter';
 
 function rng(seed: number): () => number {
   let a = seed >>> 0;
@@ -63,5 +64,28 @@ describe('every rule is linear (these run on every bubble that draws)', () => {
   });
   it('the cleaner on a million marks', () => {
     for (const text of ['*'.repeat(1_000_000), '* '.repeat(500_000), '`'.repeat(1_000_000), '_'.repeat(1_000_000)]) expect(time(() => cleanForTTS(text))).toBeLessThan(bound);
+  });
+});
+
+describe('what the phone posts is what the rooms post, so the server speaks the same words', () => {
+  const row = (content: string) => ({ id: 'm', thread_id: 't', role: 'companion', content, content_type: 'text', metadata: null, created_at: '2026-01-01T00:00:00Z', platform: 'web' }) as never;
+  it('the examples that were read differently: __init__, *args, ls *.txt', () => {
+    for (const text of ['__init__', 'pass *args and **kwargs', 'run ls *.txt now', 'snake_case_name']) {
+      const posted = textToSend(toPhoneMessage(row(text)).content, toPhoneMessage(row(text)).attachmentTail);
+      expect(cleanForSpeech(posted), text).toBe(cleanForSpeech(text));
+    }
+  });
+  it('on 20,000 random messages (fixed seed), with and without an attachment, once cleaned by the server', () => {
+    const r = rng(31);
+    const parts = ['*', '**', '_', '__', '`', '```', '[', ']', '(', ')', '!', ' ', '\n', '-', '+', '#', '>', '1', 'a', 'init', '.txt', 'args', 'https://x.io/a'];
+    for (let i = 0; i < 20_000; i++) {
+      let s = '';
+      const n = Math.floor(r() * 14);
+      for (let k = 0; k < n; k++) s += parts[Math.floor(r() * parts.length)];
+      const withFile = i % 3 === 0;
+      const metadata = withFile ? { attachments: [{ contentType: 'image', url: '/api/files/p.png' }] } : null;
+      const m = toPhoneMessage({ ...(row(s) as object), metadata } as never);
+      expect(cleanForSpeech(textToSend(m.content, m.attachmentTail)), JSON.stringify(s)).toBe(cleanForSpeech(withFile ? s : s.trim())); // the adapter trims the edges of a message with no attachment before the bubble sees it: the only difference
+    }
   });
 });

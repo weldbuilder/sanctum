@@ -19,7 +19,7 @@ import remarkBreaks from 'remark-breaks';
 import { CodeBlock } from './CodeBlock';
 import { flushSync } from 'react-dom';
 import { VoiceNotePlayer } from './VoiceNotePlayer';
-import { readAloud } from '../lib/read-aloud-player';
+import { readAloud, readMessage } from '../lib/read-aloud-player';
 import { speakableTextOrEmpty } from '../lib/read-aloud';
 import { Check, CheckCheck, Star, Heart, Smile, ThumbsUp, MoreHorizontal, Trash2, Play, Square, Loader2, Mic, FileText, Download, Pencil, RefreshCw, Copy, Reply, X, Volume2, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -1007,7 +1007,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 )}
                 {!isUser && (
                   <button
-                    onClick={(e) => { e.stopPropagation(); if (speakable) void readAloud.start(message.id, speakable); }}
+                    onClick={(e) => { e.stopPropagation(); readMessage(readAloud, message); }}
                     disabled={!speakable}
                     className={cn("p-1 transition-colors opacity-60 hover:opacity-100 disabled:opacity-30", colors.textMuted)}
                     style={readingThis ? { color: colors.accent } : undefined}

@@ -2,6 +2,7 @@
 // comes back is played, and a bar says "Reading aloud" with a stop. One message at a time; starting another, or a voice note, stops the first.
 import { apiFetch } from '../aerie/api';
 import { claimSpeaker } from './audio-safe';
+import { speakableTextOrEmpty, textToSend } from './read-aloud';
 
 export type ReaderPhase = 'idle' | 'loading' | 'playing' | 'error';
 export interface ReaderState { phase: ReaderPhase; messageId: string | null; error: string | null }
@@ -89,3 +90,14 @@ export const readAloud = createReader({
     return { audio: audio as unknown as PlayingAudio, dispose: () => URL.revokeObjectURL(url) };
   },
 });
+
+/**
+ * The speaker button of a bubble: when the message has anything to say (the phone's own cleaner decides that), the message's OWN text goes to the
+ * server, which cleans it once, so the phone and the rooms speak the same words. Returns whether anything was started.
+ */
+export function readMessage(reader: Pick<ReturnType<typeof createReader>, 'start'>, message: { id: string; content?: string; attachmentTail?: string }): boolean {
+  const content = message.content || '';
+  if (!speakableTextOrEmpty(content)) return false;
+  void reader.start(message.id, textToSend(content, message.attachmentTail));
+  return true;
+}
