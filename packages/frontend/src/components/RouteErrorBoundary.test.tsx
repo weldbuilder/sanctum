@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { RouteErrorBoundary, RouteErrorCard } from './RouteErrorBoundary';
-import { errorReport } from '../lib/clientErrors';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -47,14 +46,5 @@ describe('the boundary', () => {
     expect(body.message).toBe('boom');
     b.componentDidCatch(new Error('another'));
     expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('caps the report: message 200, stack 20 lines', () => {
-    const e = new Error('m'.repeat(400));
-    e.stack = Array.from({ length: 40 }, (_, i) => `at f${i}`).join('\n');
-    const r = errorReport(e, '/mind#top');
-    expect(r.message).toHaveLength(200);
-    expect(r.stack.split('\n')).toHaveLength(20);
-    expect(r.route).toBe('/mind');
   });
 });

@@ -49,11 +49,6 @@ describe('POST /api/client-errors', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toBe('[client-error] route=/files message="boom"');
   });
-  it('refuses a body over 4 KB and logs nothing', async () => {
-    const res = await post({ route: '/files', message: 'y'.repeat(5000) });
-    expect(res.status).toBe(413);
-    expect(warn).not.toHaveBeenCalled();
-  });
   it('limits reports to ten a minute', async () => {
     const codes: number[] = [];
     for (let i = 0; i < 12; i++) codes.push((await post({ route: '/home', message: 'again' })).status);

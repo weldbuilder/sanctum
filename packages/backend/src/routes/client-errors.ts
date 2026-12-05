@@ -1,13 +1,12 @@
 // POST /api/client-errors: the app tells the server that a screen hit a problem, so the log says which one.
 //
-// Session auth (it sits behind authMiddleware in api.ts), a small rate limit, and a body of at most 4 KB. It writes ONE log line,
+// Session auth (it sits behind authMiddleware in api.ts) and a small rate limit. It writes ONE log line,
 // `[client-error] route=/files message=... stack=...`, and answers 204. What it keeps is only code-level: the path (no query, no hash),
 // the error's message (cut to 200 characters), and at most the first 20 lines of the stack, each cut to 200. Nothing else in the body is read,
 // so a person's text, a name or a token a page held can never reach the log through this route.
 import { Router, type Request, type Response } from 'express';
 import rateLimit from 'express-rate-limit';
 
-export const CLIENT_ERROR_BODY_MAX = 4096;
 export const CLIENT_ERROR_STACK_LINES = 20;
 const MESSAGE_MAX = 200;
 const LINE_MAX = 200;
@@ -49,10 +48,6 @@ export const clientErrorLimiter = rateLimit({
 export const clientErrorsRouter = Router();
 
 clientErrorsRouter.post('/', clientErrorLimiter, (req: Request, res: Response) => {
-  const declared = Number(req.headers['content-length']);
-  let size = Number.isFinite(declared) ? declared : 0;
-  if (!size) { try { size = Buffer.byteLength(JSON.stringify(req.body ?? {})); } catch { size = CLIENT_ERROR_BODY_MAX + 1; } }
-  if (size > CLIENT_ERROR_BODY_MAX) { res.status(413).json({ error: 'Report too large.' }); return; }
   console.warn(clientErrorLine(req.body));
   res.status(204).end();
 });
