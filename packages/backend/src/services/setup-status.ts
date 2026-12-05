@@ -17,6 +17,7 @@ import { getMindWatchdog } from './mind-watchdog.js';
 import { memoryChoiceOf, type MemoryChoice } from './preferences-merge-extra.js';
 import { resolveSetting } from './settings/index.js';
 import { hasBotToken } from './bot-token.js';
+import { currentYamlLayer } from './config-file.js';
 import { getStatus as googleStatus } from './google-auth.js';
 import { checkSummarizerConfig } from './summarizer/config.js';
 import { fallbackReady } from './providers/router.js';
@@ -225,7 +226,9 @@ export async function gatherFacts(src: SetupSources): Promise<SetupFacts> {
       keys: !!env.ELEVENLABS_API_KEY && !!(env.ELEVENLABS_VOICE_ID || cfg.voice?.elevenlabs_voice_id),
       typing: {
         switch: safe((): VoiceTypingFacts['switch'] => {
-          const r = resolveSetting('voice.enabled');
+          // From the file as Settings left it, so a save shows at once (the rest of the server does not act on this switch: nothing needs a restart).
+          const layer = currentYamlLayer();
+          const r = layer ? resolveSetting('voice.enabled', { yaml: layer }) : resolveSetting('voice.enabled');
           return r.value === true ? 'on' : r.value === false && r.source !== 'default' ? 'off' : 'unset';
         }, 'unset'),
         speechKey: !!env.GROQ_API_KEY,

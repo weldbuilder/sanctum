@@ -1,13 +1,13 @@
 // What the phone reads to decide about voice typing: whether voice.enabled was ever set (only an explicit false is "off"), and whether the
 // speech-to-text key is there. The `voice` item that rooms read keeps its old meaning.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const src = { pushConfigured: () => false, channel: () => ({ service: false, connected: false }), revienUp: async () => false, identityBlanks: () => null };
 const dirs: string[] = [];
-afterEach(() => { vi.unstubAllEnvs(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+afterEach(() => { vi.doUnmock('../config.js'); vi.unstubAllEnvs(); for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
 async function status(opts: { yamlVoice?: string; groq?: boolean }) {
   vi.resetModules();
@@ -19,28 +19,45 @@ async function status(opts: { yamlVoice?: string; groq?: boolean }) {
   const file = join(dir, 'sanctum.yaml');
   writeFileSync(file, `identity: { companion_name: Echo, user_name: Sam }\n${opts.yamlVoice ?? ''}\n`);
   vi.spyOn(console, 'log').mockImplementation(() => {});
+  // The file the Settings page writes is the one under PROJECT_ROOT: point that at this test's own folder.
+  vi.doMock('../config.js', async (orig) => ({ ...(await orig<object>()), PROJECT_ROOT: dir }));
   const config = await import('../config.js');
   config.loadConfig(file);
   const mod = await import('./setup-status.js');
-  return mod.currentSetupStatus(src);
+  return { answer: await mod.currentSetupStatus(src), file, again: () => mod.currentSetupStatus(src) };
 }
+
+describe('a save in Settings shows at once, with no restart', () => {
+  it('toggling voice.enabled in the file changes voice_typing.switch on the next answer: off, on, and unset again', async () => {
+    const first = await status({ groq: true });
+    expect(first.answer.voice_typing.switch).toBe('unset');
+    expect(existsSync(first.file)).toBe(true);
+    const base = 'identity: { companion_name: Echo, user_name: Sam }\n';
+    writeFileSync(first.file, base + 'voice: { enabled: false }\n');
+    expect((await first.again()).voice_typing).toEqual({ switch: 'off', speechKey: true });
+    writeFileSync(first.file, base + 'voice: { enabled: true }\n');
+    expect((await first.again()).voice_typing.switch).toBe('on');
+    writeFileSync(first.file, base);
+    expect((await first.again()).voice_typing.switch).toBe('unset');
+  });
+});
 
 describe('voice_typing', () => {
   it('switch set to false: off, whatever the keys', async () => {
-    expect((await status({ yamlVoice: 'voice: { enabled: false }', groq: true })).voice_typing).toEqual({ switch: 'off', speechKey: true });
-    expect((await status({ yamlVoice: 'voice: { enabled: false }', groq: false })).voice_typing).toEqual({ switch: 'off', speechKey: false });
+    expect((await status({ yamlVoice: 'voice: { enabled: false }', groq: true })).answer.voice_typing).toEqual({ switch: 'off', speechKey: true });
+    expect((await status({ yamlVoice: 'voice: { enabled: false }', groq: false })).answer.voice_typing).toEqual({ switch: 'off', speechKey: false });
   });
   it('switch never set: unset (not off), with the speech key as it is', async () => {
-    expect((await status({ groq: true })).voice_typing).toEqual({ switch: 'unset', speechKey: true });
-    expect((await status({ groq: false })).voice_typing).toEqual({ switch: 'unset', speechKey: false });
+    expect((await status({ groq: true })).answer.voice_typing).toEqual({ switch: 'unset', speechKey: true });
+    expect((await status({ groq: false })).answer.voice_typing).toEqual({ switch: 'unset', speechKey: false });
   });
   it('switch set to true: on', async () => {
-    expect((await status({ yamlVoice: 'voice: { enabled: true }', groq: true })).voice_typing).toEqual({ switch: 'on', speechKey: true });
+    expect((await status({ yamlVoice: 'voice: { enabled: true }', groq: true })).answer.voice_typing).toEqual({ switch: 'on', speechKey: true });
   });
   it('the voice item keeps its meaning for the rooms: off unless switched on, and the ElevenLabs key decides needs_setup', async () => {
-    const unset = await status({ groq: true });
+    const unset = (await status({ groq: true })).answer;
     expect(unset.items.find((i) => i.id === 'voice')?.state).toBe('off');
-    const on = await status({ yamlVoice: 'voice: { enabled: true }', groq: true });
+    const on = (await status({ yamlVoice: 'voice: { enabled: true }', groq: true })).answer;
     expect(on.items.find((i) => i.id === 'voice')?.state).toBe('needs_setup');
   });
 });

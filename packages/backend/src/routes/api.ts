@@ -15,6 +15,7 @@ import { checkForUpdate } from '../services/update-check.js';
 import { updateBlocking, UPDATE_BLOCK_NOTICE } from '../services/update-block.js';
 import { logMeal, undoMeal } from '../services/meal.js';
 import yaml from 'js-yaml';
+import { findConfigPath, readConfigText } from '../services/config-file.js';
 import { mindIdProblem, mindKeyInfo, mindUrlInfo, keyFingerprint, mindRootFrom, redactUrls } from '../services/mind-client.js';
 import { getMindWatchdog, type MindDraft } from '../services/mind-watchdog.js';
 import {
@@ -1752,26 +1753,6 @@ router.use('/client-errors', clientErrorsRouter);
 // --- Command Center (mounted via initCcRoutes after config loads) ---
 
 // --- Preferences (sanctum.yaml) ---
-
-function findConfigPath(): string | null {
-  // Tenant mode: the tenant's own tenant.yaml, never the process's sanctum.yaml.
-  // The file is optional for a tenant (defaults plus .env boot it), so the path is returned
-  // whether or not it exists yet; readConfigText treats a missing file as empty, and a PUT creates it.
-  const tenant = tenantOrNull('findConfigPath');
-  if (tenant) return join(tenant.dir, 'tenant.yaml');
-  // Resolve against PROJECT_ROOT (repo root), not process.cwd() — npm workspace
-  // scripts run with cwd = packages/backend, where no sanctum.yaml exists.
-  for (const name of CONFIG_FILE_NAMES) {
-    const p = resolve(PROJECT_ROOT, name);
-    if (existsSync(p)) return p;
-  }
-  return null;
-}
-
-/** The config file's text, or '' when a tenant has not created its tenant.yaml yet. */
-function readConfigText(configPath: string): string {
-  return existsSync(configPath) ? readOwnText(configPath) : '';
-}
 
 router.get('/preferences', (req, res) => {
   try {
