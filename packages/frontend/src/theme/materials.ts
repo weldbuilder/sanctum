@@ -1026,14 +1026,10 @@ export const HEDGEWITCH_PAPER_PLATES = [
 /** The paper a Hedgewitch plate wears: the rose for "You", the cream for everything else. */
 export const hedgewitchPaperOf = (selector: string): TextureLayer => selector === '.message.user' ? HEDGEWITCH_USER_PAPER : HEDGEWITCH_SUBSTRATE;
 
-/** What a phone's closed drawer leaves on the composer's notice strip: its box-shadow (`.drawer-panel`, 8px 0 32px rgba(0,0,0,.45)) darkens the left
- *  ~40px of the viewport, the bar and the strip included, at most by this much (measured on the rendered text box at 390px, Library with decorations off and Hedgewitch: the darkest background
- *  pixel under a glyph reads as black at 0.057 to 0.059, rounded up; with Extra readable the drawer's shadow is gone and it measures 0). Only a dark ink on a light strip (Hedgewitch, the Library's flat parchment) loses contrast to it; light inks gain. */
+/** The phone drawer's shadow darkens the notice strip by up to this much (measured); only a dark ink on a light strip loses contrast to it. */
 export const NOTICE_DRAWER_SHADOW_ALPHA = 0.06;
 
-/** The values the notice reads in theme-hedgewitch.css: the error ink, the bar's edge (--composer-border) and the bar's paper (the --composer-bg
- *  gradient's two stops), and in Extra readable the flat paper and the control border that --composer-border follows there. The test parses the
- *  stylesheet and hands its real values to hedgewitchNoticePairs, so a change to the stylesheet cannot leave these pairs green. */
+/** What the notice reads in theme-hedgewitch.css; notice-plates.test.ts parses the stylesheet and checks these equal it. */
 export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5', extraEdge: '#54483f' };
 
 export function hedgewitchNoticePairs(): PairSpec[] {

@@ -482,9 +482,7 @@ function flatCss(): string[] {
 }
 
 
-/** The composer's notice strip (`.upload-error`) in the materials of NOTICE_PLATE: the chat bar's own surface (and its texture where the bar has one),
- *  the skin's error ink and the bar's edge, so it reads as part of the bar instead of a pasted-on box. Without plates (decorations off, Extra readable)
- *  the bar is the flat composer colour, and so is the strip. The corners follow the skin: Ember rounds its bar 8px, the others are squared like their chips. */
+/** The composer's notice strip (`.upload-error`) wears the chat bar's own surface, error ink and edge in NOTICE_PLATE's materials (flat composer colour without plates). */
 function noticePlateCss(): string[] {
   const out: string[] = [];
   for (const m of MATERIAL_LIST.filter(m => m.roles && NOTICE_PLATE.has(m.id))) {
