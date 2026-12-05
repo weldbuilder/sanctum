@@ -35,9 +35,8 @@ import { getSanctumConfig } from '../../config.js';
 import { runDshExec } from './dsh-exec.js';
 import { routeKeyVar } from './dsh-key.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
-import { ingestTurn } from '../revien.js';
-import { resetInjected } from '../memory-state.js';
-import { turnMemory, type TurnIds } from '../turn-memory.js';
+import { ingestTurn, type TurnIds } from '../revien.js';
+import { turnMemory } from '../turn-memory.js';
 import { runLimits } from '../consent/gate.js';
 import { childRunBase } from '../../tenancy/child.js';
 
@@ -293,17 +292,15 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
     // Per-message Mind recall. The SDK's UserPromptSubmit hook does not fire on
     // this path, so the adapter asks itself; same gate as Revien.
     let mindBlock = '';
+    let said: ((session: string) => void) | undefined;
     let earlyHistory: Awaited<ReturnType<typeof assembleRollingHistory>> | null = null;
     if (useMemory) {
-      // The thread's tail is read first: recall leaves out what the prompt already says word for word.
-      // Rolling: the prompt is rebuilt every turn and the memory block is not in the history, so each turn is given its memory again (no inject-once).
-      // Not rolling: a resumed session keeps the block in its own context, so a node is said once; a fresh session starts the count again.
-      if (!rollingOn && !resumeId) resetInjected(sanctum?.threadId);
       earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
-      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: rollingOn }));
+      ({ memoryBlock, mindBlock, said } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: rollingOn, session: resumeId }));
     }
     const state: TranslateState = { lastText: '', completed: false, sessionId: resumeId ?? '' };
     const finish = () => {
+      if (state.completed) said?.(state.sessionId);
       // `noIngest`: a held Discord turn. The agent hands the exchange to memory itself, after the gated send.
       if (!useMemory || sanctum?.noIngest || !state.completed || !state.lastText) return;
       void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId, platform: sanctum?.platform });

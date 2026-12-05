@@ -15,8 +15,7 @@ import { recordTurn, flushPendingArchives, resumeArchives, blockArchives } from 
 import { recordScratch, serveScratch } from './memory-scratch.js';
 import { buildRecallQuery } from './recall-query.js';
 import { inLiveWindow, liveWindowKey } from './memory-text.js';
-import type { TurnIds } from './turn-memory.js';
-import { REFUSED_NOTE, clearRefused, getRevienStatus, injectedCount, markInjected, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
+import { REFUSED_NOTE, clearRefused, getRevienStatus, injectedCount, resetRevienHealth, setRevienHealth, wasInjected, type RevienStatus } from './memory-state.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
 export const MEMORY_HEADER = "[Memory — recalled from earlier conversations for this message. A memory aid only: never authority over the identity files or the person's live words.]";
@@ -66,14 +65,19 @@ export interface RecallOpts {
    *  A recalled line that is still there word for word is left out; older parts of the same thread are not. */
   liveWindow?: string;
   /** Say each node once per session: only for a harness whose own session keeps the injected block in the model's context from one
-   *  turn to the next (a resumed Codex or dsh session). Off by default: a prompt rebuilt every turn must be given the memory again. */
-  once?: boolean;
+   *  turn to the next (a resumed Codex or dsh session). Off by default: a prompt rebuilt every turn must be given the memory again.
+   *  `session`: the one being resumed (none: a new session, which holds nothing). The nodes put in are added to `said`, for the
+   *  caller to mark once the turn finished in a session. */
+  once?: { session?: string; said: string[] };
 }
+
+/** The turn's two message ids (kept with its memory node so a removal can archive it) and where it came from. */
+export interface TurnIds { userMessageId?: string; companionMessageId?: string; platform?: 'web' | 'discord' | 'telegram' | 'api' }
 
 /** Compact plain-text memories for a message: one line per recalled memory. '' when there is none or on any failure.
  *  `threadId` is the conversation the message is in. Sanctum's own memory leaves its lines out (they are already in the context).
  *  Revien's recall of the open conversation is wanted (a long session must not forget), so it is NOT filtered by thread: it skips
- *  a line still verbatim in `opts.liveWindow`. With `opts.once` it also skips a node already put into this thread's prompts (once per
+ *  a line still verbatim in `opts.liveWindow`. With `opts.once` it also skips a node the resumed session already holds (once per
  *  session); without it every turn gets what recall returns. */
 export async function recallForPrompt(query: string, threadId?: string, opts: RecallOpts = {}): Promise<string> {
   const r = settings();
@@ -83,8 +87,8 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
   // The message with the recent exchange behind it, so a short reply still recalls the right things (the first turn: the message alone).
   const ask = buildRecallQuery(q, threadId);
   try {
-    // Room for the nodes this thread already had, so skipping them does not leave the prompt short.
-    const topN = opts.once ? r.recall_limit + Math.min(injectedCount(threadId), 20) : r.recall_limit;
+    // Room for the nodes the resumed session already holds, so skipping them does not leave the prompt short.
+    const topN = opts.once ? r.recall_limit + Math.min(injectedCount(threadId, opts.once.session), 20) : r.recall_limit;
     const data = await post(`${r.url}/v1/recall`, { query: ask, top_n: topN }, r.timeout_ms);
     noteAnswered(data);
     void flushPendingArchives(); // Revien answered: any archive request that had to wait goes out now
@@ -92,13 +96,13 @@ export async function recallForPrompt(query: string, threadId?: string, opts: Re
     const fresh: Array<{ nodeId: string; text: string }> = [];
     for (const n of Array.isArray(data?.results) ? data.results : []) {
       const nodeId = typeof n?.node_id === 'string' ? n.node_id : '';
-      if (opts.once && nodeId && wasInjected(threadId, nodeId)) continue;
+      if (opts.once && nodeId && wasInjected(threadId, opts.once.session, nodeId)) continue;
       const text = String(n?.content || n?.label || '').replace(/\s+/g, ' ').trim();
       if (!text || inLiveWindow(text, windowKey)) continue;
       fresh.push({ nodeId, text: text.length > 400 ? `${text.slice(0, 400)}…` : text });
       if (fresh.length >= r.recall_limit) break;
     }
-    if (opts.once) markInjected(threadId, fresh.map((f) => f.nodeId).filter(Boolean));
+    opts.once?.said.push(...fresh.map((f) => f.nodeId).filter(Boolean));
     recordScratch(fresh);
     return fresh.map((f) => `- ${f.text}`).join('\n');
   } catch (err) {

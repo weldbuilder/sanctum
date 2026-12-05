@@ -1,5 +1,5 @@
 // Small in-memory state about recall, one per tenant (it is lost on a restart, by design).
-//  - which Revien nodes were already put into a thread's prompts (so a node is said once per session);
+//  - which Revien nodes and Mind state line a thread's session already holds (so each is said once per session);
 //  - what Revien last said about its own health.
 import { tenantLocal } from '../tenancy/context.js';
 
@@ -7,50 +7,42 @@ import { tenantLocal } from '../tenancy/context.js';
 export const MAX_IDS_PER_THREAD = 200;
 const MAX_THREADS = 100;
 
-const injected = tenantLocal(() => new Map<string, Set<string>>());
+// What a thread's provider session already holds: recall's node ids and the Mind's last state line. Written only once a turn finished
+// in that session, and read with the id of the session being resumed, so a new or another session simply holds nothing.
+const said = tenantLocal(() => new Map<string, { session: string; nodes: Set<string>; state: string }>());
 
 const key = (threadId?: string) => threadId || '*';
 
-export function injectedCount(threadId?: string): number {
-  return injected.get().get(key(threadId))?.size ?? 0;
+function heldBy(threadId: string | undefined, session: string | undefined) {
+  const s = session ? said.get().get(key(threadId)) : undefined;
+  return s?.session === session ? s : undefined;
 }
 
-export function wasInjected(threadId: string | undefined, nodeId: string): boolean {
-  return injected.get().get(key(threadId))?.has(nodeId) ?? false;
+export function injectedCount(threadId: string | undefined, session: string | undefined): number {
+  return heldBy(threadId, session)?.nodes.size ?? 0;
 }
 
-export function markInjected(threadId: string | undefined, nodeIds: string[]): void {
-  if (!nodeIds.length) return;
-  const m = injected.get();
+export function wasInjected(threadId: string | undefined, session: string | undefined, nodeId: string): boolean {
+  return heldBy(threadId, session)?.nodes.has(nodeId) ?? false;
+}
+
+/** A turn finished in `session` carrying these nodes (and this state line, if one was sent). A thread keeps one session's marks. */
+export function markInjected(threadId: string | undefined, session: string, nodeIds: string[], state = ''): void {
+  if (!session) return;
+  const m = said.get();
   const k = key(threadId);
-  const set = m.get(k) ?? new Set<string>();
-  m.delete(k); m.set(k, set); // most recently used last
-  for (const id of nodeIds) { set.delete(id); set.add(id); }
-  while (set.size > MAX_IDS_PER_THREAD) set.delete(set.values().next().value as string);
+  const s = heldBy(threadId, session) ?? { session, nodes: new Set<string>(), state: '' };
+  m.delete(k); m.set(k, s); // most recently used last
+  for (const id of nodeIds) { s.nodes.delete(id); s.nodes.add(id); }
+  if (state) s.state = state;
+  while (s.nodes.size > MAX_IDS_PER_THREAD) s.nodes.delete(s.nodes.values().next().value as string);
   while (m.size > MAX_THREADS) m.delete(m.keys().next().value as string);
 }
 
-/** A thread's session reset (or, with no id, every thread's): what was injected is no longer in front of the model. */
-export function resetInjected(threadId?: string): void {
-  try {
-    if (threadId === undefined) { injected.get().clear(); sentState.get().clear(); }
-    else { injected.get().delete(key(threadId)); sentState.get().delete(key(threadId)); }
-  } catch { /* no tenant to reset */ }
-}
-
-// The Mind's state line, per thread: what was last sent in a session that keeps its own history (a resumed harness session).
-const sentState = tenantLocal(() => new Map<string, string>());
-
-/** The state line to put into this turn's prompt. `everyTurn`: the prompt is rebuilt each turn and the line is not in the history, so it
- *  goes every time. Otherwise (a session that keeps its history) it goes only when its text changed since it was last sent in the session. */
-export function mindStateFor(threadId: string | undefined, text: string, everyTurn: boolean): string {
-  if (!text || everyTurn) return text;
-  const m = sentState.get();
-  const k = key(threadId);
-  if (m.get(k) === text) return '';
-  m.delete(k); m.set(k, text);
-  while (m.size > MAX_THREADS) m.delete(m.keys().next().value as string);
-  return text;
+/** The Mind's state line for this turn's prompt. `everyTurn`: the prompt is rebuilt each turn and the line is not in the history, so it
+ *  goes every time. Otherwise it goes unless `session` (the one being resumed) already holds this exact text. */
+export function mindStateFor(threadId: string | undefined, session: string | undefined, text: string, everyTurn: boolean): string {
+  return text && !everyTurn && heldBy(threadId, session)?.state === text ? '' : text;
 }
 
 // What Revien last said about its own health, for the status endpoint and for logging each change once.

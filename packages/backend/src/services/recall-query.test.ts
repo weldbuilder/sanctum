@@ -10,7 +10,6 @@ vi.mock('./local-recall.js', () => ({ localRecall: async () => '' }));
 import { initDb, createThread, createMessage } from './db.js';
 import { buildRecallQuery, RECALL_QUERY_MAX } from './recall-query.js';
 import { recallForPrompt } from './revien.js';
-import { resetInjected } from './memory-state.js';
 
 let n = 0;
 const say = (role: 'user' | 'companion' | 'system', content: string) => createMessage({ id: `m${++n}`, threadId: 't1', role, content, contentType: 'text', createdAt: new Date(1_700_000_000_000 + n * 1000).toISOString() });
@@ -20,7 +19,6 @@ beforeEach(() => {
   initDb(':memory:');
   createThread({ id: 't1', name: 'T', type: 'named', createdAt: new Date().toISOString() });
   n = 0;
-  resetInjected();
 });
 
 describe('the query', () => {

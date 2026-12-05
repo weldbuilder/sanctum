@@ -18,7 +18,6 @@ import { tenantOrNull, tenantLocal } from '../tenancy/context.js';
 import { TenantParked } from '../tenancy/errors.js';
 import { embed, vectorToBuffer } from './embeddings.js';
 import { cacheEmbedding, removeEmbedding } from './vector-cache.js';
-import { resetInjected } from './memory-state.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -633,10 +632,6 @@ export function getMostRecentActiveThread(): Thread | null {
 }
 
 export function updateThreadSession(threadId: string, sessionId: string | null): void {
-  // A session that was there and is dropped or replaced: what recall put into its prompts is gone. A new session's id arrives
-  // only after its first turn (no previous id), and that turn's marks must stay.
-  const before = getDb().prepare('SELECT current_session_id AS s FROM threads WHERE id = ?').get(threadId) as { s: string | null } | undefined;
-  if (before?.s && before.s !== sessionId) resetInjected(threadId);
   const stmt = getDb().prepare('UPDATE threads SET current_session_id = ? WHERE id = ?');
   stmt.run(sessionId, threadId);
 }
@@ -651,7 +646,6 @@ export function updateThreadSession(threadId: string, sessionId: string | null):
  */
 export function clearAllThreadSessions(): number {
   const result = getDb().prepare('UPDATE threads SET current_session_id = NULL WHERE current_session_id IS NOT NULL').run();
-  resetInjected();
   return result.changes;
 }
 

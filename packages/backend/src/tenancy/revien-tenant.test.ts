@@ -124,9 +124,9 @@ describe('Revien status and recall state are per tenant', () => {
       await runInTenant(B, () => recallForPrompt('a long enough question'));
       expect(runInTenant(A, () => revienStatus()).state).toBe('down');
       expect(runInTenant(B, () => revienStatus()).state).toBe('ok');
-      runInTenant(A, () => markInjected('t1', ['n1']));
-      expect(runInTenant(A, () => wasInjected('t1', 'n1'))).toBe(true);
-      expect(runInTenant(B, () => wasInjected('t1', 'n1'))).toBe(false);
+      runInTenant(A, () => markInjected('t1', 'S1', ['n1']));
+      expect(runInTenant(A, () => wasInjected('t1', 'S1', 'n1'))).toBe(true);
+      expect(runInTenant(B, () => wasInjected('t1', 'S1', 'n1'))).toBe(false);
     } finally { vi.unstubAllGlobals(); }
   });
 });

@@ -420,10 +420,11 @@ describe('codex adapter', () => {
       h.mind = '[Mind state, now]\nState: mood warm';
       h.rollingCfg = { enabled: false };
       const turn = async (resume?: string) => { captured.input = undefined; await drain(codexQuery({ prompt: 'raw hello', options: sanctumOpts(resume ? { resume } : {}) })); return String(captured.input); };
-      expect(await turn('sess-9')).toContain('State: mood warm');
-      expect(await turn('sess-9')).not.toContain('State: mood warm');
+      // The session the mock reports is th_1: the next turn resumes it, as agent.ts does.
+      expect(await turn('th_1')).toContain('State: mood warm');
+      expect(await turn('th_1')).not.toContain('State: mood warm');
       h.mind = '[Mind state, now]\nState: mood tired';
-      expect(await turn('sess-9')).toContain('State: mood tired');
+      expect(await turn('th_1')).toContain('State: mood tired');
       expect(await turn()).toContain('State: mood tired'); // no session to resume: a fresh one, so it is sent again
       expect(h.mindCalls).toHaveLength(4);
     });

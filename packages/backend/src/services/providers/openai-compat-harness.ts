@@ -22,8 +22,8 @@ import { childRunBase } from '../../tenancy/child.js';
 import { getInternalToken } from '../../middleware/internal-token.js';
 import { identityBlock } from '../identity/block.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
-import { ingestTurn } from '../revien.js';
-import { turnMemory, type TurnIds } from '../turn-memory.js';
+import { ingestTurn, type TurnIds } from '../revien.js';
+import { turnMemory } from '../turn-memory.js';
 import { chatTurn, rejectsTools, type ChatMessage, type ChatToolCall, type ChatTurnArgs } from './openai-compat.js';
 import { offeredTools, toToolDef, toolUseName, type FallbackTool, type ToolCtx, type ToolGates } from './openai-compat-tools.js';
 

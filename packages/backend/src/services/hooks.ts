@@ -68,6 +68,8 @@ export interface HookContext {
   noMemory?: boolean;
   /** The prompt is rebuilt from the thread every turn (Claude rolling), so nothing sent earlier is still in the model's context. */
   rollingPrompt?: boolean;
+  /** The Mind state line this turn's prompt carried; agent.ts marks it held by the session once the turn finished there. */
+  mindSent?: string;
   toolInsertions: ToolInsertion[];
   getTextLength: () => number;
 }
@@ -1745,7 +1747,8 @@ function buildUserPromptSubmit(ctx: HookContext): HookCallback {
     // The Mind is deliberate: the companion calls its verbs itself. What is kept fresh here is its STATE (mood, drives, weather), as a short
     // line from one mind_orient a minute. Claude rolling: the prompt is rebuilt every turn, so every turn. A resumed Claude session keeps
     // what it was sent, so only when the line changed. '' when the Mind is off or unreachable.
-    const context = mindStateFor(ctx.threadId, await mindStateBlock(), !!ctx.rollingPrompt);
+    const context = mindStateFor(ctx.threadId, ctx.sessionId ?? undefined, await mindStateBlock(), !!ctx.rollingPrompt);
+    ctx.mindSent = context;
     if (!context) {
       return { continue: true };
     }

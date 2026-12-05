@@ -13,7 +13,6 @@ import { recordScratch, serveScratch, SCRATCH_CAP } from './memory-scratch.js';
 import { archiveTurnsForMessages } from './revien-turns.js';
 import { SCRATCH_HEADER } from './memory-text.js';
 import { initDb, getDb } from './db.js';
-import { resetInjected } from './memory-state.js';
 
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 3, timeout_ms: 2500 };
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -27,7 +26,6 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   _resetRevienWarning();
-  resetInjected();
   local.calls = 0;
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });

@@ -103,20 +103,6 @@ describe('what an ingest says about itself', () => {
   });
 });
 
-describe('a thread\'s session changing', () => {
-  it('forgets which nodes were put into its prompts, and a turn that keeps the same session does not', async () => {
-    const { createThread, updateThreadSession } = await import('./db.js');
-    const { markInjected, wasInjected } = await import('./memory-state.js');
-    createThread({ id: 'th', name: 'T', type: 'named', createdAt: new Date().toISOString() });
-    updateThreadSession('th', 's1');
-    markInjected('th', ['n1']);
-    updateThreadSession('th', 's1');
-    expect(wasInjected('th', 'n1')).toBe(true);
-    updateThreadSession('th', 's2');
-    expect(wasInjected('th', 'n1')).toBe(false);
-  });
-});
-
 describe('recall answers 200 while writes are refused (403)', () => {
   it('five turns make one log line, one status change and no repeated archive attempt; an accepted ingest clears it', async () => {
     const { recallForPrompt, revienStatus } = await import('./revien.js');

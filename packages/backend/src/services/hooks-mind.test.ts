@@ -27,6 +27,7 @@ vi.mock('./mind-client.js', () => ({
 }));
 
 import { createHooks, prefetchMindContext, type HookContext } from './hooks.js';
+import { markInjected } from './memory-state.js';
 
 const ctx = (over: Partial<HookContext> = {}): HookContext => ({
   threadId: 't', threadName: 'n', threadType: 'daily', streamMsgId: 's', isAutonomous: false,
@@ -37,7 +38,9 @@ const submit = async (c: HookContext, prompt: string) => {
   return hooks.UserPromptSubmit[0].hooks[0]({ hook_event_name: 'UserPromptSubmit', prompt }, undefined, { signal: new AbortController().signal });
 };
 
-beforeEach(async () => { mind.state = 0; mind.wake = 0; mind.block = 'STATE-LINE'; (await import('./memory-state.js')).resetInjected(); });
+beforeEach(() => { mind.state = 0; mind.wake = 0; mind.block = 'STATE-LINE'; });
+/** A Claude turn in session `id` that finished: agent.ts marks the line it carried as held by that session. */
+const finished = (c: HookContext, id: string) => { c.sessionId = id; markInjected(c.threadId, id, [], c.mindSent); };
 
 describe('the Mind state line in the UserPromptSubmit hook', () => {
   it('is added every turn when the prompt is rebuilt each turn (Claude rolling)', async () => {
@@ -46,17 +49,20 @@ describe('the Mind state line in the UserPromptSubmit hook', () => {
     expect((await submit(c, 'and another thing entirely, please')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
   });
   it('on a session that keeps its history it is added only when its text changed', async () => {
-    const c = ctx({ rollingPrompt: false });
+    const c = ctx({ rollingPrompt: false, threadId: 't-kept' });
     expect((await submit(c, 'first message here, long enough')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
+    finished(c, 'S1');
     expect(await submit(c, 'second message here, long enough')).toEqual({ continue: true });
     mind.block = 'NEW-STATE-LINE';
     expect((await submit(c, 'third message here, long enough')).hookSpecificOutput.additionalContext).toBe('NEW-STATE-LINE');
   });
-  it('is sent again after the session resets', async () => {
-    const c = ctx({ rollingPrompt: false });
+  it('is sent again in another session, and after a turn that did not finish', async () => {
+    const c = ctx({ rollingPrompt: false, threadId: 't-other' });
     await submit(c, 'first message here, long enough');
-    (await import('./memory-state.js')).resetInjected('t');
+    finished(c, 'S1');
+    c.sessionId = 'S2';
     expect((await submit(c, 'second message here, long enough')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
+    expect((await submit(c, 'the S2 turn above failed, so again')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
   });
   it('is added for a short message too (the state does not depend on what was said), but never for a wake or the public lane', async () => {
     expect((await submit(ctx({ rollingPrompt: true }), 'ok')).hookSpecificOutput.additionalContext).toBe('STATE-LINE');
