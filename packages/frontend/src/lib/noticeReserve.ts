@@ -32,9 +32,10 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
   // Where the reader was before this frame, from their scrolls and ours: a banner can shrink the list in the same frame a
   // notice comes, with no scroll event, so judging it after the change would leave them up.
   let atEnd = true;
-  const onScroll = () => {
+  const onScroll = (e?: Event) => {
     const list = area.querySelector<HTMLElement>('.message-list-container');
-    if (list) atEnd = list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
+    // Only the list's own scrolls: the composer's text box scrolls too, as a refused draft is put back.
+    if (list && (!e || e.target === list)) atEnd = list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
   };
   onScroll();
   area.addEventListener('scroll', onScroll, true); // scroll does not bubble: capture catches the list's

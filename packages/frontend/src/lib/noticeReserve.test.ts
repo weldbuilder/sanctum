@@ -16,11 +16,11 @@ class El {
   set scrollTop(v: number) {
     if (v === this.top) return;
     this.top = v;
-    for (let p = this.parentElement; p; p = p.parentElement) p.scrolls.forEach(f => f());
+    for (let p = this.parentElement; p; p = p.parentElement) p.scrolls.forEach(f => f({ target: this }));
   }
-  scrolls: (() => void)[] = [];
-  addEventListener(type: string, f: () => void) { if (type === 'scroll') this.scrolls.push(f); }
-  removeEventListener(type: string, f: () => void) { this.scrolls = this.scrolls.filter(x => x !== f); }
+  scrolls: ((e: { target: El }) => void)[] = [];
+  addEventListener(type: string, f: (e: { target: El }) => void) { if (type === 'scroll') this.scrolls.push(f); }
+  removeEventListener(type: string, f: (e: { target: El }) => void) { this.scrolls = this.scrolls.filter(x => x !== f); }
   onStyle = () => {};
   constructor(public cls: string) {}
   style = {
@@ -106,10 +106,12 @@ describe('watchNoticeReserve', () => {
   });
 
   it('keeps a reader at the bottom there when the list shrinks in the frame a notice comes, but not one who scrolled up', () => {
-    // A refused send on a phone: the update banner takes 33 px off the top of the list as the paused notice appears.
+    // A refused send on a phone: the update banner takes 33 px off the top of the list as the paused notice appears,
+    // and the draft put back scrolls the composer's own text box in the same frame.
     const c = chat();
     c.watch();
     c.list.clientHeight -= 33;
+    c.composer.add(new El('textarea')).scrollTop = 5;
     c.notice(30); fire();
     expect(c.fromBottom()).toBe(0);
     const d = chat();
