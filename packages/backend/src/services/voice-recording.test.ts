@@ -473,10 +473,19 @@ describe('frames for a recording this socket never had', () => {
     r.stop('bad id'); r.stop(undefined); r.audio(7, chunk(1)); r.stop(null);
     expect(ended).toEqual([]);
   });
+  it('a flood of unknown ids does not make a late frame of this socket\'s own ended recording draw a lost', () => {
+    const { r, ended } = make();
+    r.start('mine'); r.audio('mine', chunk(MAX_RECORDING_BYTES)); r.audio('mine', chunk(1));
+    for (let i = 0; i < 40; i++) r.stop(`u${i}`);
+    ended.length = 0;
+    r.audio('mine', chunk(1));
+    expect(ended).toEqual([]);
+  });
   it('remembers only the most recent ids it answered, so the list stays small', () => {
     const { r, ended } = make();
     for (let i = 0; i < 1000; i++) r.stop(`u${i}`);
     expect(ended).toHaveLength(1000);
+    expect((r as any).lostSent.length).toBeLessThanOrEqual(32);
     expect((r as any).known.length).toBeLessThanOrEqual(32);
   });
 });
