@@ -57,8 +57,9 @@ describe('replaceMarkdownLinks is linear on the shapes that make a naive scan qu
     ];
     for (const text of shapes) {
       const t = performance.now();
-      replaceMarkdownLinks(text);
+      const out = replaceMarkdownLinks(text);
       const ms = performance.now() - t;
+      expect(out).toBe(text); // no shape has a complete link
       expect(ms, `${text.length} chars`).toBeLessThan(1500);
     }
   });
