@@ -743,7 +743,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
         <div className="upload-error" role="status" data-testid="update-paused-notice">{pausedNotice}</div>
       )}
 
-      {/* The server ended a voice recording (the server ended it) */}
+      {/* The server ended a voice recording */}
       <VoiceEndedNotice reason={voiceEndedReason} />
 
       {/* Upload error toast */}

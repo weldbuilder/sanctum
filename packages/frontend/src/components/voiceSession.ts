@@ -87,7 +87,7 @@ export class VoiceSession {
     this.maybeFinish();
   }
 
-  /** The server ended the recording (the server ended it): nothing more to send, not even a stop. Release everything. */
+  /** The server ended the recording: nothing more to send, not even a stop. Release everything. */
   serverEndedRecording(): void {
     if (this.finished) return;
     this.serverEnded = true;
