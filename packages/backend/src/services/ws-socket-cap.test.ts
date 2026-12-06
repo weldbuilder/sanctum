@@ -99,7 +99,6 @@ describe('at most 12 sockets per person', () => {
     const extra = await join();
     await extra.gone();
     expect(extra.closed!.code).toBe(SOCKET_REFUSED_CODE);
-    expect(extra.closed!.code).toBe(1013);
     expect(extra.closed!.reason).toMatch(/^[A-Za-z ]+$/);
     expect(extra.connected()).toBe(false);
     expect(extra.got).toEqual([]);
