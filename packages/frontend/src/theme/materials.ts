@@ -1026,18 +1026,14 @@ export const HEDGEWITCH_PAPER_PLATES = [
 /** The paper a Hedgewitch plate wears: the rose for "You", the cream for everything else. */
 export const hedgewitchPaperOf = (selector: string): TextureLayer => selector === '.message.user' ? HEDGEWITCH_USER_PAPER : HEDGEWITCH_SUBSTRATE;
 
-/** What a phone's closed drawer leaves on the composer's notice strip: its box-shadow (`.drawer-panel`, 8px 0 32px rgba(0,0,0,.45)) darkens the left
- *  ~40px of the viewport, the bar and the strip included, at most by this much (measured on the rendered text box at 390px, Library with decorations off and Hedgewitch: the darkest background
- *  pixel under a glyph reads as black at 0.057 to 0.059, rounded up; with Extra readable the drawer's shadow is gone and it measures 0). Only a dark ink on a light strip (Hedgewitch, the Library's flat parchment) loses contrast to it; light inks gain. */
+/** The phone drawer's shadow darkens the notice strip by up to this much (measured); only a dark ink on a light strip loses contrast to it. */
 export const NOTICE_DRAWER_SHADOW_ALPHA = 0.06;
 
-/** The values the notice reads in theme-hedgewitch.css: the error ink, the bar's edge (--composer-border) and the bar's paper (the --composer-bg
- *  gradient's two stops), and in Extra readable the flat paper and the control border that --composer-border follows there. The test parses the
- *  stylesheet and hands its real values to hedgewitchNoticePairs, so a change to the stylesheet cannot leave these pairs green. */
-export interface HedgewitchNoticeValues { ink: string; edge: string; paper: readonly string[]; extraPaper: string; extraEdge: string }
-export const HEDGEWITCH_NOTICE: HedgewitchNoticeValues = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5', extraEdge: '#54483f' };
+/** What the notice reads in theme-hedgewitch.css; notice-plates.test.ts parses the stylesheet and checks these equal it. */
+export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5', extraEdge: '#54483f' };
 
-export function hedgewitchNoticePairs(v: HedgewitchNoticeValues = HEDGEWITCH_NOTICE): PairSpec[] {
+export function hedgewitchNoticePairs(): PairSpec[] {
+  const v = HEDGEWITCH_NOTICE;
   const out: PairSpec[] = v.paper.flatMap((bg, i) => [
     { id: `notice error ink on the chat bar paper bound ${i}`, fg: v.ink, bg, min: TEXT_MIN },
     { id: `notice edge on the chat bar paper bound ${i}`, fg: v.edge, bg, min: CONTROL_MIN },
@@ -1121,12 +1117,13 @@ export function texturedPairs(m: MaterialDef): PairSpec[] {
   if (NOTICE_PLATE.has(m.id)) {
     const surface = tex.composer ? '--composer-bg' : '--surface-chrome', layer = tex.composer ?? tex.chrome;
     const ink = m.scheme === 'light' ? r.errorChrome : r.error;
-    for (const [i, bg] of textureComposites(plateColor(r, surface as PlateSurface), layer).entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
+    const base = plateColor(r, surface), worst = textureComposites(base, layer);
+    for (const [i, bg] of worst.entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
     // Extra readable (and decorations off) draw no plates: the bar, and the strip, are the flat composer colour, under the skin's own error ink (the Library's is its paper red).
     out.push({ id: 'notice error ink on the chat bar (Extra readable, flat composer colour)', fg: r.error, bg: r.composer, min: TEXT_MIN });
     // The strip's edge is the skin's trim (the bar's own border), held to 3:1 against the strip's surface. The Library's tan is held on the wood's own
     // colour and on its Extra readable parchment; on the wood's lightest grain pixel it is 2.94:1 (nominal 3.23), a measured figure, not held.
-    const edgeBgs = m.id === 'mounted-paper' ? [plateColor(r, surface as PlateSurface)] : textureComposites(plateColor(r, surface as PlateSurface), layer);
+    const edgeBgs = m.id === 'mounted-paper' ? [base] : worst;
     for (const [i, bg] of edgeBgs.entries()) out.push({ id: `notice edge on the chat bar surface bound ${i}`, fg: r.trim, bg, min: CONTROL_MIN });
     out.push({ id: 'notice edge on the chat bar (Extra readable, flat composer colour)', fg: r.trim, bg: r.composer, min: CONTROL_MIN });
     // A dark ink on a light flat strip (the Library's parchment, in Extra readable and with decorations off) also under the phone drawer's shadow.

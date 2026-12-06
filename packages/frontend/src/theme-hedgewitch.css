@@ -166,7 +166,6 @@
 :root:not([data-material]) .upload-error,
 :root[data-material="hedgewitch"] .upload-error {
   background: var(--composer-bg);
-  color: var(--status-error-text);
   border-color: var(--composer-border);
 }
 /* The rose "You" paper takes the deeper lavender edge: the paler one is under 3:1 on its darker fibres. */
