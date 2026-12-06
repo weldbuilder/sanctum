@@ -21,7 +21,7 @@ vi.mock('../config.js', async () => {
 
 import { SOCKET_REFUSED_CODE } from '@sanctum/shared';
 import { initDb } from './db.js';
-import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, WS_MAX_PAYLOAD_BYTES, socketTuning } from './ws.js';
+import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, RATE_LIMITED_REPLY_MS, WS_MAX_PAYLOAD_BYTES, socketTuning } from './ws.js';
 import { createWebSession } from './db.js';
 
 const realSetTimeout = globalThis.setTimeout;
@@ -47,7 +47,7 @@ afterAll(async () => {
   await new Promise<void>((ok) => server.close(() => ok()));
 });
 
-interface Sock { ws: WebSocket; got: any[]; closed: { code: number; reason: string; at: number } | null; opened: boolean; pings: number; send: (m: unknown) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; connected: () => boolean; gone: (ms?: number) => Promise<void> }
+interface Sock { ws: WebSocket; got: any[]; closed: { code: number; reason: string; at: number } | null; opened: boolean; pings: number; send: (m: unknown) => void; until: (pred: (m: any) => boolean, ms?: number) => Promise<any>; connected: () => boolean; gone: (ms?: number) => Promise<void>; raw: (s: string) => void; settle: () => Promise<void>; errors: (code: string) => any[] }
 const sockets: Sock[] = [];
 interface DialOpts { silent?: boolean; cookie?: string; /** Answers every ping, but this many ms late (a slow link). */ lag?: number }
 /** Open a socket; resolves when it has either opened or failed. `silent`: never answers a ping (a connection whose network died without a close). */
@@ -57,6 +57,10 @@ function dial(o: DialOpts = {}): Promise<Sock> {
   const sock: Sock = {
     ws, got, closed: null, opened: false, pings: 0,
     send: (m) => ws.send(JSON.stringify(m)),
+    raw: (s) => ws.send(s),
+    // Over its allowance a socket gets no pong either, so wait for the server to drain what was sent: until no message has arrived for 150 ms.
+    settle: async () => { let n = -1; while (n !== got.length) { n = got.length; await pause(150); } },
+    errors: (code) => got.filter((m) => m.type === 'error' && m.code === code),
     until: (pred, ms = 6000) => new Promise((ok, bad) => {
       const t0 = Date.now();
       const tick = () => { const hit = got.find(pred); if (hit) ok(hit); else if (Date.now() - t0 > ms) bad(new Error('timed out waiting for a message')); else realSetTimeout(tick, 5); };
@@ -616,5 +620,118 @@ describe('a place is freed by the close event alone, in every order', () => {
       wss2.close();
       await new Promise<void>((ok) => server2.close(() => ok()));
     }
+  });
+});
+
+describe('a refused frame is answered at most once a second', () => {
+  it('the constant is one second', () => { expect(RATE_LIMITED_REPLY_MS).toBe(1000); });
+
+  it('a flood of frames over the general allowance draws one rate_limited reply, not one per frame', async () => {
+    const s = await join();
+    for (let i = 0; i < 1000; i++) s.send({ type: 'request_status_nothing' });
+    await s.settle();
+    const told = s.errors('rate_limited').length;
+    expect(told).toBeGreaterThanOrEqual(1);
+    expect(told).toBeLessThanOrEqual(2); // 880 refused frames; a second boundary may fall inside the burst
+  });
+
+  it('the reply comes again after a second, so a client that keeps sending is still told', async () => {
+    const s = await join();
+    for (let i = 0; i < 200; i++) s.send({ type: 'request_status_nothing' });
+    await s.until((m) => m.type === 'error' && m.code === 'rate_limited');
+    await new Promise((ok) => realSetTimeout(ok, RATE_LIMITED_REPLY_MS + 100));
+    const before = s.errors('rate_limited').length;
+    s.send({ type: 'request_status_nothing' });
+    await s.until(() => s.errors('rate_limited').length > before);
+  });
+
+  it('invalid JSON is counted in the general allowance, and answered once a second', async () => {
+    const s = await join();
+    for (let i = 0; i < 500; i++) s.raw('{not json');
+    await s.settle();
+    expect(s.errors('invalid_message').length).toBeGreaterThanOrEqual(1);
+    expect(s.errors('invalid_message').length).toBeLessThanOrEqual(2);
+    // After 120 of them the socket is over its allowance: that is counted, and told, once.
+    expect(s.errors('rate_limited').length).toBeGreaterThanOrEqual(1);
+    expect(s.errors('rate_limited').length).toBeLessThanOrEqual(2);
+    // The frames that came after the junk are refused by the same allowance.
+    const before = s.got.length;
+    s.send({ type: 'ping' });
+    await s.settle();
+    expect(s.got.slice(before).some((m) => m.type === 'pong')).toBe(false);
+  });
+
+  it('too-large frames (over the app limit, under the payload cap) get one message_too_large reply a second', async () => {
+    const s = await join();
+    const big = JSON.stringify({ type: 'message', content: 'x'.repeat(20 * 1024) });
+    for (let i = 0; i < 100; i++) s.raw(big);
+    await s.settle();
+    expect(s.errors('message_too_large').length).toBeGreaterThanOrEqual(1);
+    expect(s.errors('message_too_large').length).toBeLessThanOrEqual(2);
+    expect(s.closed).toBeNull();
+  });
+
+  it('one socket being refused does not silence another', async () => {
+    const noisy = await join();
+    const quiet = await join();
+    for (let i = 0; i < 300; i++) noisy.send({ type: 'request_status_nothing' });
+    await noisy.until((m) => m.type === 'error' && m.code === 'rate_limited');
+    quiet.send({ type: 'ping' });
+    await quiet.until((m) => m.type === 'pong');
+    for (let i = 0; i < 300; i++) quiet.send({ type: 'request_status_nothing' });
+    await quiet.until((m) => m.type === 'error' && m.code === 'rate_limited');
+  });
+});
+
+describe('the size of one frame', () => {
+  const padded = (type: string, bytes: number, extra: object = {}) => {
+    const base = JSON.stringify({ type, ...extra, data: '' });
+    return JSON.stringify({ type, ...extra, data: 'A'.repeat(bytes - base.length) });
+  };
+
+  it('the payload cap is 1 MiB: twice the 512 KB voice chunk limit, the biggest legitimate frame', () => {
+    expect(WS_MAX_PAYLOAD_BYTES).toBe(1024 * 1024);
+  });
+
+  it('a voice chunk of exactly 512 KB is taken (no reply, socket stays); a frame of 10 KB of another kind is taken', async () => {
+    const s = await join();
+    s.send({ type: 'voice_start', recordingId: 'r1' });
+    s.raw(padded('voice_audio', 512 * 1024, { recordingId: 'r1' }));
+    s.raw(padded('canvas_list', 10 * 1024));
+    await s.settle();
+    expect(s.errors('message_too_large')).toEqual([]);
+    expect(s.closed).toBeNull();
+  });
+
+  it('a frame between the app limit and the cap gets message_too_large and the socket stays up', async () => {
+    const s = await join();
+    s.raw(padded('voice_audio', 600 * 1024));
+    s.raw(padded('message', 900 * 1024));
+    await s.until((m) => m.type === 'error' && m.code === 'message_too_large');
+    await s.settle();
+    expect(s.closed).toBeNull();
+    s.send({ type: 'ping' });
+    await s.until((m) => m.type === 'pong');
+  });
+
+  it('a frame over the cap closes that socket with 1009 and touches no other', async () => {
+    const victim = await join();
+    const other = await join();
+    victim.raw(padded('voice_audio', WS_MAX_PAYLOAD_BYTES + 1));
+    await victim.gone();
+    expect(victim.closed!.code).toBe(1009);
+    expect(other.closed).toBeNull();
+    other.send({ type: 'ping' });
+    await other.until((m) => m.type === 'pong');
+    // the server is still taking new connections
+    const again = await join();
+    expect(again.closed).toBeNull();
+  });
+
+  it('a 5 MB frame is cut off at the cap (the server never holds the rest as one string)', async () => {
+    const s = await join();
+    s.raw(padded('message', 5 * 1024 * 1024));
+    await s.gone();
+    expect(s.closed!.code).toBe(1009);
   });
 });
