@@ -12,9 +12,9 @@ const MESSAGE_MAX = 200;
 const LINE_MAX = 200;
 const ROUTE_MAX = 80;
 
-/** Control characters out, whitespace collapsed, then cut: one safe piece of a log line. */
+/** Control characters out, whitespace collapsed, then cut: one safe piece of a log line. Anything but a string is empty (String() on a deeply nested value overflows the stack). */
 function clean(v: unknown, max: number): string {
-  return String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+  return (typeof v === 'string' ? v : '').replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
 /** The pathname only, from whatever the page sent; anything that is not a path is "unknown". */

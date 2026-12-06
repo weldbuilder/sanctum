@@ -49,6 +49,17 @@ describe('POST /api/client-errors', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     expect(String(warn.mock.calls[0][0])).toBe('[client-error] route=/files message="boom"');
   });
+  it('takes a deeply nested message or route as text-less, logging one line (no crash)', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const deep = '['.repeat(100_000) + ']'.repeat(100_000);
+    for (const field of ['message', 'route']) {
+      warn.mockClear();
+      const res = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: `{"route":"/files","message":"x","${field}":${deep}}` });
+      expect(res.status, field).toBe(204);
+      expect(warn).toHaveBeenCalledTimes(1);
+    }
+    expect(err).not.toHaveBeenCalled();
+  });
   it('limits reports to ten a minute', async () => {
     const codes: number[] = [];
     for (let i = 0; i < 12; i++) codes.push((await post({ route: '/home', message: 'again' })).status);
