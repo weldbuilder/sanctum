@@ -529,6 +529,18 @@ describe('a place is freed by the close event alone, in every order', () => {
     expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
   });
 
+  it('the only socket errors and its peer goes silent: at once the person is not connected and the count is right', async () => {
+    const only = await join();
+    expect(registry.isUserConnected()).toBe(true);
+    (only.ws as any)._socket.pause(); // reads nothing more, so it never answers the close
+    only.send({ type: 'voice_audio', data: 'A'.repeat(WS_MAX_PAYLOAD_BYTES + 1) });
+    await waitUntil(() => serverSocks()[0].readyState !== WebSocket.OPEN);
+    expect(serverSocks()).toHaveLength(1); // still there, waiting for the close
+    expect(registry.isUserConnected()).toBe(false);
+    expect(registry.getCount()).toBe(0);
+    expect(registry.hasConnections()).toBe(false);
+  });
+
   it('a terminate whose close event has not run yet: the place counts as free at once, and the count settles to the right number', async () => {
     const socks = await full();
     (socks[3].ws as any)._socket.pause(); // the client reads nothing more, so no close handshake can finish

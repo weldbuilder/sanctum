@@ -276,9 +276,7 @@ class ConnectionRegistry {
 
   getCount(): number {
     let count = 0;
-    for (const connections of this.connections.values()) {
-      count += connections.size;
-    }
+    for (const userId of this.connections.keys()) count += this.countOpen(userId);
     return count;
   }
 
@@ -287,8 +285,7 @@ class ConnectionRegistry {
   }
 
   isUserConnected(): boolean {
-    const userConns = this.connections.get('user');
-    return !!userConns && userConns.size > 0;
+    return this.countOpen('user') > 0;
   }
 
   getLastUserActivity(): Date {
