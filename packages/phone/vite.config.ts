@@ -14,6 +14,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom'],
     alias: {
       '@aerie/shared': path.resolve(__dirname, 'src/aerie-shared/index.ts'),
+      '@sanctum/shared': path.resolve(__dirname, '../shared/src/index.ts'),
       '@': path.resolve(__dirname, '.'),
     },
   },

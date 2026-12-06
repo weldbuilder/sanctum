@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { MindRoom } from './MindView';
+
+const hiddenCalls = vi.hoisted(() => ({ n: 0, enabled: null as boolean | null }));
+// Server rendering reads a zustand store's initial state only, so the Mind store is stood in for here.
+vi.mock('../store/mind', () => ({ useMindStore: (pick: (s: object) => unknown) => pick({ enabled: hiddenCalls.enabled, data: null, fetchSurface: () => Promise.resolve() }) }));
+vi.mock('../store/hidden', () => ({ useHidden: (pick: (s: { ids: string[] }) => unknown) => { hiddenCalls.n++; return pick({ ids: [] }); } }));
 
 const room = (enabled: boolean, data: Parameters<typeof MindRoom>[0]['data']) => renderToStaticMarkup(<MemoryRouter><MindRoom enabled={enabled} data={data} /></MemoryRouter>);
 const NOT = 'Not connected yet.';
@@ -66,5 +71,17 @@ describe('the Observatory', () => {
     const shut = renderToStaticMarkup(<MemoryRouter><MindRoom enabled={false} data={{ enabled: false }} observatoryHidden /></MemoryRouter>);
     expect(open).toContain('href="/mind/observatory"');
     expect(shut.split('<style>')[0]).not.toContain('/mind/observatory');
+  });
+});
+
+describe('opening the Mind room directly', () => {
+  it('calls the same hooks while the Mind store has not answered as after it has (else React throws on the next render)', async () => {
+    const { MindView } = await import('./MindView');
+    const hiddenReads = (): number => { hiddenCalls.n = 0; renderToStaticMarkup(<MemoryRouter><MindView /></MemoryRouter>); return hiddenCalls.n; };
+    hiddenCalls.enabled = null;
+    const whileLoading = hiddenReads();
+    hiddenCalls.enabled = false;
+    expect(whileLoading).toBe(hiddenReads());
+    expect(whileLoading).toBeGreaterThan(0);
   });
 });

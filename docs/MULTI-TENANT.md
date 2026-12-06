@@ -453,7 +453,7 @@ by `tenancy/config.ts`); the code, the wizard and this list all read it, and a t
 | `discord.owner_user_id`, `discord.owner`, `discord.public.guild_ids`, `discord.public.role_ids`, `telegram.owner_chat_id` | names one person or server: inheriting it would hand the operator (or another tenant) this tenant's companion |
 | `ui` | what a person hid from the app is their own choice: a tenant starts with nothing hidden, whatever the operator hid |
 | `integrations`, `revien` | names a person or server: the operator's life status address, browser seat and Mind, and the one Revien daemon, are not a tenant's; a tenant names its own, and Revien is off for a tenant until its own tenant.yaml turns it on |
-| `server`, `cors`, `security`, `tenants`, `updates` | process-only: the listen address, CORS, the page's connect allow list, the tenants block (tenants.inherit: false turns inheritance off) and update checks |
+| `server`, `cors`, `tenants`, `updates` | process-only: the listen address, CORS, the tenants block (tenants.inherit: false turns inheritance off) and update checks |
 | `(a key named like a secret, in any section)` | a key whose name (any case) has as its last word (split on _, - or a camelCase boundary) key, keys, secret, secrets, token, tokens, password, passwords, passwd, passphrase, credential, credentials or pem, or contains api_key, apikey, private_key or privatekey, is stripped from the inherited base at every depth, whatever its section. A secret under any other name (auth_header, webhook_url, bearer, session_cookie) IS inherited: keep such values out of the operator file or name them so the rule catches them |
 <!-- inherit-table:end -->
 

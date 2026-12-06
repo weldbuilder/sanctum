@@ -230,7 +230,6 @@
   "lib/layout-switch.ts",
   "lib/local-pictures.test.ts",
   "lib/local-pictures.ts",
-  "lib/native.ts",
   "lib/no-discord-images.test.ts",
   "lib/reaction-cell.test.ts",
   "lib/reaction-cell.ts",

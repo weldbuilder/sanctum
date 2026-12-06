@@ -14,14 +14,17 @@ vi.mock('../middleware/auth.js', async () => {
   const actual = await vi.importActual<typeof import('../middleware/auth.js')>('../middleware/auth.js');
   return { ...actual, authMiddleware: (_req: unknown, res: any, next: () => void) => (h.authed ? next() : res.status(401).json({ error: 'unauthorized' })) };
 });
+vi.mock('../services/setup-status.js', async () => ({
+  ...(await vi.importActual<typeof import('../services/setup-status.js')>('../services/setup-status.js')),
+  liveSources: () => ({ pushConfigured: () => false, channel: () => ({ service: false, connected: false }), revienUp: async () => false, identityBlanks: () => null }),
+}));
 vi.mock('../services/mind-watchdog.js', () => ({ getMindWatchdog: () => ({ current: async () => ({ state: 'off' }) }) }));
 
-import { setupStatusRouter, setupStatusHooks } from './setup-status.js';
+import { setupStatusRouter } from './setup-status.js';
 import { authMiddleware } from '../middleware/auth.js';
 
 let server: Server; let base = '';
 beforeAll(async () => {
-  setupStatusHooks.sources = () => ({ pushConfigured: () => false, channel: () => ({ service: false, connected: false }), revienUp: async () => false, identityBlanks: () => null });
   const app = express(); app.use('/api/setup-status', authMiddleware, setupStatusRouter);
   await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/setup-status`;

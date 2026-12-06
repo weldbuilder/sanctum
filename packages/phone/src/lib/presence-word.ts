@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 // The one dot under the faces at the top of a conversation, and the word
 // beside it (Oct 20 2026).
 //
@@ -20,11 +21,4 @@ export interface StatusWordState {
 /** The word beside the dot under the faces. */
 export function headerWord(status: StatusWordState): string {
   return status.word?.trim() || HOME_WORD;
-}
-
-/** What a companion's contact card says: the bell's word while it is up for them, else their own. */
-export function cardStatus(slug: string, own: string, status: StatusWordState): string {
-  const word = status.word?.trim();
-  if (!word) return own;
-  return status.companions.length === 0 || status.companions.includes(slug) ? word : own;
 }

@@ -18,7 +18,7 @@ vi.mock('../middleware/auth.js', async () => {
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, isSecretName, KEEP_NAMES, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
+import { phoneCompatRouter, companionSlug, ownerOf, stripSecrets, isSecretName, APP_SETTINGS_MAX_BYTES } from './phone-compat.js';
 import { initDb } from '../services/db.js';
 
 let server: Server;
@@ -139,11 +139,8 @@ describe('/api/app-settings', () => {
 });
 
 describe('statuses and the empty lists', () => {
-  it('statuses are empty, and setting one is a JSON 404', async () => {
+  it('statuses are empty', async () => {
     expect(await (await fetch(`${base}/statuses`)).json()).toEqual({ shared: null, companions: {}, owner: null });
-    const r = await put('/statuses/echo', { text: 'hi', icon: null });
-    expect(r.status).toBe(404);
-    expect(await r.json()).toEqual({ error: 'not_found' });
   });
   it('the emoji and sticker lists are empty arrays', async () => {
     for (const p of ['/emojis', '/emojis/packs', '/stickers/packs-with-stickers']) expect(await (await fetch(`${base}${p}`)).json()).toEqual([]);
@@ -193,7 +190,7 @@ describe('what the rule is applied to', () => {
 
 describe('the names the phone really stores', () => {
   // The names come from the phone's own types at ANY depth (AppTheme, AppSettings and ContactProfile, and the members of the types they hold), the theme colour tokens, and the localStorage
-  // keys it syncs. The rule is strict, so this fails when a NEW setting, nested or not, is given a name that looks like a secret: rename it, or put it on KEEP_NAMES with a reason.
+  // keys it syncs. The rule is strict, so this fails when a NEW setting, nested or not, is given a name that looks like a secret: rename it.
   const phoneSrc = fileURLToPath(new URL('../../../phone/src/', import.meta.url));
   const read = (file: string): string => readFileSync(join(phoneSrc, file), 'utf8');
   /** Every property name written inside the braces of an exported interface, at any depth (a nested object type counts), and the keys of string-literal unions used as Record keys. */
@@ -218,16 +215,12 @@ describe('the names the phone really stores', () => {
     const names = settingNames();
     expect(names.length).toBeGreaterThan(130);
     for (const known of ['wallpaper', 'slideshowEnabled', 'userAvatar', 'osName', 'pageBg', 'accentText', 'userBubbleBg', 'col', 'row']) expect(names, known).toContain(known);
-    expect(names.filter((n) => isSecretName(n) && !KEEP_NAMES.has(n)).sort()).toEqual(['elevenLabsApiKey', 'giphyApiKey']);
+    expect(names.filter((n) => isSecretName(n)).sort()).toEqual(['elevenLabsApiKey', 'giphyApiKey']);
   });
   it('a nested setting named like a secret would be caught by this walk', () => {
     const found = namesIn('modeWallpapers?: { dark: { passwordHint?: string; slideshowEnabled?: boolean } }');
     expect(found).toContain('passwordHint');
     expect(found.filter((n) => isSecretName(n))).toEqual(['passwordHint']);
-  });
-  it('the keep-list holds only names that are real settings', () => {
-    const names = new Set(settingNames());
-    for (const k of KEEP_NAMES) expect(names.has(k), k).toBe(true);
   });
 });
 

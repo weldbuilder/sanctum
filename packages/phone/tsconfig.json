@@ -17,7 +17,8 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
-      "@aerie/shared": ["./src/aerie-shared/index.ts"]
+      "@aerie/shared": ["./src/aerie-shared/index.ts"],
+      "@sanctum/shared": ["../shared/src/index.ts"]
     }
   },
   "include": ["src"]

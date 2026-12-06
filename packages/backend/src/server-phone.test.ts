@@ -1,5 +1,5 @@
 // The real server, started the way `npm start` starts it (single mode, a scratch folder, no provider key, the orchestrator off), for what the phone layout changed
-// at the edges: an unknown /api path answers JSON 404, /p/ is served ahead of the rooms catch-all, and the page's connect-src carries security.connect_allow and nothing else.
+// at the edges: an unknown /api path answers JSON 404, /p/ is served ahead of the rooms catch-all.
 import { describe, it, expect } from 'vitest';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
@@ -21,11 +21,11 @@ function freePort(): Promise<number> {
   });
 }
 
-async function withServer<T>(extraYaml: string[], run: (base: string, stdout: () => string) => Promise<T>): Promise<T> {
+async function withServer<T>(run: (base: string) => Promise<T>): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'sanctum-phone-'));
   const port = await freePort();
   const yamlText = ['orchestrator:', '  enabled: false', `  wake_prompts_dir: ${JSON.stringify(join(dir, 'wakes'))}`, `  wake_prompts_path: ${JSON.stringify(join(dir, 'wake.md'))}`,
-    'identity:', `  ledger_dir: ${JSON.stringify(join(dir, 'identity'))}`, 'plugins:', `  ledger_dir: ${JSON.stringify(join(dir, 'plugins'))}`, ...extraYaml, ''].join('\n');
+    'identity:', `  ledger_dir: ${JSON.stringify(join(dir, 'identity'))}`, 'plugins:', `  ledger_dir: ${JSON.stringify(join(dir, 'plugins'))}`, ''].join('\n');
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (v !== undefined && !PROVIDER_KEYS.includes(k)) env[k] = v;
   for (const k of Object.keys(env)) if (/^(AGENT_|DSH_|PORT$|HOST$|TZ$|DB_PATH$|DISCORD_|TELEGRAM_|GOOGLE_)/i.test(k)) delete env[k];
@@ -40,7 +40,7 @@ async function withServer<T>(extraYaml: string[], run: (base: string, stdout: ()
       child.stderr!.on('data', (d) => { out += String(d); });
       child.once('exit', (code) => { clearTimeout(timer); fail(new Error(`server exited (${code}) before listening\n${out}`)); });
     });
-    return await run(`http://127.0.0.1:${port}`, () => out);
+    return await run(`http://127.0.0.1:${port}`);
   } finally {
     child.kill();
     await exited;
@@ -53,7 +53,7 @@ const directive = (policy: string, name: string) => (policy.split(';').map((s) =
 
 describe('the real server and the phone layout', () => {
   it('answers an unknown /api path with JSON 404 (any method, with a session; without one the gate still says 401), leaves real routes alone, and serves /p/ ahead of the rooms catch-all', async () => {
-    await withServer([], async (base) => {
+    await withServer(async (base) => {
       // Signed out, the main router's own gate answers first, as it always did.
       expect((await fetch(`${base}/api/no-such-route`)).status).toBe(401);
       const login = await fetch(`${base}/api/auth/login`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'phone-test-password' }) });
@@ -90,23 +90,8 @@ describe('the real server and the phone layout', () => {
     });
   }, 90_000);
 
-  it('adds security.connect_allow to connect-src and to nothing else; a bad entry is dropped alone with one line in the log', async () => {
-    await withServer(['security:', '  connect_allow:', '    - https://api.example.com', '    - http://insecure.example.com', '    - "https://*.wild.example.com"', '    - https://cdn.example.org'], async (base, stdout) => {
-      const policy = csp(await fetch(`${base}/api/health`));
-      const connect = directive(policy, 'connect-src');
-      expect(connect).toContain("'self'");
-      expect(connect).toContain('https://api.example.com');
-      expect(connect).toContain('https://cdn.example.org');
-      expect(connect.join(' ')).not.toMatch(/insecure|wild/);
-      for (const other of ['default-src', 'script-src', 'style-src', 'img-src', 'font-src', 'media-src', 'frame-src', 'worker-src']) {
-        expect(directive(policy, other).join(' '), other).not.toContain('example');
-      }
-      expect(stdout()).toContain('security.connect_allow: ignoring "http://insecure.example.com", "https://*.wild.example.com"');
-    });
-  }, 90_000);
-
-  it('ships with the list empty: the policy is what it always was', async () => {
-    await withServer([], async (base) => {
+  it('connect-src names no outside site by default', async () => {
+    await withServer(async (base) => {
       const connect = directive(csp(await fetch(`${base}/api/health`)), 'connect-src');
       expect(connect.filter((s) => s.startsWith('https:'))).toEqual([]);
       expect(connect).toContain("'self'");

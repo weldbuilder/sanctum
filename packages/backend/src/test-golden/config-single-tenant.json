@@ -182,9 +182,6 @@
       "hidden": [],
       "layout": "rooms"
     },
-    "security": {
-      "connect_allow": []
-    },
     "revien": {
       "enabled": true,
       "url": "http://127.0.0.1:7437",
@@ -382,9 +379,6 @@
     "ui": {
       "hidden": [],
       "layout": "rooms"
-    },
-    "security": {
-      "connect_allow": []
     },
     "revien": {
       "enabled": true,

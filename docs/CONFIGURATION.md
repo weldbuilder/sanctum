@@ -804,14 +804,6 @@ See [PLUGINS.md](PLUGINS.md), including "Where to put the house".
 |---|---|---|
 | `origins` | `[]` | Any origin a browser opens the app from. The live connection is refused silently (the header shows *Disconnected*) when the browser's origin is missing; the raw Tailscale IP and the `.ts.net` name are two different origins. Loopback, and `http://<server.host>:<port>` when `server.host` is not loopback, are always allowed. |
 
-### `security` — outside sites the page may talk to
-
-| Key | Default | Meaning |
-|---|---|---|
-| `connect_allow` | `[]` | A list of `https://host` origins added to the page's `connect-src` (what the page's own code may fetch or open a connection to), and to nothing else: not the scripts, images, fonts or frames. Each entry is `https://` and a host, with no wildcard, path, port or login, and not an IP address (or anything a browser reads as one, such as `0x7f.0.0.1` or a name ending in a number) or `localhost`; at most 20. A tenant cannot save it: it is the operator's. |
-
-It is empty, and nothing in Sanctum uses it yet: it exists so that a later feature of the page (or you) can be allowed to reach one named site without loosening the policy for everything. It is read when the server starts, so restart after changing it (Settings does not show it). A bad entry in a hand-edited file is dropped alone, with one line in the log; saving one through the preferences route is refused and names it. This is the page's own policy: your companion's web access (its browser, its tools) is a different thing and is not touched by it. `security` is process-wide and is not inherited by tenants.
-
 ### `updates` — the newer-version notice and the in-app update
 
 | Key | Default | Meaning |

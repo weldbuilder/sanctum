@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { identityPlaceholders } from './blanks.js';
+import { identityPlaceholders } from '../../../../../scripts/setup-lib.mjs';
 import { isIdentityName, readFolder, renderIdentity } from './source.js';
 import { digestOfFiles, hashEntries, walkTree } from '../plugin-ratify.js';
 

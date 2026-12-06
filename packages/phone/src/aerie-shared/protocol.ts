@@ -14,40 +14,6 @@ export interface CommandRegistryEntry {
   clientOnly?: boolean;  // true = handled in frontend, no server round-trip
 }
 
-// --- Client -> Server ---
-
-export type ClientMessage =
-  | { type: 'message'; threadId: string; content: string; contentType: 'text' | 'image' | 'audio' | 'file' | 'sticker'; replyToId?: string; metadata?: Record<string, unknown> }
-  | { type: 'read'; threadId: string; beforeId: string }
-  | { type: 'switch_thread'; threadId: string }
-  | { type: 'create_thread'; name: string; threadType: 'named'; companionIds?: string[] }
-  | { type: 'voice_start'; mimeType?: string; mode?: 'dictation' | 'conversation'; recordingId?: string }
-  | { type: 'voice_audio'; data: string; recordingId?: string }
-  | { type: 'voice_stop'; recordingId?: string }
-  | { type: 'voice_cancel'; recordingId?: string }
-  | { type: 'voice_interrupt' }
-  | { type: 'voice_mode'; enabled: boolean }
-  | { type: 'sync'; lastSeenSequence: number; threadId: string }
-  | { type: 'ping' }
-  | { type: 'request_status' }
-  | { type: 'canvas_create'; title: string; contentType: 'markdown' | 'code' | 'text' | 'html'; language?: string; threadId?: string }
-  | { type: 'canvas_update'; canvasId: string; content: string }
-  | { type: 'canvas_update_title'; canvasId: string; title: string }
-  | { type: 'canvas_delete'; canvasId: string }
-  | { type: 'canvas_list' }
-  | { type: 'add_reaction'; messageId: string; emoji: string }
-  | { type: 'remove_reaction'; messageId: string; emoji: string }
-  | { type: 'pin_thread'; threadId: string }
-  | { type: 'unpin_thread'; threadId: string }
-  | { type: 'visibility'; visible: boolean }
-  | { type: 'stop_generation' }
-  | { type: 'mcp_reconnect'; serverName: string }
-  | { type: 'mcp_toggle'; serverName: string; enabled: boolean }
-  | { type: 'rewind_files'; userMessageId: string; dryRun?: boolean }
-  | { type: 'command'; name: string; args?: string; threadId?: string };
-
-// --- Server -> Client ---
-
 export type ServerMessage =
   | { type: 'message'; message: Message }
   | { type: 'message_edited'; messageId: string; newContent: string; editedAt: string }
@@ -121,23 +87,4 @@ export interface StatusLine {
   setAt: string;
   /** null for their person's, which stays until their person changes it. */
   until: string | null;
-}
-
-// --- Message type guards ---
-
-export function isClientMessage(data: unknown): data is ClientMessage {
-  if (typeof data !== 'object' || data === null) return false;
-  const msg = data as Record<string, unknown>;
-  if (typeof msg.type !== 'string') return false;
-
-  const validTypes = [
-    'message', 'read',
-    'switch_thread', 'create_thread', 'voice_start', 'voice_audio',
-    'voice_stop', 'voice_cancel', 'voice_interrupt', 'voice_mode', 'sync', 'ping', 'request_status',
-    'canvas_create', 'canvas_update', 'canvas_update_title', 'canvas_delete', 'canvas_list',
-    'add_reaction', 'remove_reaction', 'pin_thread', 'unpin_thread', 'visibility',
-    'stop_generation', 'mcp_reconnect', 'mcp_toggle', 'rewind_files', 'command',
-  ];
-
-  return validTypes.includes(msg.type);
 }

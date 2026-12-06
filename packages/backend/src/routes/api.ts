@@ -130,11 +130,11 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
-import { cleanLayout, knownConnectAllow, knownHidden } from '@sanctum/shared';
+import { cleanLayout, knownHidden } from '@sanctum/shared';
 
 const warnedHidden = new Set<string>();
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
-import { memoryChoiceOf, memoryIsMixed, mergeImagegen, mergeMemory, mergeSecurity, mergeSummarizer, mergeUi } from '../services/preferences-merge-extra.js';
+import { memoryChoiceOf, memoryIsMixed, mergeImagegen, mergeMemory, mergeSummarizer, mergeUi } from '../services/preferences-merge-extra.js';
 import { resolveAll, resolveSetting } from '../services/settings/index.js';
 import { overlay } from '../../../../scripts/setup-inherit.mjs';
 import { getUsageSummary } from '../services/usage-log.js';
@@ -1897,10 +1897,6 @@ router.get('/preferences', (req, res) => {
         layout: tenancyEnabled() ? 'rooms' : (cleanLayout(e['ui.layout']) ?? 'rooms'),
         ...(tenancyEnabled() ? { layout_choice: false } : {}),
       },
-      // The outside sites the page may connect to (read at boot). A bad entry in a hand-edited file is dropped.
-      security: {
-        connect_allow: tenancyEnabled() ? [] : knownConnectAllow(e['security.connect_allow']).origins,
-      },
       // Which layer each registry key's effective value came from: 'default' | 'yaml' | 'env' | 'db' (| 'mcp_json' for the Mind URL, which the
       // companion's .mcp.json can supply). Keyed by the registry's canonical names (the yaml path where there is one), so the panel can say "from .env".
       sources,
@@ -2031,8 +2027,6 @@ router.put('/preferences', (req, res) => {
     if (memoryErr) { res.status(400).json({ error: memoryErr }); return; }
     const uiErr = mergeUi(parsed, updates, tenancyEnabled());
     if (uiErr) { res.status(400).json({ error: uiErr }); return; }
-    const securityErr = mergeSecurity(parsed, updates, tenancyEnabled());
-    if (securityErr) { res.status(400).json({ error: securityErr }); return; }
     if (updates.command_center && typeof updates.command_center.enabled === 'boolean') {
       if (!parsed.command_center) parsed.command_center = {};
       parsed.command_center.enabled = updates.command_center.enabled;

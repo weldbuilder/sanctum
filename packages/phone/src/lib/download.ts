@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 /**
  * Saving a served file to the device.
  *
@@ -23,11 +24,6 @@ function sameOriginSaveUrl(src: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** An href for a link their person taps directly (export pills, file chips). */
-export function saveHref(src: string): string {
-  return sameOriginSaveUrl(src) ?? src;
 }
 
 /** Trigger a save from code — long-press, menu action, keyboard shortcut. */

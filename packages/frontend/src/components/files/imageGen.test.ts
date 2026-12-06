@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { clipPrompt, PICTURES_NEEDS_SETUP, generateError, readGenerated, shareError, statusReason } from './imageGen';
+import { clipPrompt, generateError, readGenerated, shareError, statusReason } from './imageGen';
 
 describe('image generation helpers', () => {
 
@@ -64,12 +63,5 @@ describe('image generation helpers', () => {
   it('clips a prompt to one line', () => {
     expect(clipPrompt('a\n  b')).toBe('a b');
     expect(clipPrompt('x'.repeat(100), 10)).toBe('xxxxxxxxx…');
-  });
-});
-
-describe('the Generate button area says what the status endpoint says', () => {
-  it('the not-configured line is the backend hint for pictures, word for word', () => {
-    const backend = readFileSync(new URL('../../../../backend/src/services/setup-status.ts', import.meta.url), 'utf8');
-    expect(backend).toContain(`'${PICTURES_NEEDS_SETUP}'`);
   });
 });

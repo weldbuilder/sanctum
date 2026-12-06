@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { identityLine, type SetupItem } from './setupStatus';
+import type { SetupItem } from '@sanctum/shared';
+import { identityLine } from './setupStatus';
 
 const id = (over: Partial<SetupItem> = {}): SetupItem => ({ id: 'identity', label: 'Identity', state: 'needs_setup', hint: "Your companion's identity file still has blanks to fill in.", settings_tab: 'you', blanks: ['their name', 'your name', 'a line', 'a fourth'], ...over });
 

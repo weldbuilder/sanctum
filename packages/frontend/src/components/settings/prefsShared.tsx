@@ -49,7 +49,6 @@ export interface Preferences {
   command_center?: { enabled?: boolean };
   /** What shows (`hidden`) and the layout choice; `layout_choice: false` is how a tenant host says the choice is not offered. */
   ui?: { hidden?: string[]; layout?: string; layout_choice?: boolean };
-  security?: { connect_allow?: string[] };
   auth: { has_password: boolean };
   /** One memory system at a time; the server writes revien.enabled, agent.harness_memory and agent.local_recall together. */
   memory?: MemoryChoice;
@@ -95,11 +94,11 @@ export function PrefsPending({ notSetUp, onSetup }: { notSetUp: boolean; onSetup
   );
 }
 
-/** What "save" sends: the draft without `ui` and `security`. Those save from their own controls (what shows, the layout choice) and are read-only here, so a draft
+/** What "save" sends: the draft without `ui`. It saves from its own controls (what shows, the layout choice) and is read-only here, so a draft
  *  read earlier (a second tab) can never put an old layout or hidden list back. */
-export function bodyForSaveAll(draft: Preferences): Omit<Preferences, 'ui' | 'security'> {
-  const { ui: _ui, security: _security, ...rest } = draft as Preferences & { ui?: unknown; security?: unknown };
-  return rest as Omit<Preferences, 'ui' | 'security'>;
+export function bodyForSaveAll(draft: Preferences): Omit<Preferences, 'ui'> {
+  const { ui: _ui, ...rest } = draft as Preferences & { ui?: unknown };
+  return rest as Omit<Preferences, 'ui'>;
 }
 
 export function usePreferences(base: string, reloadKey = 0) {

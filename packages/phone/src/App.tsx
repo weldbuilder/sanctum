@@ -23,7 +23,6 @@ import { GamesApp } from './components/GamesApp';
 import { ThreadSwitcher } from './components/ThreadSwitcher';
 import { AppDrawer } from './components/AppDrawer';
 import { APPS, DOCK_APPS, drawerColumnsOf, migrateAppIds, type AppDef } from './lib/apps';
-import { isNativePlatform } from './lib/native';
 import { BRAND } from './lib/brand';
 import { signedInFrom } from './lib/signed-in';
 import { THEMES, liveTheme, PALETTE_TILES, contrastTextColor, onAccentInk, resolveThemeColors, themeRadiusPx, shapeVarsFor, setLivePalette, paletteVars, flattenOver, selectedFill, fitForWhite, nightUserStops } from './lib/theme';
@@ -845,12 +844,7 @@ export default function App() {
   // way out and closing the app underneath it would be answering the wrong door.
   useEffect(() => {
     const insideApp = osState !== 'locked' && osState !== 'home' && osState !== 'appdrawer';
-    // In the APK the SYSTEM takes an edge swipe before the WebView ever sees a
-    // pointer — Android's gesture navigation owns both edges and turns the swipe
-    // into a back event, which the listener below answers. So this one is for a
-    // browser, where no such gesture exists. Running both would mean two things
-    // answering one swipe.
-    if (isNativePlatform()) return;
+    // A browser has no system edge-swipe back, so this answers it.
     if (!insideApp || showSettings) return;
     let start: { x: number; y: number; at: number } | null = null;
     const down = (e: PointerEvent) => {

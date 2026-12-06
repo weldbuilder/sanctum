@@ -60,7 +60,6 @@ function makeConfig(overrides: Partial<SanctumConfig> = {}): SanctumConfig {
     },
     cors: { origins: [] },
     ui: { hidden: [], layout: 'rooms' },
-    security: { connect_allow: [] },
     revien: { enabled: false, url: 'http://127.0.0.1:7437', recall_limit: 6, timeout_ms: 2500 },
     updates: { check: false, repo: '', branch: 'main' },
   };

@@ -5,7 +5,7 @@ import { useSetupStatus } from './setupStatus';
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m }; };
 const answer = (hidden: string[]) => vi.fn().mockResolvedValue({ ok: true, json: async () => ({ ui: { hidden }, items: [] }) });
 
-beforeEach(() => { useHidden.setState({ ids: [], loaded: false, confirmed: false, fetchedAt: 0 }); useSetupStatus.setState({ items: null, fetchedAt: 0, loading: false }); });
+beforeEach(() => { useHidden.setState({ ids: [], confirmed: false, fetchedAt: 0 }); useSetupStatus.setState({ items: null, fetchedAt: 0, loading: false }); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe('the hidden list: the server is the truth, this browser keeps a first-paint hint', () => {
@@ -25,7 +25,7 @@ describe('the hidden list: the server is the truth, this browser keeps a first-p
     expect(ls.m.get('sanctum.hidden')).toBe(JSON.stringify(['files']));
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('x'); }, setItem: () => { throw new Error('x'); } });
     await useHidden.getState().refresh(true);
-    expect(useHidden.getState().loaded).toBe(true);
+    expect(useHidden.getState().confirmed).toBe(true);
   });
   it('does not ask again inside the stale time unless forced; both lists follow the same rule', async () => {
     vi.stubGlobal('localStorage', mem());
@@ -49,7 +49,7 @@ describe('the hidden list: the server is the truth, this browser keeps a first-p
     expect(useHidden.getState().confirmed).toBe(false);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
     await useHidden.getState().refresh(true);
-    expect(useHidden.getState()).toMatchObject({ loaded: true, confirmed: false, ids: ['files'] });
+    expect(useHidden.getState()).toMatchObject({ confirmed: false, ids: ['files'] });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
     await useHidden.getState().refresh(true);
     expect(useHidden.getState().confirmed).toBe(false);

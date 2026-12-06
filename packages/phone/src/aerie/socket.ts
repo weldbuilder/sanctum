@@ -784,27 +784,6 @@ function handleMessage(event: MessageEvent): void {
   }
 }
 
-/**
- * Forget everything the app is showing that belonged to the PREVIOUS model.
- *
- * Both the rate-limit banner and the context readout describe a provider, and
- * nothing was ever telling the phone when their person changed which provider
- * answers them. Switching to Claude with plenty of window left once kept the banner up,
- * because it clears on a timer set for the moment the OLD account's limit
- * resets — eight hours out, that time. It looked stale; it was
- * doing exactly what it had been told by a fact that had stopped applying.
- *
- * A hard refresh cleared it because this state only lives in memory. This is
- * the same clear, without the refresh.
- */
-export function clearProviderScopedState(): void {
-  if (rateLimitTimeout) {
-    clearTimeout(rateLimitTimeout);
-    rateLimitTimeout = null;
-  }
-  setState({ rateLimitInfo: null, contextUsage: null });
-}
-
 export function connect(): void {
   enabled = true;
   if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;

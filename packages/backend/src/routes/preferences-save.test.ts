@@ -146,6 +146,13 @@ describe('ui.hidden: what the person has hidden', () => {
       const res = await putRaw({ ui: { hidden: bad } });
       expect(res.status, JSON.stringify(bad)).toBe(400);
     }
+    // An entry that is not text is refused as a bad list (a deeply nested one used to crash the save), and never named as an id.
+    const deep = '['.repeat(20_000) + ']'.repeat(20_000);
+    for (const body of ['[["files"]]', `[${deep}]`]) {
+      const res = await fetch(`${base}/preferences`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: `{"ui":{"hidden":${body}}}` });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('ui.hidden must be a list of ids');
+    }
     expect(readFileSync(file(), 'utf8')).toBe(YAML);
     const res = await putRaw({ ui: { hidden: ['home'] } });
     expect((await res.json()).error).toContain('"home" is not something that can be hidden');
@@ -371,39 +378,5 @@ describe('ui.layout: which layout the app opens in', () => {
   it('a hand-edited value that is not a layout reads as the rooms', async () => {
     writeFileSync(file(), YAML + 'ui:\n  layout: tablet\n');
     expect((await get('/preferences')).ui.layout).toBe('rooms');
-  });
-});
-
-describe('security.connect_allow: outside sites the page may talk to', () => {
-  it('is empty by default, and an echo of that writes nothing', async () => {
-    const draft = await get('/preferences');
-    expect(draft.security).toEqual({ connect_allow: [] });
-    expect((await put({ security: draft.security, identity: draft.identity })).written).toEqual([]);
-  });
-
-  it('writes a clean list in the order given, and reads it back', async () => {
-    const r = await put({ security: { connect_allow: ['https://b.example.com', 'https://A.example.com', 'https://b.example.com'] } });
-    expect(r.written).toEqual(['security.connect_allow']);
-    expect((yaml.load(readFileSync(file(), 'utf8')) as any).security.connect_allow).toEqual(['https://b.example.com', 'https://a.example.com']);
-    expect((await get('/preferences')).security.connect_allow).toEqual(['https://b.example.com', 'https://a.example.com']);
-  });
-
-  it('refuses a wildcard, a path, a port, a non-https address, a non-list and more than 20, naming the entry, and writes nothing', async () => {
-    const tries: Array<[unknown, RegExp]> = [
-      [['https://*.example.com'], /\*\.example\.com/], [['https://example.com/x'], /example\.com\/x/], [['https://example.com:8443'], /8443/],
-      [['http://example.com'], /http:\/\/example\.com/], ['https://example.com', /must be a list/],
-      [Array.from({ length: 21 }, (_, i) => `https://h${i}.example.com`), /more than 20/],
-    ];
-    for (const [value, message] of tries) {
-      const r = await fetch(`${base}/preferences`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ security: { connect_allow: value } }) });
-      expect(r.status, JSON.stringify(value).slice(0, 40)).toBe(400);
-      expect(((await r.json()) as any).error).toMatch(message);
-    }
-    expect(readFileSync(file(), 'utf8')).toBe(YAML);
-  });
-
-  it('a bad entry in a hand-edited file is dropped alone', async () => {
-    writeFileSync(file(), YAML + 'security:\n  connect_allow:\n    - https://a.example.com\n    - nope\n');
-    expect((await get('/preferences')).security.connect_allow).toEqual(['https://a.example.com']);
   });
 });

@@ -14,7 +14,8 @@ import { migrateAppIds } from './apps';
 import { KNOWN_THEME_IDS } from './use-app-theme';
 import { guardTheme } from './theme-guard';
 import { inlineWallpapers, swapWallpapers } from './wallpaper-files';
-import { keepLocalPictures, leaveOutInlinePictures } from './local-pictures';
+import { leaveOutInlinePictures } from '@sanctum/shared';
+import { keepLocalPictures } from './local-pictures';
 import { makeSyncNotifier } from './sync-notice';
 import type { AppSettings, AppTheme, ContactProfile } from '../types';
 

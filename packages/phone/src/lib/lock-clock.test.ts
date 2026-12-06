@@ -1,7 +1,8 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused weather code removed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { minuteInWords, homeClockLookOf, ageLabel, clampClockAt, clockParts, firstSpokenLine, lockClockAtOf, lockFaceOf, lockHiddenOf, lockPositionOf, lockShortcutsOf, lockShowOf, lockSizeOf, lockWeatherAtOf, unreadSummary, withClockAt, withHidden } from './lock-clock.js';
+import { minuteInWords, homeClockLookOf, ageLabel, clockParts, firstSpokenLine, lockClockAtOf, lockFaceOf, lockHiddenOf, lockPositionOf, lockShortcutsOf, lockShowOf, lockSizeOf, unreadSummary, withHidden } from './lock-clock.js';
 
 test('both pieces show until their person tucks one away, and either comes back', () => {
   assert.deepEqual([...lockHiddenOf(undefined)], []);
@@ -11,37 +12,12 @@ test('both pieces show until their person tucks one away, and either comes back'
   assert.deepEqual(withHidden(['weather'], 'clock', true), ['clock', 'weather']);
 });
 
-test('the weather pill sits in its corner until their person drags it', () => {
-  assert.equal(lockWeatherAtOf(undefined), null);
-  assert.equal(lockWeatherAtOf({ x: 'top', y: 1 }), null);
-  assert.deepEqual(lockWeatherAtOf({ x: 0.2, y: 0.9 }), { x: 0.2, y: 0.9 });
-  assert.deepEqual(lockWeatherAtOf({ x: -1, y: 3 }), { x: 0, y: 1 });
-});
-
 test('a face never dragged stays in its own place, and a dragged one keeps its spot', () => {
   assert.equal(lockClockAtOf(undefined, 'classic'), null);
   assert.equal(lockClockAtOf({ classic: { x: 'left', y: 0.3 } }, 'classic'), null);
   assert.deepEqual(lockClockAtOf({ classic: { x: 0.25, y: 0.7 } }, 'classic'), { x: 0.25, y: 0.7 });
   assert.equal(lockClockAtOf({ classic: { x: 0.25, y: 0.7 } }, 'stacked'), null);
   assert.deepEqual(lockClockAtOf({ dateline: { x: 1.4, y: -2 } }, 'dateline'), { x: 1, y: 0 });
-});
-
-test("setting one face's spot leaves the others, and null puts it back", () => {
-  const both = withClockAt({ stacked: { x: 0.5, y: 0.2 } }, 'classic', { x: 0.4, y: 0.6 });
-  assert.deepEqual(both, { stacked: { x: 0.5, y: 0.2 }, classic: { x: 0.4, y: 0.6 } });
-  assert.deepEqual(withClockAt(both, 'classic', null), { stacked: { x: 0.5, y: 0.2 } });
-  assert.deepEqual(withClockAt(undefined, 'dateline', null), {});
-});
-
-test('a dragged clock stays wholly on the screen', () => {
-  // A 200 x 100 clock on a 400 x 800 screen, dragged off the top left corner.
-  assert.deepEqual(clampClockAt(-50, -50, 200, 100, 400, 800), { x: 0.25, y: 50 / 800 });
-  // Dragged off the bottom right corner.
-  assert.deepEqual(clampClockAt(900, 900, 200, 100, 400, 800), { x: 0.75, y: 750 / 800 });
-  // Somewhere in the open it lands where the finger left it.
-  assert.deepEqual(clampClockAt(200, 400, 200, 100, 400, 800), { x: 0.5, y: 0.5 });
-  // A clock as wide as the screen can only go up and down.
-  assert.equal(clampClockAt(10, 400, 400, 100, 400, 800).x, 0.5);
 });
 
 test('the stacked face reads the hour in two digits over the minute', () => {

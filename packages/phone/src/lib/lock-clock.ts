@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused weather code removed.
 // What the lock screen's clock says, apart from how it is drawn. Kept free of
 // imports so it can be tested without the app around it.
 
@@ -11,27 +12,6 @@ export type LockSize = 'xs' | 's' | 'm' | 'l' | 'xl';
 /** Smallest to largest, the way Settings shows them (Extra small and Extra
  *  large came Nov 8 2026, with the grid). */
 export const LOCK_SIZES: readonly LockSize[] = ['xs', 's', 'm', 'l', 'xl'];
-
-/** How the weather looks on the lock screen. Unset is the pill it has always been. */
-export type LockWeatherLook = 'pill' | 'line' | 'big' | 'card';
-export const LOCK_WEATHER_LOOKS: readonly LockWeatherLook[] = ['pill', 'line', 'big', 'card'];
-export function lockWeatherLookOf(value: unknown): LockWeatherLook {
-  return typeof value === 'string' && (LOCK_WEATHER_LOOKS as readonly string[]).includes(value) ? value as LockWeatherLook : 'pill';
-}
-
-/** The sky in a word or two, off the Open-Meteo weather code. */
-export function weatherWord(code: number): string {
-  if (code <= 1) return 'Clear';
-  if (code === 2) return 'Partly cloudy';
-  if (code === 3) return 'Cloudy';
-  if (code <= 48) return 'Fog';
-  if (code <= 57) return 'Drizzle';
-  if (code <= 67) return 'Rain';
-  if (code <= 77) return 'Snow';
-  if (code <= 82) return 'Showers';
-  if (code <= 86) return 'Snow showers';
-  return 'Storms';
-}
 
 /** The face to draw. Anything unset or unknown is today's clock, so nothing
  *  on the lock screen moves until their person picks a face. */
@@ -81,12 +61,6 @@ export function lockClockAtOf(value: unknown, face: LockFace): ClockAt | null {
   return spotOf((value as Record<string, unknown>)[face]);
 }
 
-/** Where the weather pill was dragged. One spot for every face that shows the
- *  pill; null is its own corner, top right. */
-export function lockWeatherAtOf(value: unknown): ClockAt | null {
-  return spotOf(value);
-}
-
 export type LockPiece = 'clock' | 'weather';
 
 /** What their person has tucked away off the lock screen (drag it up to the top
@@ -103,30 +77,6 @@ export function withHidden(value: unknown, piece: LockPiece, hidden: boolean): L
   const set = lockHiddenOf(value);
   if (hidden) set.add(piece); else set.delete(piece);
   return (['clock', 'weather'] as LockPiece[]).filter((p) => set.has(p));
-}
-
-/** The settings map with this face's spot set, or taken away when null so
- *  the face goes back to its own place. The other faces keep theirs. */
-export function withClockAt(value: unknown, face: LockFace, at: ClockAt | null): Partial<Record<LockFace, ClockAt>> {
-  const next: Partial<Record<LockFace, ClockAt>> = {};
-  for (const f of LOCK_FACES) {
-    const kept = lockClockAtOf(value, f);
-    if (kept) next[f] = kept;
-  }
-  if (at) next[face] = { x: unit(at.x), y: unit(at.y) }; else delete next[face];
-  return next;
-}
-
-/** A dragged clock's middle, in pixels, kept far enough in that the whole
- *  clock stays on the screen, and answered in fractions of the screen. A
- *  clock wider or taller than the screen is held at the middle that way. */
-export function clampClockAt(cx: number, cy: number, boxW: number, boxH: number, frameW: number, frameH: number): ClockAt {
-  const keep = (c: number, box: number, frame: number) => {
-    if (frame <= 0) return 0.5;
-    if (box >= frame) return 0.5;
-    return Math.min(frame - box / 2, Math.max(box / 2, c)) / frame;
-  };
-  return { x: keep(cx, boxW, frameW), y: keep(cy, boxH, frameH) };
 }
 
 export interface ClockParts {

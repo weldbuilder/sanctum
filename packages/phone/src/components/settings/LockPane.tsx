@@ -6,7 +6,7 @@ import { APPS } from "../../lib/apps";
 import { cn } from "../../lib/utils";
 import { LockPreview } from "../LockClock";
 import { lockCardBacksOf, lockCardsOf, type LockCardChoice } from "../../lib/lock-cards";
-import { lockClockAtOf, lockFaceOf, lockHiddenOf, lockPositionOf, lockShortcutsOf, lockShowOf, lockSizeOf, withHidden, type LockFace, type LockPiece, type LockShow, type LockSize } from "../../lib/lock-clock";
+import { lockClockAtOf, lockFaceOf, lockHiddenOf, lockShortcutsOf, lockShowOf, lockSizeOf, withHidden, type LockFace, type LockPiece, type LockShow, type LockSize } from "../../lib/lock-clock";
 import type { SettingsState } from './use-settings-state';
 
 export function LockPane({ s }: { s: SettingsState }) {
@@ -15,7 +15,6 @@ export function LockPane({ s }: { s: SettingsState }) {
     <>
     {(() => {
       const face = lockFaceOf(theme.lockFace);
-      const position = lockPositionOf(theme.lockClockPosition);
       const size = lockSizeOf(theme.lockClockSize);
       const wallpaper = theme.lockScreenWallpaper || theme.wallpaper;
       // Set once this face's clock, or the weather, has been dragged
@@ -118,7 +117,7 @@ export function LockPane({ s }: { s: SettingsState }) {
                   className="rounded-[18px] p-[3px]"
                   style={{ background: face === f.id ? 'var(--aerie-selected-fill)' : 'transparent' }}
                 >
-                  <LockPreview face={f.id} position={position} size={size} wallpaper={wallpaper} width={88} at={lockClockAtOf(theme.lockClockAt, f.id)} />
+                  <LockPreview face={f.id} size={size} wallpaper={wallpaper} width={88} />
                 </span>
                 <span className={chip(face === f.id)} style={chipStyle(face === f.id)}>{f.label}</span>
                 <span className={cn("text-[10px] leading-snug", colors.textMuted)}>{f.hint}</span>

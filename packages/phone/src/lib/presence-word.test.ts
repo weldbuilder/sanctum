@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { HOME_WORD, cardStatus, headerWord } from './presence-word';
+import { HOME_WORD, headerWord } from './presence-word';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -13,14 +13,6 @@ test('the word is Home unless a bell that has one is running', () => {
   assert.equal(headerWord({ word: null, companions: [] }), 'Home');
   assert.equal(headerWord({ word: '   ', companions: [] }), 'Home', 'an empty word is no word');
   assert.equal(headerWord({ word: 'On a date', companions: ['birch', 'willow', 'cedar'] }), 'On a date');
-});
-
-test('a contact card says the bell\'s word while it is up for them, and their own otherwise', () => {
-  const date = { word: 'On a date', companions: ['birch', 'willow', 'cedar'] };
-  assert.equal(cardStatus('birch', 'Home', date), 'On a date', 'one of the bell\'s owners');
-  assert.equal(cardStatus('sol', 'Home', date), 'Home', 'a companion the bell is not for keeps their own');
-  assert.equal(cardStatus('willow', 'Home', { word: 'Out', companions: [] }), 'Out', 'a bell that belongs to the house is on every card');
-  assert.equal(cardStatus('cedar', 'Home', { word: null, companions: ['cedar'] }), 'Home', 'with no word up, their own');
 });
 
 test('the dot is off the faces, under them with the word, and pulses only while one of us is working or writing', () => {

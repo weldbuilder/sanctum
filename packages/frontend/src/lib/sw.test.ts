@@ -39,7 +39,10 @@ describe('the rooms service worker', () => {
   it('a path that merely starts with p is still the rooms', () => {
     expect(decide('https://sanctum.test/pets', 'navigate')).toBe('answered');
   });
-  it('its cache name moved on, so the old worker is replaced', () => {
+  it('its cache name moved on, so the old worker is replaced, and it is not the skins cache (whose eviction would drop the shell)', () => {
     expect(source).toMatch(/CACHE_NAME = 'sanctum-shell-v32'/);
+    const skins = /SKINS_CACHE = '([^']+)'/.exec(source)?.[1];
+    expect(skins).toBeTruthy();
+    expect(skins).not.toBe('sanctum-shell-v32');
   });
 });

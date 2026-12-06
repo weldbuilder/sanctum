@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 export const createImage = (url: string): Promise<HTMLImageElement> =>
   new Promise((resolve, reject) => {
     const image = new Image()
@@ -7,10 +8,6 @@ export const createImage = (url: string): Promise<HTMLImageElement> =>
     image.setAttribute('crossOrigin', 'anonymous')
     image.src = url
   })
-
-export function getRadianAngle(degreeValue: number) {
-  return (degreeValue * Math.PI) / 180
-}
 
 export default async function getCroppedImg(
   imageSrc: string,

@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 /**
  * Ask the gallery for a small copy of a picture.
  *
@@ -31,21 +32,4 @@ export function thumbSrc(src: string | undefined, width: ThumbWidth): string {
   // Something already parameterised (a download link, say) is left alone.
   if (src.includes('?')) return src;
   return `${src}?w=${width}`;
-}
-
-/**
- * The same ask, for a reference drawer image.
- *
- * A reference URL always arrives already carrying ?v=, so thumbSrc refuses it
- * by the rule above — and that rule is worth keeping, so this is its own door
- * rather than a loosening of that one. The refs panel draws every drawer in
- * the house at about a hundred pixels; it was decoding the originals to do it,
- * which made that one screen heavy enough that the Android file picker could
- * get the whole app killed behind it.
- */
-export function refThumbSrc(src: string | undefined, width: ThumbWidth): string {
-  if (!src) return '';
-  if (!src.includes('/api/studio/refs/')) return src;
-  if (/[?&]w=/.test(src)) return src;
-  return `${src}${src.includes('?') ? '&' : '?'}w=${width}`;
 }

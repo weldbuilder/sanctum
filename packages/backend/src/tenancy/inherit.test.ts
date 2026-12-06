@@ -62,8 +62,8 @@ describe('what a person hid (ui.hidden)', () => {
     expect(INHERIT_TABLE.find((r) => r.paths.includes('ui'))?.inherit).toBe(false);
     expect(inheritedBase({ ui: { hidden: ['mind', 'files'] }, tools: { x: 1 } })).toEqual({ tools: { x: 1 } });
   });
-  it('the layout choice (ui.layout) goes with it, and the connect allow list (security) is the process\'s own', () => {
-    expect(inheritedBase({ ui: { layout: 'phone' }, security: { connect_allow: ['https://example.com'] }, tools: { x: 1 } })).toEqual({ tools: { x: 1 } });
+  it('the layout choice (ui.layout) goes with it', () => {
+    expect(inheritedBase({ ui: { layout: 'phone' }, tools: { x: 1 } })).toEqual({ tools: { x: 1 } });
   });
 });
 

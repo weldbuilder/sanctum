@@ -35,15 +35,6 @@ export function useAppName(): (app: AppDef) => string {
 
 export const DOCK_APPS = APPS.filter((a) => a.dock);
 
-export const CATEGORY_ORDER: AppDef['category'][] = ['Companion', 'Tools', 'Fun', 'System'];
-
-export function appsByCategory(): Array<{ category: AppDef['category']; apps: AppDef[] }> {
-  return CATEGORY_ORDER.map((category) => ({
-    category,
-    apps: APPS.filter((a) => a.category === category),
-  })).filter((g) => g.apps.length > 0);
-}
-
 // --- Custom drawer layout, persisted in localStorage. ----------------------
 //
 // The drawer is a sparse grid: each slot holds either an app id or null
