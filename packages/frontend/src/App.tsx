@@ -1,4 +1,4 @@
-import { commandCenterOn, forgetCommandCenterAnswer } from './lib/commandCenterOn';
+import { onPreferencesSaved, refreshFromServer } from './lib/preferencesRound';
 import React, { Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, NavLink, useLocation } from 'react-router-dom';
 import { ChatView } from './components/ChatView';
@@ -16,7 +16,7 @@ import { useAuthStore } from './store/auth';
 import { useMindStore } from './store/mind';
 import { useThemeStore } from './store/theme';
 import { ConfirmProvider } from './components/ConfirmDialog';
-import { BASE, COMPANION_PREFIX } from './lib/base';
+import { COMPANION_PREFIX } from './lib/base';
 import { Hallway } from './components/Hallway';
 import { RouteErrorBoundary } from './components/RouteErrorBoundary';
 import { HiddenNote, SETUP_CSS, SetupDot, SetupNotice } from './components/SetupDot';
@@ -653,15 +653,12 @@ function AppShell() {
   // What is set up and what the person hid: read once when the app opens, again when the window comes back to the front (after a short stale time),
   // after any preferences save, and on leaving Settings. Never on every move between screens.
   useEffect(() => {
-    // Hidden first: its read is the one request the layout and the Command Center then share (lib/readPreferences.ts).
-    const refresh = (force: boolean) => { void useHidden.getState().refresh(force); void useLayout.getState().refresh(); void commandCenterOn(BASE); void useSetupStatus.getState().refresh(force); };
-    refresh(true);
-    const onFocus = () => { if (document.visibilityState === 'visible') refresh(false); };
-    const onSaved = () => { forgetCommandCenterAnswer(); refresh(true); };
+    refreshFromServer(true);
+    const onFocus = () => { if (document.visibilityState === 'visible') refreshFromServer(false); };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
-    window.addEventListener(PREFS_SAVED_EVENT, onSaved);
-    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener(PREFS_SAVED_EVENT, onSaved); };
+    window.addEventListener(PREFS_SAVED_EVENT, onPreferencesSaved);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener(PREFS_SAVED_EVENT, onPreferencesSaved); };
   }, []);
   // The person chose the phone layout: a load that began at / goes to /p/, once the server has confirmed the choice (never a browser hint).
   const layoutChoice = useLayout(s => s.atLoad) ?? 'rooms';
