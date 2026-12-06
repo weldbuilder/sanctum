@@ -176,7 +176,12 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
 
 /** The sentence for a reason; the server's own wording and any provider text are never shown. */
 export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
-  return reason ? VOICE_END_NOTICES[reason] ?? null : null;
+  return isVoiceEndReason(reason) ? VOICE_END_NOTICES[reason] : null;
+}
+
+/** A string that is one of the table's own keys (not 'toString' and the like, and not a non-string whose text looks like one). */
+function isVoiceEndReason(x: unknown): x is VoiceEndReason {
+  return typeof x === 'string' && Object.prototype.hasOwnProperty.call(VOICE_END_NOTICES, x);
 }
 
 export interface TranscriptionView {
@@ -190,6 +195,6 @@ export interface TranscriptionView {
 export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string; recordingId?: string }): TranscriptionView {
   if (m.status === 'processing') return { status: 'processing', text: null, error: null, reason: null };
   if (m.status === 'complete') return { status: 'complete', text: m.text ?? null, error: null, reason: null };
-  const reason = typeof VOICE_END_NOTICES[m.reason as VoiceEndReason] === 'string' ? (m.reason as VoiceEndReason) : null;
+  const reason = isVoiceEndReason(m.reason) ? m.reason : null;
   return { status: 'error', text: null, error: m.error ?? 'Transcription failed', reason };
 }

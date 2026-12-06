@@ -14,7 +14,9 @@ describe('transcriptionFromStatus', () => {
   it('drops a reason it has no sentence for, and processing and complete carry none', () => {
     expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'weird' }).reason).toBeNull();
     expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: 'toString' }).reason).toBeNull();
-    expect(voiceEndedNotice('whatever' as never)).toBeNull();
+    expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: ['idle'] as never }).reason).toBeNull();
+    expect(transcriptionFromStatus({ status: 'error', error: 'x', reason: { toString: () => 'idle' } as never }).reason).toBeNull();
+    for (const bad of ['whatever', 'toString', 'constructor', '__proto__', 'hasOwnProperty']) expect(voiceEndedNotice(bad as never), bad).toBeNull();
     expect(transcriptionFromStatus({ status: 'processing' })).toEqual({ status: 'processing', text: null, error: null, reason: null });
     expect(transcriptionFromStatus({ status: 'complete', text: 'hi Sam' })).toEqual({ status: 'complete', text: 'hi Sam', error: null, reason: null });
   });
