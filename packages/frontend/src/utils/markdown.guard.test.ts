@@ -84,6 +84,9 @@ describe('the guard', () => {
       '100,000 short lines': '> x\n'.repeat(100_000),
       '20,000 lines that each need a backslash': ('> '.repeat(25) + 'x\n').repeat(20_000),
       '20,000 CR-separated lines that each need a backslash': ('- '.repeat(25) + 'x\r').repeat(20_000),
+      // A line scan that re-finds the next "\n" or "\r" from the line start rereads the whole text per line: seconds here.
+      '400,000 short LF lines': '> x\n'.repeat(400_000),
+      '400,000 short CR lines': '- x\r'.repeat(400_000),
       'a million spaces then a list marker': ' '.repeat(1_000_000) + '- x',
       'a million digits': '1'.repeat(1_000_000) + '. x',
     };
@@ -101,6 +104,13 @@ describe('line endings', () => {
     expect(html).toMatch(/<(ul|ol|blockquote|p)>/);
     expect(guarded('a\r' + '> '.repeat(30) + 'x')).toBe('a\r' + '> '.repeat(24) + '\\> ' + '> '.repeat(5) + 'x');
     expect(guarded('a\r\n' + '> '.repeat(30) + 'x')).toBe('a\r\n' + '> '.repeat(24) + '\\> ' + '> '.repeat(5) + 'x');
+  });
+});
+
+describe('nesting under a list item', () => {
+  it('3,000 markers indented four spaces under a list item are neutralised like any other', () => {
+    const text = '- a\n    ' + '- '.repeat(3000) + 'x';
+    expect(renderMarkdown(text)).not.toBe(escapeToHtml(text));
   });
 });
 
