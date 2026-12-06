@@ -10,6 +10,7 @@ import type {
   Thread,
   ThreadSummary,
 } from '@sanctum/shared';
+import { SOCKET_REFUSED_CODE } from '@sanctum/shared';
 import {
   getDb,
   getWebSession,
@@ -95,8 +96,7 @@ export const RATE_LIMITED_REPLY_MS = 1000;
  * passed the origin and session checks first, so a visitor who is not signed in cannot take a slot.
  */
 export const MAX_SOCKETS_PER_USER = 12;
-/** Why the 13th is refused. Plain words; the rooms app words its own sentence from the close code. */
-export const SOCKET_REFUSED_CODE = 1013;
+/** Why the 13th is refused (close code SOCKET_REFUSED_CODE). Plain words; the rooms app words its own sentence from the code. */
 export const SOCKET_REFUSED_REASON = 'Too many windows are open';
 /**
  * A socket is taken for dead (and ended to make room) only on strong evidence, and a slow link is not dead: when a 13th connection arrives and

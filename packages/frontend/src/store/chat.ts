@@ -13,6 +13,7 @@ import type {
   MindStatus,
   VoiceEndReason,
 } from '@sanctum/shared';
+import { SOCKET_REFUSED_CODE } from '@sanctum/shared';
 import { isMindStatus } from './mindStatusText';
 import { identityPush, isIdentityStatus, type IdentityStatus } from '../components/settings/identityState';
 import { BASE, COMPANION_PREFIX } from '../lib/base';
@@ -97,7 +98,6 @@ function getReconnectDelay(attempt: number): number {
  * Retrying at the usual pace would hammer the cap every second or so, so a refusal backs off much longer (10 s, 20 s, 30 s, then a minute), and the
  * person is told in the banner. The count starts again when a connection is accepted.
  */
-export const SOCKET_REFUSED_CLOSE_CODE = 1013;
 export const TOO_MANY_WINDOWS_CODE = 'too_many_windows';
 export const TOO_MANY_WINDOWS_NOTICE = 'Too many Sanctum windows are open. Close one and this one will reconnect.';
 export function getRefusedDelay(refusals: number): number {
@@ -1019,7 +1019,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       clearTimers();
       _ws = null;
       _admitted = false;
-      const refused = event?.code === SOCKET_REFUSED_CLOSE_CODE;
+      const refused = event?.code === SOCKET_REFUSED_CODE;
       if (refused) {
         _refusals++;
         set({ lastError: { code: TOO_MANY_WINDOWS_CODE, message: TOO_MANY_WINDOWS_NOTICE } });

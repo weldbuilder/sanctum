@@ -19,8 +19,9 @@ vi.mock('../config.js', async () => {
   return { ...actual, getSanctumConfig: () => h.cfg };
 });
 
+import { SOCKET_REFUSED_CODE } from '@sanctum/shared';
 import { initDb } from './db.js';
-import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, SOCKET_REFUSED_CODE, WS_MAX_PAYLOAD_BYTES, socketTuning } from './ws.js';
+import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, WS_MAX_PAYLOAD_BYTES, socketTuning } from './ws.js';
 import { createWebSession } from './db.js';
 
 const realSetTimeout = globalThis.setTimeout;
