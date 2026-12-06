@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cleanForTTS } from './tts';
-import { cleanForSpeech, limitForSpeech } from '../../../backend/src/services/speech-text';
+import { cleanForSpeech, limitForSpeech } from '@sanctum/shared';
 import { speakableText, speakableTextOrEmpty, stripFileBlocks, stripMarkdownImages, textToSend } from './read-aloud';
 import { toPhoneMessage } from '../aerie/adapter';
 
@@ -8,37 +7,6 @@ function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
-
-describe('the phone cleaner says what the server cleaner says', () => {
-  it('on the sentences the owner named', () => {
-    for (const [said, heard] of [
-      ['That is *not* what I meant', 'That is not what I meant'],
-      ['*smiles* Good morning', 'smiles, Good morning'],
-      ['2*3*4 and 5 * 3 = 15', '2*3*4 and 5 * 3 = 15'],
-      ['Price: $5\nNote: bring a coat', 'Price: $5\nNote: bring a coat'],
-      ['- apples\n---\n- 5 degrees\n+1 for that', 'apples\n- 5 degrees\n+1 for that'],
-      ['See [the\ndocs](https://example.com) now', 'See the\ndocs now'],
-      ['a\n```\nsecret\n```\nb', 'a\nb'],
-    ]) expect(cleanForTTS(said), said).toBe(heard);
-  });
-  it('on 20,000 random strings of marks, words and brackets (fixed seed)', () => {
-    const r = rng(7);
-    const parts = ['*', '**', '_', '`', '```', '[', ']', '(', ')', '!', ' ', '\t', '\n', '-', '+', '#', '>', '1', '2', 'a', 'word', 'https://x.io/a', ':', '~', '•'];
-    for (let i = 0; i < 20_000; i++) {
-      let s = '';
-      const n = Math.floor(r() * 18);
-      for (let k = 0; k < n; k++) s += parts[Math.floor(r() * parts.length)];
-      expect(cleanForTTS(s), JSON.stringify(s)).toBe(cleanForSpeech(s));
-    }
-  });
-});
-
-describe('private-use characters in a message', () => {
-  it('are taken out first, so a message cannot forge the placeholders the cleaner holds code in', () => {
-    expect(cleanForTTS('a\uE000 `b` \uE001c\uE002 *d*')).toBe('a b c d');
-    expect(cleanForTTS('x \uE0000\uE001 `secret`')).toBe('x 0 secret');
-  });
-});
 
 describe('what is speakable', () => {
   it('drops pictures and attachments, keeps the words', () => {
@@ -68,9 +36,6 @@ describe('every rule is linear (these run on every bubble that draws)', () => {
       expect(time(() => stripFileBlocks(text))).toBeLessThan(bound);
       expect(time(() => speakableText(text))).toBeLessThan(bound);
     }
-  });
-  it('the cleaner on a million marks', () => {
-    for (const text of ['*'.repeat(1_000_000), '* '.repeat(500_000), '`'.repeat(1_000_000), '_'.repeat(1_000_000)]) expect(time(() => cleanForTTS(text))).toBeLessThan(bound);
   });
 });
 

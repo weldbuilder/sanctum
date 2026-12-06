@@ -49,6 +49,7 @@ describe('what read aloud says', () => {
     expect(say('')).toBe('');
     expect(say(undefined as unknown as string)).toBe('');
     expect(say('a\uE000 `b` \uE001c\uE002 *d*')).toBe('a b c d');
+    expect(say('x \uE0000\uE001 `secret`')).toBe('x 0 secret'); // a message cannot forge the placeholder that holds code
   });
   it('keeps snake_case and a lone tilde, drops strike-through marks', () => {
     expect(say('use snake_case_name here')).toBe('use snake_case_name here');

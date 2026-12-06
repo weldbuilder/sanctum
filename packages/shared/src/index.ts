@@ -3,3 +3,4 @@ export * from './protocol.js';
 export * from './ui.js';
 export * from './voice-end.js';
 export * from './pictures.js';
+export * from './speech-text.js';

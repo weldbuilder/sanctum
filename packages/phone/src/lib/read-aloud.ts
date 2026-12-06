@@ -1,6 +1,6 @@
 // What a bubble reads aloud, and whether it has anything to read. Written for Sanctum.
 // Every rule is linear: the picture and file rules run on every bubble that draws, and a heap of brackets must not stall the thread.
-import { cleanForTTS } from './tts';
+import { cleanForSpeech } from '@sanctum/shared';
 
 /** `![alt](address)` pictures: gone, with their text (a picture is not read). Walked once, left to right. */
 export function stripMarkdownImages(text: string): string {
@@ -50,7 +50,7 @@ export function stripFileBlocks(text: string): string {
 
 /** The words of a message that can be spoken, or '' when there are none. */
 export function speakableText(content: string): string {
-  return cleanForTTS(stripFileBlocks(stripMarkdownImages(content ?? ''))).trim();
+  return cleanForSpeech(stripFileBlocks(stripMarkdownImages(content ?? ''))).trim();
 }
 
 /** The same, and never a throw: a message that cannot be cleaned simply has no read aloud, and the thread keeps drawing. */

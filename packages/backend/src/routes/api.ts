@@ -1,5 +1,4 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { cleanForSpeech, limitForSpeech } from '../services/speech-text.js';
 import { discordRouter } from './discord.js';
 import type { DiscordService } from '../services/discord/index.js';
 import type { AgentService } from '../services/agent.js';
@@ -130,7 +129,7 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
-import { cleanLayout, knownHidden } from '@sanctum/shared';
+import { cleanForSpeech, cleanLayout, knownHidden, limitForSpeech } from '@sanctum/shared';
 
 const warnedHidden = new Set<string>();
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
@@ -2339,7 +2338,7 @@ router.post('/tts', async (req, res) => {
       return;
     }
 
-    // Markup out, words kept; the input is bounded first (services/speech-text.ts)
+    // Markup out, words kept; the input is bounded first (packages/shared/src/speech-text.ts)
     const cleanText = cleanForSpeech(limitForSpeech(text));
 
     if (!cleanText) {
