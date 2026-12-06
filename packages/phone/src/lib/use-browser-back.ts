@@ -12,7 +12,6 @@
 // listener above first.
 
 import { useEffect, useRef } from 'react';
-import { isNativePlatform } from './native';
 import { runBackHandler } from './back-stack';
 
 export function useBrowserBack(
@@ -26,7 +25,6 @@ export function useBrowserBack(
   backStateRef.current = { osState, showSettings };
   const backMarkRef = useRef(false);
   useEffect(() => {
-    if (isNativePlatform()) return;
     const deep = () => {
       const st = backStateRef.current;
       return st.showSettings || (st.osState !== 'home' && st.osState !== 'locked');
