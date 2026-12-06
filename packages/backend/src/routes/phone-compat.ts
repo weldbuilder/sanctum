@@ -11,6 +11,7 @@ import { Router, type Request, type Response } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
 import { getConfig, setConfig } from '../services/db.js';
 import { identityPayload } from './api.js';
+import { leaveOutInlinePictures } from '@sanctum/shared';
 
 /** The most the stored settings blob may be (after secrets are stripped). */
 export const APP_SETTINGS_MAX_BYTES = 256 * 1024;
@@ -39,42 +40,6 @@ export function isSecretName(name: string): boolean {
   if (flat.startsWith('token')) return true;
   if (SECRET_INSIDE.some((s) => flat.includes(s))) return true;
   return flat.includes('header') && (flat.includes('auth') || flat.includes('token') || flat.includes('key'));
-}
-
-/** Inline pictures (data:image URLs) are not stored: the house keeps one small blob per install, and a wallpaper alone can be over its cap. The phone keeps them on
- *  the device that chose them. A list holding one is left out whole, and an object emptied by this goes too. */
-const INLINE_PICTURE = /^data:image\//i;
-const PICTURE_FIELDS = ['wallpaper', 'lockScreenWallpaper', 'wallpapers'];
-/** Where in the settings blob the phone keeps things on the device that chose them (the same places as packages/phone/src/lib/local-pictures.ts isDeviceLocalPath):
- *  theme.{wallpaper, lockScreenWallpaper, wallpapers}, the same three inside theme.modeWallpapers.<mode> (its slideshowEnabled switch is not a picture and syncs), and
- *  appSettings.{userAvatar, customEmojis}. Never stored here, so a second device cannot clear them. Only at these places: the same name elsewhere is an ordinary setting. */
-function isDeviceLocalPath(path: string[]): boolean {
-  const [a, b, , d] = path;
-  if (a === 'theme' && path.length === 2) return PICTURE_FIELDS.includes(b);
-  if (a === 'theme' && b === 'modeWallpapers' && path.length === 4) return PICTURE_FIELDS.includes(d);
-  if (a === 'appSettings' && path.length === 2) return b === 'userAvatar' || b === 'customEmojis';
-  return false;
-}
-function holdsPicture(v: unknown): boolean {
-  if (typeof v === 'string') return INLINE_PICTURE.test(v);
-  if (Array.isArray(v)) return v.some(holdsPicture);
-  if (v && typeof v === 'object') return Object.values(v as Record<string, unknown>).some(holdsPicture);
-  return false;
-}
-export function leaveOutPictures(value: unknown, path: string[] = []): unknown {
-  if (Array.isArray(value)) return value.map((x) => leaveOutPictures(x, path));
-  if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    const here = [...path, k];
-    if (isDeviceLocalPath(here)) continue;
-    if (typeof v === 'string' && INLINE_PICTURE.test(v)) continue;
-    if (Array.isArray(v) && v.some(holdsPicture)) continue;
-    const kept = leaveOutPictures(v, here);
-    if (kept && typeof kept === 'object' && !Array.isArray(kept) && Object.keys(kept).length === 0 && Object.keys(v as object).length > 0) continue;
-    out[k] = kept;
-  }
-  return out;
 }
 
 /** A stable slug for a companion from its name: lowercase letters and digits joined by one dash. A name with none is `companion`. */
@@ -154,7 +119,8 @@ phoneCompatRouter.put('/app-settings', authMiddleware, (req: Request, res: Respo
     res.status(400).json({ error: 'settings must be an object' });
     return;
   }
-  const clean = JSON.stringify(leaveOutPictures(stripSecrets(settings)));
+  // Pictures stay on the device that chose them: the blob is capped, and one wallpaper alone can be over it.
+  const clean = JSON.stringify(leaveOutInlinePictures(stripSecrets(settings)));
   if (Buffer.byteLength(clean, 'utf8') > APP_SETTINGS_MAX_BYTES) {
     res.status(413).json({ error: 'settings too large' });
     return;
