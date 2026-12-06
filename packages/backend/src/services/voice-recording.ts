@@ -2,6 +2,7 @@
  * One socket's voice recording: the audio held so far and the checks that decide whether a frame may join it.
  * Kept apart from ws.ts so the rules can be tested without a socket. ws.ts owns the wire; this owns the state.
  */
+import type { VoiceEndReason } from '@sanctum/shared';
 
 /** A recording that gets no audio chunk for this long is dropped and its audio freed. */
 export const VOICE_IDLE_MS = 60_000;
@@ -27,15 +28,6 @@ export const VOICE_MAX_MS = 30 * 60_000;
 export const VOICE_FRAMES_PER_MIN = 600;
 
 /**
- * Why the server ended a recording itself. The client words its own sentence from this; it never shows server text.
- * 'busy': this connection's own earlier recordings are still being turned into text and there is no room for another.
- * 'server_busy': the whole app is busy turning other recordings into text (the process limits below). 'lost': a frame named a recording this
- * connection never had (the connection dropped and came back mid-recording). 'too_fast': its frames arrived faster than the allowance.
- * 'failed': the speech provider did not turn it into text (or took too long); the audio is dropped.
- */
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed';
-
-/**
  * Most audio one SOCKET may hold at any moment: the open recording plus every finished recording still waiting for, or in, transcription.
  * Twice one recording, so a person can start dictating again while the last one is being turned into text, and no more than that.
  * A recording that would pass it is ended ('busy' when the cause is the earlier recordings, 'too_long' when it is too big alone).
@@ -45,16 +37,6 @@ export const SOCKET_AUDIO_BUDGET_BYTES = 2 * MAX_RECORDING_BYTES;
 /** The ids a client may give a recording: short, plain, no spaces. One definition, used for start, audio and stop. */
 export function validRecordingId(id: unknown): id is string {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
-}
-
-/**
- * Does a frame belong to the recording that is open? A frame that carries no id always does (older clients).
- * A frame that carries an id must carry the open recording's id, and be well formed.
- */
-export function namesOpenRecording(openId: string | undefined, given: unknown): boolean {
-  if (given === undefined) return true;
-  if (!validRecordingId(given)) return false;
-  return openId === given;
 }
 
 /**
@@ -72,9 +54,6 @@ export const PROCESS_AUDIO_BUDGET_BYTES = 3 * MAX_RECORDING_BYTES;
  * request is cancelled, the audio freed, and the client (if still there) told the recording could not be turned into text.
  */
 export const VOICE_TRANSCRIBE_TIMEOUT_MS = 300_000;
-
-/** The numbers the voice handlers read at run time. Only tests change them (a real provider timeout is too long to wait for). */
-export const voiceTuning = { transcribeMs: VOICE_TRANSCRIBE_TIMEOUT_MS };
 
 /** Audio frames of one recording that may be refused for rate (and dropped) within 60 s before the recording is ended as too fast. */
 export const VOICE_REFUSED_FRAMES_TOLERATED = 5;
@@ -156,7 +135,7 @@ export class VoiceRecording {
 
   /** Add a chunk if it belongs to the open recording. */
   audio(id: unknown, data: Buffer): void {
-    if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return; }
+    if (!this.namesOpen(id)) { this.noteUnknown(id); return; }
     if (data.length === 0) return; // empty chunks hold nothing and keep nothing alive
     if (Date.now() - this.startedAt > VOICE_MAX_MS || this.bytes + data.length > MAX_RECORDING_BYTES || this.chunks.length >= MAX_RECORDING_CHUNKS) {
       this.end('too_long');
@@ -177,7 +156,7 @@ export class VoiceRecording {
    * The caller gives what it got to `inTurn`.
    */
   stop(id: unknown): Buffer[] | null {
-    if (!this.open || !namesOpenRecording(this.id, id)) { this.noteUnknown(id); return null; }
+    if (!this.namesOpen(id)) { this.noteUnknown(id); return null; }
     if (this.chunks.length > 0 && this.inFlight && this.waiting) { this.end('busy'); return null; }
     // The whole process has room for it, or it is refused (ended 'busy', audio dropped) rather than held.
     if (this.bytes > 0 && !this.ledger.admit(this.bytes, !this.inFlight)) { this.end('server_busy'); return null; }
@@ -199,9 +178,10 @@ export class VoiceRecording {
     return 'dropped';
   }
 
-  /** Does a frame carrying this id (or none) belong to the recording that is open right now? */
+  /** Does a frame carrying this id (or none, as older clients send) belong to the recording that is open right now? An id must be well formed and match. */
   namesOpen(id: unknown): boolean {
-    return this.open && namesOpenRecording(this.id, id);
+    if (!this.open) return false;
+    return id === undefined || (validRecordingId(id) && id === this.id);
   }
 
   /**

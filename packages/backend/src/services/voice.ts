@@ -61,14 +61,14 @@ export class VoiceService {
     return !!this.humeApiKey;
   }
 
+  /** Where transcription requests go. Only tests change it (to a local stub server). */
+  whisperUrl = GROQ_WHISPER_URL;
+
   /**
    * Transcribe audio buffer using Groq-hosted Whisper API.
    * Same OpenAI-compatible format, free tier.
    * Returns the transcript text.
    */
-  /** Where transcription requests go. Only tests change it (to a local stub server). */
-  whisperUrl = GROQ_WHISPER_URL;
-
   async transcribe(audioBuffer: Buffer, mimeType: string, signal?: AbortSignal): Promise<string> {
     if (!this.groqKey) {
       throw new Error('GROQ_API_KEY not configured — cannot transcribe');

@@ -8,7 +8,7 @@
  *   - The microphone is released when the recording ends for any reason.
  *   - Every frame carries the recording's id, so the server can tell a late frame of an abandoned recording from the open one.
  */
-import type { ClientMessage } from '@sanctum/shared';
+import { VOICE_END_NOTICES, type ClientMessage, type VoiceEndReason } from '@sanctum/shared';
 
 export const CHUNK_READ_MS = 3000;
 export const STOP_WAIT_MS = 3000;
@@ -39,9 +39,6 @@ export interface VoiceSessionDeps {
 
 export class VoiceSession {
   readonly id: string;
-  /** A chunk read was given up on (it took longer than CHUNK_READ_MS or failed). */
-  gaveUp = false;
-  stopSent = false;
   finished = false;
   serverEnded = false;
   private stopping = false;
@@ -63,17 +60,16 @@ export class VoiceSession {
     if (this.finished || this.serverEnded) return;
     this.pending++;
     let settled = false;
-    const settle = (b64: string | null, gaveUp: boolean) => {
+    const settle = (b64: string | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (gaveUp) this.gaveUp = true;
       this.pending--;
       if (b64 && !this.finished && !this.serverEnded) this.deps.send({ type: 'voice_audio', data: b64, recordingId: this.id });
       this.maybeFinish();
     };
-    const timer = setTimeout(() => settle(null, true), CHUNK_READ_MS);
-    this.deps.readChunk(blob).then((b64) => settle(b64, false), () => settle(null, true));
+    const timer = setTimeout(() => settle(null), CHUNK_READ_MS);
+    this.deps.readChunk(blob).then(settle, () => settle(null));
   }
 
   /** The person tapped stop, or the screen is going away, or the recorder reported an error. */
@@ -91,7 +87,7 @@ export class VoiceSession {
     this.maybeFinish();
   }
 
-  /** The server ended the recording (idle, too long): nothing more to send, not even a stop. Release everything. */
+  /** The server ended the recording: nothing more to send, not even a stop. Release everything. */
   serverEndedRecording(): void {
     if (this.finished) return;
     this.serverEnded = true;
@@ -113,8 +109,7 @@ export class VoiceSession {
     if (this.finished) return;
     this.finished = true;
     if (this.deadline) { clearTimeout(this.deadline); this.deadline = null; }
-    if (!this.stopSent && !this.serverEnded) {
-      this.stopSent = true;
+    if (!this.serverEnded) {
       this.deps.send({ type: 'voice_stop', recordingId: this.id });
     }
     try { this.deps.releaseMic(); } catch { /* tracks already gone */ }
@@ -179,18 +174,14 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
 
 // ─── What the person is told when the server ends a recording ───────────────
 
-export type VoiceEndReason = 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed';
-
-/** Plain, kind sentences by reason. The server's own wording and any provider text are never shown. */
+/** The sentence for a reason; the server's own wording and any provider text are never shown. */
 export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
-  if (reason === 'idle') return 'The recording stopped because no sound was arriving. Tap the mic to try again.';
-  if (reason === 'too_long') return 'That recording reached the length limit, so it was stopped.';
-  if (reason === 'busy') return 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.';
-  if (reason === 'server_busy') return 'Sanctum is busy turning other recordings into text. Tap the mic to try again in a moment.';
-  if (reason === 'too_fast') return 'That recording was arriving faster than it could be taken in, so it was stopped. Tap the mic to try again.';
-  if (reason === 'failed') return 'That recording could not be turned into text. Tap the mic to try again.';
-  if (reason === 'lost') return 'The connection dropped during that recording, so it was lost. Tap the mic to try again.';
-  return null;
+  return isVoiceEndReason(reason) ? VOICE_END_NOTICES[reason] : null;
+}
+
+/** A string that is one of the table's own keys (not 'toString' and the like, and not a non-string whose text looks like one). */
+function isVoiceEndReason(x: unknown): x is VoiceEndReason {
+  return typeof x === 'string' && Object.prototype.hasOwnProperty.call(VOICE_END_NOTICES, x);
 }
 
 export interface TranscriptionView {
@@ -204,6 +195,6 @@ export interface TranscriptionView {
 export function transcriptionFromStatus(m: { status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: string; recordingId?: string }): TranscriptionView {
   if (m.status === 'processing') return { status: 'processing', text: null, error: null, reason: null };
   if (m.status === 'complete') return { status: 'complete', text: m.text ?? null, error: null, reason: null };
-  const reason = m.reason === 'idle' || m.reason === 'too_long' || m.reason === 'busy' || m.reason === 'server_busy' || m.reason === 'lost' || m.reason === 'too_fast' || m.reason === 'failed' ? m.reason : null;
+  const reason = isVoiceEndReason(m.reason) ? m.reason : null;
   return { status: 'error', text: null, error: m.error ?? 'Transcription failed', reason };
 }
