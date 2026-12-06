@@ -106,4 +106,4 @@ export {
   isVoiceRecording,
   discardOnServer,
 } from './voice-recorder';
-export type { VoiceRecordingMode, VoiceRecordingOptions } from './voice-recorder';
+export type { VoiceRecordingMode } from './voice-recorder';
