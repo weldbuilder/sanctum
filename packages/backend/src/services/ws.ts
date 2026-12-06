@@ -460,8 +460,8 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           if (data.length <= MAX_TEXT_MESSAGE_SIZE) {
             const m = JSON.parse(rawMessage) as Extract<ClientMessage, { type: 'voice_cancel' }>;
             // The open recording is thrown away; failing that, a dictation of theirs still being turned into text is stopped (nobody will read it,
-            // so it is not sent to the speech service or paid for). Anything else is counted and ignored.
-            if (!extWs.voice.cancel(m.recordingId) && !extWs.voice.abortTranscription(m.recordingId)) extWs.voice.cancelsIgnored++;
+            // so it is not sent to the speech service or paid for). Anything else is ignored in silence.
+            if (!extWs.voice.cancel(m.recordingId)) extWs.voice.abortTranscription(m.recordingId);
           }
           return;
         }

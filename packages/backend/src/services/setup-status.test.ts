@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { setupItems, revienReachable, _resetRevienCache, type SetupFacts } from './setup-status.js';
 
 const READY: SetupFacts = {
-  pictures: 'offered', voice: { enabled: true, keys: true }, stickers: 2, references: 1,
+  pictures: 'offered', voice: { enabled: true, keys: true, typing: { switch: 'unset', speechKey: true } }, stickers: 2, references: 1,
   memory: { choice: 'sanctum', revienUp: null }, mind: 'ok', browser: true,
   discord: { enabled: true, token: true, service: true, connected: true },
   telegram: { enabled: true, token: true, service: true, connected: true },
@@ -27,7 +27,7 @@ describe('setupItems', () => {
   });
 
   it('voice: the state and the sentence for each of the four combinations of the switch and the ElevenLabs keys (what the rooms read)', () => {
-    const item = (enabled: boolean, keys: boolean) => by({ voice: { enabled, keys } }, 'voice');
+    const item = (enabled: boolean, keys: boolean) => by({ voice: { enabled, keys, typing: { switch: 'unset', speechKey: true } } }, 'voice');
     expect([item(true, true).state, item(true, true).hint]).toEqual(['ready', 'Voice is on.']);
     expect([item(true, false).state, item(true, false).hint]).toEqual(['needs_setup', 'Voice is switched on but is missing its ElevenLabs key or voice id.']);
     expect([item(false, true).state, item(false, true).hint]).toEqual(['off', 'Voice has its keys but is switched off.']);
@@ -35,9 +35,9 @@ describe('setupItems', () => {
     expect(item(true, true).settings_tab).toBe('channels');
   });
   it('voice: needs setup only once it is switched on without its keys', () => {
-    expect(state({ voice: { enabled: true, keys: false } }, 'voice')).toBe('needs_setup');
-    expect(state({ voice: { enabled: false, keys: false } }, 'voice')).toBe('off');
-    expect(state({ voice: { enabled: false, keys: true } }, 'voice')).toBe('off');
+    expect(state({ voice: { enabled: true, keys: false, typing: { switch: 'unset', speechKey: true } } }, 'voice')).toBe('needs_setup');
+    expect(state({ voice: { enabled: false, keys: false, typing: { switch: 'unset', speechKey: true } } }, 'voice')).toBe('off');
+    expect(state({ voice: { enabled: false, keys: true, typing: { switch: 'unset', speechKey: true } } }, 'voice')).toBe('off');
   });
 
   it('stickers and references: counts; references wait for pictures', () => {

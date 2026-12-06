@@ -90,8 +90,6 @@ export class VoiceRecording {
   mode: VoiceMode | undefined;
   /** The audio type the client said it recorded (kept with the recording, not with the socket). */
   mime: string | undefined;
-  /** Cancels that named no open recording (a late one, or a flood): counted, never answered. */
-  cancelsIgnored = 0;
   chunks: Buffer[] = [];
   /** Bytes held in `chunks`. */
   bytes = 0;

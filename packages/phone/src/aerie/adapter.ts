@@ -147,13 +147,14 @@ export function toPhoneMessage(km: AerieMessage): PhoneMessage {
   const discordUsername = discordMeta?.discordDisplayName || discordMeta?.discordUsername;
   noteGuestAvatar(discordMeta?.discordUserId, discordMeta?.discordAvatarUrl, km.created_at);
   const attachmentTail = attachmentSentinels(km.metadata).trim();
+  const voiceNotes = voiceNotesOf(km.metadata);
   return {
     id: km.id,
     timestamp: km.created_at,
     direction,
     content: `${synthesizeContent(km)} ${attachmentTail}`.trim(),
     attachmentTail: attachmentTail || undefined,
-    voiceNotes: voiceNotesOf(km.metadata).length > 0 ? voiceNotesOf(km.metadata) : undefined,
+    voiceNotes: voiceNotes.length > 0 ? voiceNotes : undefined,
     voiceTails: voiceTailsFor(km.metadata),
     read: km.read_at ? 1 : 0,
     // A timer's reminder is the house speaking, not a companion, so it sits in

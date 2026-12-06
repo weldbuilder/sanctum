@@ -10,6 +10,7 @@ import {
 import { measureHeaderBottom } from './ErrorToast';
 import { setFloatReserve } from '../lib/float-reserve';
 import { plainVoiceError } from '../lib/voice-lines';
+import { formatClock } from '../lib/audio-safe';
 import { useVoiceAvailability, refreshVoiceAvailability, VOICE_OFF_LINE, VOICE_NO_KEY_LINE } from '../lib/voice-status';
 
 export interface DictationMicProps {
@@ -26,8 +27,6 @@ export interface DictationMicProps {
 
 /** An answer that says voice is off ends the recording its own tap started only if it comes this soon after the tap. */
 export const FIRST_SECONDS_MS = 2000;
-
-const clock = (secs: number) => `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
 
 export function DictationMic({ active, disabled, generating, colors, onWords }: DictationMicProps) {
   const transcription = useAerie((s) => s.transcription);
@@ -198,9 +197,9 @@ export function DictationMic({ active, disabled, generating, colors, onWords }: 
       </button>
       {recording && (
         <>
-          <span className={cn('flex flex-shrink-0 items-center gap-1.5 text-xs tabular-nums', colors.textMain)} role="timer" aria-label={`Recording, ${clock(seconds)}`}>
+          <span className={cn('flex flex-shrink-0 items-center gap-1.5 text-xs tabular-nums', colors.textMain)} role="timer" aria-label={`Recording, ${formatClock(seconds)}`}>
             <span className="aerie-rec-dot" aria-hidden="true" />
-            {clock(seconds)}
+            {formatClock(seconds)}
           </span>
           <button
             type="button"

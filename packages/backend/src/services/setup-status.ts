@@ -31,7 +31,7 @@ export interface ChannelFacts { enabled: boolean; token: boolean; service: boole
 
 export interface SetupFacts {
   pictures: 'offered' | 'not_configured' | 'app_write_off';
-  voice: { enabled: boolean; keys: boolean; /** What voice TYPING (dictation) needs: whether the switch was set at all, and whether the speech-to-text key is there. */ typing?: VoiceTypingFacts };
+  voice: { enabled: boolean; keys: boolean; /** What voice TYPING (dictation) needs: whether the switch was set at all, and whether the speech-to-text key is there. */ typing: VoiceTypingFacts };
   stickers: number;
   references: number;
   /** Which memory the person chose, and whether Revien answered (null when the choice is not Revien). */
@@ -240,7 +240,7 @@ export async function currentSetupStatus(src: SetupSources): Promise<{ items: Se
   const facts = await gatherFacts(src);
   // `voice_typing` is additional: the `voice` item above keeps its meaning for the rooms (the companion's voice, which needs the switch and the
   // ElevenLabs key). Dictation needs only the speech key, and an explicit "off" is the only thing that switches it off.
-  return { items: setupItems(facts), voice_typing: facts.voice.typing ?? { switch: 'unset', speechKey: true } };
+  return { items: setupItems(facts), voice_typing: facts.voice.typing };
 }
 
 /** The real sources, from the Express app's services. */
