@@ -64,35 +64,23 @@ beforeEach(() => {
 afterEach(() => { h.tenant = false; });
 
 describe('preferences in tenant mode', () => {
-  it('reports the rooms and an empty connect list, and says the layout choice is not offered', async () => {
+  it('reports the rooms, and says the layout choice is not offered', async () => {
     const draft = await get();
     expect(draft.ui.layout).toBe('rooms');
     expect(draft.ui.layout_choice).toBe(false);
-    expect(draft.security).toEqual({ connect_allow: [] });
   });
 
-  it('reports the rooms even when the tenant file already says phone, and a connect list the operator never set', async () => {
-    writeFileSync(file(), YAML + 'ui:\n  layout: phone\nsecurity:\n  connect_allow:\n    - https://a.example.com\n');
+  it('reports the rooms even when the tenant file already says phone', async () => {
+    writeFileSync(file(), YAML + 'ui:\n  layout: phone\n');
     const draft = await get();
     expect(draft.ui.layout).toBe('rooms');
     expect(draft.ui.layout_choice).toBe(false);
-    expect(draft.security.connect_allow).toEqual([]);
   });
 
   it('refuses to save the phone layout, and writes nothing', async () => {
     const r = await put({ ui: { layout: 'phone' } });
     expect(r.status).toBe(400);
     expect(((await r.json()) as any).error).toMatch(/ui\.layout/);
-    expect(readFileSync(file(), 'utf8')).toBe(YAML);
-  });
-
-  it('refuses to save a connect list, and writes nothing; an empty list is an echo and changes nothing', async () => {
-    const r = await put({ security: { connect_allow: ['https://a.example.com'] } });
-    expect(r.status).toBe(400);
-    expect(((await r.json()) as any).error).toMatch(/security\.connect_allow/);
-    expect(readFileSync(file(), 'utf8')).toBe(YAML);
-    const echo = await put({ security: { connect_allow: [] }, ui: { layout: 'rooms' } });
-    expect(echo.status).toBe(200);
     expect(readFileSync(file(), 'utf8')).toBe(YAML);
   });
 

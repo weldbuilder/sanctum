@@ -27,13 +27,13 @@ describe('PrefsPending', () => {
 });
 
 describe('bodyForSaveAll', () => {
-  it('leaves out ui and security: they save from their own controls, so a stale tab cannot undo them', () => {
-    const draft = { identity: { companion_name: 'Echo' }, ui: { hidden: ['mind'], layout: 'rooms' }, security: { connect_allow: ['https://a.example.com'] }, sources: { 'ui.layout': 'default' } };
+  it('leaves out ui: it saves from its own controls, so a stale tab cannot undo them', () => {
+    const draft = { identity: { companion_name: 'Echo' }, ui: { hidden: ['mind'], layout: 'rooms' }, sources: { 'ui.layout': 'default' } };
     const body = bodyForSaveAll(draft as never) as Record<string, unknown>;
     expect(body).toEqual({ identity: { companion_name: 'Echo' }, sources: { 'ui.layout': 'default' } });
     expect(draft.ui.layout).toBe('rooms'); // the draft itself is not touched
   });
-  it('is the draft as it was when it has neither', () => {
+  it('is the draft as it was when it has no ui', () => {
     const draft = { identity: { companion_name: 'Echo' } };
     expect(bodyForSaveAll(draft as never)).toEqual(draft);
   });

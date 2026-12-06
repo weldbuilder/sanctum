@@ -71,7 +71,6 @@ import { tenantInfoRouter } from './tenancy/info.js';
 import { companionsRouter } from './tenancy/companions.js';
 import { phoneCompatRouter } from './routes/phone-compat.js';
 import { phoneMount } from './services/phone-mount.js';
-import { knownConnectAllow } from '@sanctum/shared';
 import { announceHouseSetupCode, houseSetupRouter } from './tenancy/house-setup.js';
 import { closeHouse, houseDataDir, householdMode } from './tenancy/house.js';
 import type { TenantRuntime } from './tenancy/context.js';
@@ -151,12 +150,6 @@ for (const origin of config.cors.origins) {
   connectSrc.push(wsOrigin);
 }
 if (IS_DEV) connectSrc.push(`ws://localhost:${PORT}`);
-// Outside sites the page may talk to (security.connect_allow): added to connect-src and nothing else. A bad entry in a hand-edited file is dropped, with one line in the log.
-{
-  const allow = knownConnectAllow(config.security?.connect_allow);
-  if (allow.dropped.length) console.warn(`[config] security.connect_allow: ignoring ${allow.dropped.map((d) => JSON.stringify(d)).join(', ')} (not an https://host origin, or past the 20 allowed)`);
-  for (const origin of allow.origins) if (!connectSrc.includes(origin)) connectSrc.push(origin);
-}
 
 const browserOrigin = browserFrameOrigin(config.integrations.browser_url, config.server);
 if (config.integrations.browser_url && !browserOrigin) {
