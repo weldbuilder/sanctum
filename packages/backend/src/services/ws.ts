@@ -454,7 +454,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         }
 
         // A cancel is answered before any limiter, and never refused: it frees memory and it is a privacy action, so a cancel that names the open
-        // recording is always honoured, however busy the socket has been. Any other cancel (a flood of them, a late one) is counted and ignored in
+        // recording is always honoured, however busy the socket has been. Any other cancel (a flood of them, a late one) is ignored in
         // silence: no reply per frame, so it costs the server one small parse and nothing else.
         if (msgType === 'voice_cancel') {
           if (data.length <= MAX_TEXT_MESSAGE_SIZE) {
