@@ -1,5 +1,5 @@
 // The tray of actions under a bubble: closed, none of its buttons can be reached by Tab (they are only hidden, not gone, so a mouse hover still shows them).
-// The keys (Enter, Space, Escape) need a mounted bubble; there is no DOM here, so they are not pressed in this file.
+// The keys (Enter, Space, Escape) need a mounted bubble: they are pressed in MessageBubble.wiring.test.tsx.
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';

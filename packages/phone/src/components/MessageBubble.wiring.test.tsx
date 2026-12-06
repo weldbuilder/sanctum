@@ -61,3 +61,66 @@ describe('a row of reactions', () => {
     expect(watched.at(-1)!.stopped).toBe(true);
   });
 });
+
+describe('the tray from the keyboard', () => {
+  const bubbleOf = (v: ReturnType<typeof mount>) => findAll(v.tree(), (e) => e.props.role === 'group' && e.props['aria-label'] === 'Message')[0];
+  const trayOf = (v: ReturnType<typeof mount>) => findAll(v.tree(), (e) => typeof e.props.className === 'string' && e.props.className.includes('absolute transition-all') && typeof e.props.onKeyDown === 'function')[0];
+  const isOpen = (v: ReturnType<typeof mount>) => trayOf(v).props.className.includes('opacity-100 scale-100');
+  /** A key pressed while the bubble itself has focus (or, with `from`, while something inside it has). */
+  const press = (el: any, key: string, from: unknown = el) => { const calls: string[] = []; el.props.onKeyDown({ key, target: from, currentTarget: el, preventDefault: () => calls.push('prevent'), stopPropagation: () => calls.push('stop') }); return calls; };
+  const withFocus = (v: ReturnType<typeof mount>) => { const focused: number[] = []; bubbleOf(v).props.ref.current = { focus: () => focused.push(1) }; return focused; };
+
+  it('Enter opens the tray and Enter again closes it', () => {
+    const v = mount(MessageBubble, props({}));
+    expect(isOpen(v)).toBe(false);
+    expect(press(bubbleOf(v), 'Enter')).toContain('prevent');
+    v.rerender();
+    expect(isOpen(v)).toBe(true);
+    press(bubbleOf(v), 'Enter');
+    v.rerender();
+    expect(isOpen(v)).toBe(false);
+  });
+  it('Space opens the tray too', () => {
+    const v = mount(MessageBubble, props({}));
+    expect(press(bubbleOf(v), ' ')).toContain('prevent');
+    v.rerender();
+    expect(isOpen(v)).toBe(true);
+  });
+  it('a key pressed on something inside the bubble does not open it', () => {
+    const v = mount(MessageBubble, props({}));
+    press(bubbleOf(v), 'Enter', { inside: true });
+    v.rerender();
+    expect(isOpen(v)).toBe(false);
+  });
+  it('Escape on the bubble closes an open tray and focus stays on the bubble', () => {
+    const v = mount(MessageBubble, props({}));
+    const focused = withFocus(v);
+    press(bubbleOf(v), 'Enter');
+    v.rerender();
+    expect(press(bubbleOf(v), 'Escape')).toContain('stop');
+    v.rerender();
+    expect(isOpen(v)).toBe(false);
+    expect(focused.length).toBe(1);
+  });
+  it('Escape inside the tray closes it and returns focus to the bubble', () => {
+    const v = mount(MessageBubble, props({}));
+    const focused = withFocus(v);
+    press(bubbleOf(v), 'Enter');
+    v.rerender();
+    expect(press(trayOf(v), 'Escape', { inside: true })).toContain('stop');
+    v.rerender();
+    expect(isOpen(v)).toBe(false);
+    expect(focused.length).toBe(1);
+  });
+  it('Escape with the tray closed does nothing, and any other key leaves the tray in the tray', () => {
+    const v = mount(MessageBubble, props({}));
+    const focused = withFocus(v);
+    expect(press(bubbleOf(v), 'Escape')).toEqual([]);
+    press(bubbleOf(v), 'Enter');
+    v.rerender();
+    expect(press(trayOf(v), 'a', { inside: true })).toEqual([]);
+    v.rerender();
+    expect(isOpen(v)).toBe(true);
+    expect(focused.length).toBe(0);
+  });
+});
