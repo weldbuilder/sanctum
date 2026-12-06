@@ -406,4 +406,22 @@ describe('a prosody request that is still running when the transcription is over
     await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
   });
 
+  it('is aborted at VOICE_TRANSCRIBE_TIMEOUT_MS when the transcription is fine: the ledger place is released and the client gets its answer', async () => {
+    const prosody = withHungProsody(async () => '');
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'p2' });
+    s.send({ type: 'voice_audio', recordingId: 'p2', data: b64(5000) });
+    await s.settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // before the job starts, so its timeout is the fake one
+    s.send({ type: 'voice_stop', recordingId: 'p2' });
+    await waitUntil(() => prosody.calls === 1);
+    expect(voiceLedger.held).toBe(5000);
+    vi.advanceTimersByTime(VOICE_TRANSCRIBE_TIMEOUT_MS - 1);
+    await new Promise((ok) => realSetTimeout(ok, 30));
+    expect(prosody.aborted).toBe(false); // not before the limit
+    vi.advanceTimersByTime(2);
+    await waitUntil(() => prosody.aborted, 1000);
+    await s.until((m) => m.type === 'transcription_status' && m.error === 'No speech detected');
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+  });
 });
