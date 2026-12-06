@@ -181,14 +181,11 @@ class ConnectionRegistry {
    * Terminate this user's sockets that the ordinary heartbeat has been waiting on (pinged, no pong) for at least socketTuning.probeMs and that
    * hold no open recording, and free their slots at once. Only the heartbeat's own flags are read; a probe never sets them.
    */
-  reapGhosts(userId: string, now = Date.now()): number {
-    let reaped = 0;
-    for (const ws of [...(this.connections.get(userId) ?? [])]) {
-      if (ws.isAlive || now - ws.pingedAt < socketTuning.probeMs || ws.voice.open) continue;
-      try { ws.terminate(); } catch { /* already gone */ }
-      reaped++;
+  reapGhosts(userId: string): void {
+    for (const ws of this.connections.get(userId) ?? []) {
+      if (ws.isAlive || Date.now() - ws.pingedAt < socketTuning.probeMs || ws.voice.open) continue;
+      ws.terminate();
     }
-    return reaped;
   }
 
   /** Is there a free place for this user? A plain count: nothing is ended to answer it. */
@@ -217,7 +214,7 @@ class ConnectionRegistry {
         for (const ws of pending) {
           // Still silent, and still holds no recording (one may have started meanwhile).
           if (ws.voice.open) continue;
-          try { ws.terminate(); } catch { /* already gone */ }
+          ws.terminate();
         }
         this.probing = null;
         ok();
@@ -229,10 +226,9 @@ class ConnectionRegistry {
         ws.once('message', answered);
         ws.once('close', answered);
         cleanups.push(() => { ws.off('pong', answered); ws.off('message', answered); ws.off('close', answered); });
-        try { ws.ping(); } catch { pending.delete(ws); }
+        ws.ping();
       }
-      // (finish never runs inside this executor: `this.probing` is not assigned yet.)
-      timer = setTimeout(finish, pending.size === 0 ? 0 : socketTuning.probeMs);
+      timer = setTimeout(finish, socketTuning.probeMs);
       timer.unref?.();
     });
     return this.probing;
@@ -243,17 +239,15 @@ class ConnectionRegistry {
    * waited on for the patience, then (if the newcomer may wait) the ones that stay silent through a probe. A newcomer that gives up (`abort`)
    * frees its waiting place at once.
    */
-  async admit(userId: string, abort?: AbortSignal): Promise<boolean> {
-    if (this.hasRoom(userId)) return true;
+  async admit(userId: string, abort: AbortSignal): Promise<boolean> {
     this.reapGhosts(userId);
     if (this.hasRoom(userId)) return true;
-    if (this.waiting >= MAX_WAITING_NEWCOMERS || abort?.aborted) return false;
+    if (this.waiting >= MAX_WAITING_NEWCOMERS) return false;
     this.waiting++;
     let released = false;
     const release = (): void => { if (!released) { released = true; this.waiting--; } };
-    abort?.addEventListener('abort', release, { once: true });
-    try { await this.probe(userId); } finally { release(); abort?.removeEventListener('abort', release); }
-    if (abort?.aborted) return false;
+    abort.addEventListener('abort', release, { once: true });
+    try { await this.probe(userId); } finally { release(); abort.removeEventListener('abort', release); }
     return this.hasRoom(userId);
   }
 
@@ -361,11 +355,8 @@ const reg = (): ConnectionRegistry => registryLocal.get();
 class RegistryFacade {
   add(userId: string, ws: ExtendedWebSocket): void { reg().add(userId, ws); }
   remove(userId: string, ws: ExtendedWebSocket): void { reg().remove(userId, ws); }
-  countOpen(userId: string): number { return reg().countOpen(userId); }
-  reapGhosts(userId: string): number { return reg().reapGhosts(userId); }
-  probe(userId: string): Promise<void> { return reg().probe(userId); }
   hasRoom(userId: string): boolean { return reg().hasRoom(userId); }
-  admit(userId: string, abort?: AbortSignal): Promise<boolean> { return reg().admit(userId, abort); }
+  admit(userId: string, abort: AbortSignal): Promise<boolean> { return reg().admit(userId, abort); }
   touchUserActivity(): void { reg().touchUserActivity(); }
   touchUserWebActivity(): void { reg().touchUserWebActivity(); }
   minutesSinceLastUserWebActivity(): number { return reg().minutesSinceLastUserWebActivity(); }
@@ -397,7 +388,8 @@ function sendError(ws: WebSocket, code: string, message: string): void {
 const refuseSocket = (ws: WebSocket): void => { ws.on('error', () => {}); ws.close(SOCKET_REFUSED_CODE, SOCKET_REFUSED_REASON); };
 
 /** Answer a REFUSED frame: at most one reply per RATE_LIMITED_REPLY_MS per code on this socket; any other refused frame is dropped silently. */
-export function refuseFrame(ws: ExtendedWebSocket, code: string, message: string, now = Date.now()): void {
+function refuseFrame(ws: ExtendedWebSocket, code: string, message: string): void {
+  const now = Date.now();
   const last = ws.refusedAt.get(code);
   if (last !== undefined && now - last < RATE_LIMITED_REPLY_MS) return;
   ws.refusedAt.set(code, now);
@@ -545,7 +537,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     socket.on('data', hangUp);
     socket.on('error', () => {});
     if (head.length > 0) { hangUp(); return; }
-    void registry.admit('user', gone.signal).then((ok) => { settle(); if (!gone.signal.aborted && !socket.destroyed) proceed(ok); }, () => { settle(); socket.destroy(); });
+    void registry.admit('user', gone.signal).then((ok) => { settle(); if (!socket.destroyed) proceed(ok); }, () => { settle(); socket.destroy(); });
   }
 
   // Connection handler (tenant mode: entered as the tenant the upgrade resolved, whatever store the handshake callback runs in)
