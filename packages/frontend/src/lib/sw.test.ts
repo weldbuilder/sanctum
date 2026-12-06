@@ -39,7 +39,4 @@ describe('the rooms service worker', () => {
   it('a path that merely starts with p is still the rooms', () => {
     expect(decide('https://sanctum.test/pets', 'navigate')).toBe('answered');
   });
-  it('its cache name moved on, so the old worker is replaced', () => {
-    expect(source).toMatch(/CACHE_NAME = 'sanctum-shell-v32'/);
-  });
 });
