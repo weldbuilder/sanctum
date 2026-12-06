@@ -121,6 +121,7 @@ describe('every rule is linear (no stall, no stack overflow)', () => {
     'brackets that close and open again': '[a]'.repeat(big / 3),
     'brackets with an address that never ends': '[a](' + '[b](c'.repeat(big / 6),
     'a run of [ then ]( and no )': '['.repeat(quad) + '](',
+    'a run of [ then a ] that no ( follows': '['.repeat(big) + ']x](', // a start that cannot make a link must not be rescanned from the next [
     'links that all close': '[a](b)'.repeat(big / 6),
     'pictures': '![a](b)'.repeat(big / 7),
     'blanks before and after one star': '1' + ' '.repeat(quad) + '*' + ' '.repeat(quad) + '2',
