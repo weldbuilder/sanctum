@@ -74,38 +74,16 @@ function getAllowedOrigins(): string[] {
 
 const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
-/**
- * The most the socket library will accept in ONE frame before it closes that socket with 1009, without reading the rest. Its own default is 100 MiB,
- * and every frame was turned into a string and parsed before the checks above. The largest frame anything legitimate sends is a voice chunk, which
- * the app itself caps at 512 KB (MAX_VOICE_MESSAGE_SIZE; the real rooms and phone chunks are 4 to 21 KB: 250 ms and 1 s of opus). Every other frame
- * (messages, reads, reactions) is capped at 10 KB. This is twice the largest, so a frame between the app's limit and this still gets the
- * `message_too_large` reply and keeps its socket.
- */
+/** One frame at most: twice the largest legitimate one (a 512 KB voice chunk), so a frame the app refuses still gets its reply; a bigger one closes the socket with 1009. */
 export const WS_MAX_PAYLOAD_BYTES = 2 * MAX_VOICE_MESSAGE_SIZE;
-/**
- * A socket that is refusing frames (too many, too big, not JSON) tells the client so at most once per this many ms, per kind of refusal; the
- * other refused frames are dropped without a word. One reply per refused frame turned a flood of frames into a flood of replies (20,000 frames
- * drew 19,892 replies and kept the server busy for 30 s).
- */
+/** A socket refusing frames is told at most once per this many ms per kind of refusal; a flood of frames must not draw a flood of replies. */
 export const RATE_LIMITED_REPLY_MS = 1000;
 
-/**
- * Open sockets one person may hold at a time (per registry: per tenant in tenant mode, per companion in household mode). The 13th is refused with
- * close code 1013 and is never registered. Twelve is every window and device a person realistically has open, with room to spare; it exists so
- * a reconnect loop gone wrong, or a script holding the person's cookie, cannot grow the server's sockets without end. Every one of these sockets
- * passed the origin and session checks first, so a visitor who is not signed in cannot take a slot.
- */
+/** Open sockets one person may hold (per registry); the 13th is refused with 1013 and never registered, so a reconnect loop or a stolen cookie cannot grow the server's sockets. */
 export const MAX_SOCKETS_PER_USER = 12;
 /** Why the 13th is refused (close code SOCKET_REFUSED_CODE). Plain words; the rooms app words its own sentence from the code. */
 export const SOCKET_REFUSED_REASON = 'Too many windows are open';
-/**
- * A socket is taken for dead (and ended to make room) only on strong evidence, and a slow link is not dead: when a 13th connection arrives and
- * no place is free, the server pings the sockets that hold no recording and waits for their pongs. If every one answers (however slowly,
- * within this long) the newcomer is refused at once and no socket is touched. A socket still silent after this long, or one the ordinary 30 s
- * heartbeat has already been waiting on for this long, is ended. Eight seconds is the patience the phone's own liveness check gives, so a
- * link that works for the app works for the cap. The probe uses its own bookkeeping and never touches the heartbeat's `isAlive`.
- * When in doubt the newcomer is refused: that costs one retry, ending a live window costs the person their place.
- */
+/** Patience before a silent socket is ended to make room at the cap: the phone's own liveness check gives the same 8 s, and when in doubt the newcomer is refused, not a live window ended. */
 export const SOCKET_PROBE_MS = 8000;
 /** The numbers read at run time; only tests change them. */
 export const socketTuning = { probeMs: SOCKET_PROBE_MS };
@@ -125,7 +103,7 @@ interface ExtendedWebSocket extends WebSocket {
   messageCount: number;
   messageWindowStart: number;
   prosodyAbort: AbortController | null;
-  /** When the heartbeat (or a probe) last pinged this socket; with `isAlive` false it says how long the socket has been silent. */
+  /** When the heartbeat last pinged this socket; with `isAlive` false it says how long the socket has been silent. */
   pingedAt: number;
   /** When each kind of refusal (an error code) was last answered on this socket, for RATE_LIMITED_REPLY_MS. */
   refusedAt: Map<string, number>;

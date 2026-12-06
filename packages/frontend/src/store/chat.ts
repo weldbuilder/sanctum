@@ -93,11 +93,7 @@ function getReconnectDelay(attempt: number): number {
   return delays[Math.min(attempt, delays.length - 1)];
 }
 
-/**
- * The server refuses a person's 13th open window with close code 1013 (after it has accepted the connection, so the socket opens and then closes).
- * Retrying at the usual pace would hammer the cap every second or so, so a refusal backs off much longer (10 s, 20 s, 30 s, then a minute), and the
- * person is told in the banner. The count starts again when a connection is accepted.
- */
+/** A refusal (close code 1013, after the socket has opened) backs off 10 s, 20 s, 30 s, then a minute, and says why in the banner. */
 export const TOO_MANY_WINDOWS_CODE = 'too_many_windows';
 export const TOO_MANY_WINDOWS_NOTICE = 'Too many Sanctum windows are open. Close one and this one will reconnect.';
 export function getRefusedDelay(attempt: number): number {

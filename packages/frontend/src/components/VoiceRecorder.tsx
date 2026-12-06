@@ -17,11 +17,7 @@ import { TapGuard, VoiceSession, readBlobBase64, stopTracks, withMic } from './v
 interface Props {
   onTranscript: (text: string) => void;
   disabled?: boolean;
-  /**
-   * The composer has no room for the mic right now (a reply is streaming into an empty box and its button is Stop). The recorder stays mounted
-   * (unmounting it ends a recording and sends it), and draws nothing while idle; while recording or waiting for the words it still draws,
-   * so the person can see and stop it.
-   */
+  /** No room for the mic (a reply is streaming into an empty box): stay mounted, since unmounting ends a recording; draw only while recording or waiting. */
   hidden?: boolean;
 }
 
