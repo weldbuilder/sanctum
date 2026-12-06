@@ -34,7 +34,7 @@ describe('the notice reserve wiring', () => {
     const rule = /\.upload-error > span \{([^}]*)\}/.exec(c)?.[1] ?? '';
     expect(rule).toContain('display: -webkit-box;');
     expect(rule).toContain('-webkit-line-clamp: 2;');
-    expect(rule).toContain('overflow-y: clip;');
+    expect(rule).toMatch(/overflow: hidden;[^\n]*\n\s*overflow: visible clip;/); // clip second: Safari 15 drops it, keeps hidden
     expect(c).toContain('<span>{uploadError}</span>');
   });
 });

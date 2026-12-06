@@ -957,7 +957,8 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
           display: -webkit-box;
           -webkit-box-orient: vertical;
           -webkit-line-clamp: 2;
-          overflow-y: clip; /* not x: a glyph's edge hangs a pixel past the text box */
+          overflow: hidden; /* Safari 15 has no clip: it drops the next line and keeps this */
+          overflow: visible clip; /* not x: a glyph's edge hangs a pixel past the text box */
         }
 
         /* ─── Pending attachments strip ─── */
