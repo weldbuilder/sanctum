@@ -222,6 +222,31 @@ describe('when it cannot start', () => {
     expect(getState().transcription).toMatchObject({ status: 'error', reason: 'connection' });
     expect(framesOf('voice_stop')).toEqual([]);
   });
+  it('a recorder that will not be built, or will not start, hands the microphone straight back and says so', async () => {
+    vi.stubGlobal('MediaRecorder', Object.assign(class { constructor() { throw new Error('no recorder'); } }, { isTypeSupported: () => true }));
+    await expect(startVoiceRecording()).rejects.toBeTruthy();
+    expect(streams[0].live).toBe(false);
+    expect(getState().transcription).toMatchObject({ status: 'error', reason: 'start_failed' });
+    vi.stubGlobal('MediaRecorder', class extends FakeRecorder { start() { throw new Error('cannot start'); } });
+    await expect(startVoiceRecording()).rejects.toBeTruthy();
+    expect(streams[1].live).toBe(false);
+    expect(getState().transcription).toMatchObject({ status: 'error', reason: 'start_failed' });
+    expect(framesOf('voice_start')).toEqual([]);
+    setState({ transcription: { status: 'idle' } });
+    vi.stubGlobal('MediaRecorder', class extends FakeRecorder {});
+    expect(await startVoiceRecording()).not.toBe(''); // and the next tap records
+  });
+  it('a recorder error throws the recording away, sends no stop, and the microphone goes back when the recorder has stopped', async () => {
+    const id = await startVoiceRecording();
+    recorders[0].fire('error');
+    expect(getState().transcription).toMatchObject({ status: 'error', reason: 'start_failed' });
+    expect(framesOf('voice_cancel')).toEqual([{ type: 'voice_cancel', recordingId: id }]);
+    recorders[0].stop(); // a browser follows an error with a stop
+    await flush();
+    expect(streams[0].live).toBe(false);
+    expect(framesOf('voice_stop')).toEqual([]);
+    expect(framesOf('voice_cancel').length).toBe(1);
+  });
   it('clearing the notice returns to idle', async () => {
     setState({ connectionState: 'disconnected' });
     await startVoiceRecording();
