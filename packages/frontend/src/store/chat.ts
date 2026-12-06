@@ -100,9 +100,9 @@ function getReconnectDelay(attempt: number): number {
  */
 export const TOO_MANY_WINDOWS_CODE = 'too_many_windows';
 export const TOO_MANY_WINDOWS_NOTICE = 'Too many Sanctum windows are open. Close one and this one will reconnect.';
-export function getRefusedDelay(refusals: number): number {
+export function getRefusedDelay(attempt: number): number {
   const delays = [10000, 20000, 30000, 60000];
-  return delays[Math.min(Math.max(refusals, 1) - 1, delays.length - 1)];
+  return delays[Math.min(attempt, delays.length) - 1];
 }
 
 // ─── Voice / transcription types ─────────────────────────────────────────────
@@ -204,8 +204,6 @@ interface ChatStore {
 
 let _ws: WebSocket | null = null;
 let _reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
-/** Refusals (close code 1013) in a row since a connection was last accepted. */
-let _refusals = 0;
 /** True from the server's `connected` message until the socket closes: only then is this socket one the server has given a place. A message is sent only on such a socket. */
 let _admitted = false;
 let _heartbeatInterval: ReturnType<typeof setInterval> | null = null;
@@ -369,11 +367,9 @@ export const useChatStore = create<ChatStore>((set, get) => {
         break;
 
       case 'connected': {
-        _refusals = 0;
         _admitted = true;
-        set({ reconnectAttempt: 0 });
+        set({ reconnectAttempt: 0, lastError: null });
         flushPending();
-        if (get().lastError?.code === TOO_MANY_WINDOWS_CODE) set({ lastError: null });
         // The watchdog pushes changes only; a fresh page reads the current record once.
         void fetch(`${BASE_STORE}/api/mind/status`, { credentials: 'include' })
           .then(r => (r.ok ? r.json() : null))
@@ -998,8 +994,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
       if (_ws !== socket) return;
       console.log('[sanctum] WebSocket connected');
       const attempt = get().reconnectAttempt;
-      // (An open that is about to be refused for too many windows keeps its notice up; the server's `connected` message clears it.)
-      set({ connectionState: 'connected', ...(get().lastError?.code === TOO_MANY_WINDOWS_CODE ? {} : { lastError: null }) });
+      set({ connectionState: 'connected' }); // (the error banner, a refusal's included, is cleared by the server's `connected`)
       startHeartbeat(sendRaw);
       sendRaw({ type: 'visibility', visible: !document.hidden });
       if (attempt > 0 && lastSeenSequence > 0 && activeThreadId) {
@@ -1021,11 +1016,10 @@ export const useChatStore = create<ChatStore>((set, get) => {
       _admitted = false;
       const refused = event?.code === SOCKET_REFUSED_CODE;
       if (refused) {
-        _refusals++;
         set({ lastError: { code: TOO_MANY_WINDOWS_CODE, message: TOO_MANY_WINDOWS_NOTICE } });
       }
       const attempt = get().reconnectAttempt + 1;
-      const delay = refused ? getRefusedDelay(_refusals) : getReconnectDelay(attempt);
+      const delay = refused ? getRefusedDelay(attempt) : getReconnectDelay(attempt);
       console.log(`[sanctum] Reconnecting in ${delay}ms (attempt ${attempt})`);
       set({ reconnectAttempt: attempt });
       _reconnectTimeout = setTimeout(() => {
