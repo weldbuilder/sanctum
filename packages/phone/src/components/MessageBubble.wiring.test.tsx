@@ -1,7 +1,7 @@
 // The bubble's two wirings that no markup test reaches: the speaker button hands the message to read aloud, and a row of reactions is watched for
 // size changes. The bubble runs for real under the hook runtime; read aloud and the resize watch are fakes that record how they were called.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
-import { mount, findAll, click, hooks } from '../test-helpers/hookRuntime';
+import { mount, findAll, click, hooks } from '../../../frontend/src/test-helpers/hookRuntime';
 import { THEMES } from '../lib/theme';
 
 const started: Array<{ id: string; content?: string; tail?: string }> = [];

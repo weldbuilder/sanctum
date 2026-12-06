@@ -2,7 +2,7 @@
  * A tiny stand-in for React's hooks, for tests only: the repo has no DOM test library, and a component's effects never run under
  * react-dom/server. This runs a function component's hooks (useState, useRef, useEffect, useCallback, useMemo) for real, re-renders
  * when state changes, and runs effect cleanups on unmount. It draws nothing; the test reads the elements the component returned.
- * A test file swaps it in with vi.mock('react', ...) (see VoiceRecorder.test.tsx).
+ * A test file swaps it in with vi.mock('react', ...) (see VoiceRecorder.test.tsx); the phone's tests import it by path (see DictationMic.test.tsx).
  */
 type Cell = Record<string, any>;
 
@@ -66,6 +66,18 @@ export const hooks = {
     r.cells[k] = cell;
     r.effects.push(() => { cell.cleanup?.(); const c = f(); cell.cleanup = typeof c === 'function' ? c : undefined; });
   },
+  useSyncExternalStore<T>(subscribe: (fn: () => void) => () => void, get: () => T): T {
+    const r = rt(); const k = r.i++;
+    const cell: Cell = r.cells[k] ?? (r.cells[k] = {});
+    const value = get();
+    cell.last = value;
+    if (!cell.subscribed) {
+      cell.subscribed = true;
+      r.effects.push(() => { cell.cleanup = subscribe(() => { const now = get(); if (!Object.is(now, cell.last)) { cell.last = now; r.schedule(); } }); });
+    }
+    return value;
+  },
+  useLayoutEffect(f: () => void | (() => void), deps?: unknown[]): void { hooks.useEffect(f, deps); },
 };
 
 export interface Mounted {
@@ -99,5 +111,5 @@ export function findAll(node: any, pred: (el: any) => boolean, out: any[] = []):
 /** Press a control the way a person can: a disabled one does nothing, and a test that tries it is wrong, so it throws. */
 export function click(el: { props: { disabled?: boolean; onClick?: (e?: unknown) => void } }): void {
   if (el.props.disabled) throw new Error('a disabled control cannot be pressed');
-  el.props.onClick?.({ preventDefault() {} });
+  el.props.onClick?.({ preventDefault() {}, stopPropagation() {} });
 }

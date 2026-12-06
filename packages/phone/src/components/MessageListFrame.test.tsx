@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { mount, findAll, hooks } from '../test-helpers/hookRuntime';
+import { mount, findAll, hooks } from '../../../frontend/src/test-helpers/hookRuntime';
 import { setFloatReserve, clearFloatReserves } from '../lib/float-reserve';
 
 let MessageListFrame: (props: any) => any;

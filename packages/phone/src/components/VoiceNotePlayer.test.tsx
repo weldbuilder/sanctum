@@ -1,7 +1,7 @@
 // The voice-note player as it draws: an address that is not one of this house's own files makes no audio element at all (so nothing is fetched from
 // anywhere just by the bubble being on screen), and says so; one that is gets its player.
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { mount, findAll, hooks } from '../test-helpers/hookRuntime';
+import { mount, findAll, hooks } from '../../../frontend/src/test-helpers/hookRuntime';
 
 let VoiceNotePlayer: (props: { url: string }) => any;
 beforeAll(async () => {

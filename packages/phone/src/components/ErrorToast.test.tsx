@@ -1,7 +1,7 @@
 // The pop-up: what it measures to find its place, when it takes touches, and that it is announced. The measuring runs against a fake document whose
 // elements report where they are; the component draws through the hook runtime.
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
-import { mount, findAll, hooks } from '../test-helpers/hookRuntime';
+import { mount, findAll, hooks } from '../../../frontend/src/test-helpers/hookRuntime';
 import { measureFloorTop, measureHeaderBottom, toastPointerEvents } from './ErrorToast';
 
 let ErrorToast: (props: { message: string | null; accent: string }) => any;

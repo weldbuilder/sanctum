@@ -2,7 +2,7 @@
 // recorder, with a fake microphone, a fake MediaRecorder, a fake socket, and fake document and window event hooks. Each test builds its own
 // everything. This is where "the mic lets go" is pinned: every trigger has a test that goes red when it is removed.
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { mount, findAll, click, hooks, type Mounted } from '../test-helpers/hookRuntime';
+import { mount, findAll, click, hooks, type Mounted } from '../../../frontend/src/test-helpers/hookRuntime';
 
 const sent: Array<Record<string, unknown>> = [];
 let DictationMic: (props: any) => any;

@@ -245,7 +245,6 @@
   "lib/voice-lines.test.ts",
   "lib/voice-lines.ts",
   "lib/voice-status.test.ts",
-  "lib/voice-status.ts",
-  "test-helpers/hookRuntime.ts"
+  "lib/voice-status.ts"
  ]
 }
