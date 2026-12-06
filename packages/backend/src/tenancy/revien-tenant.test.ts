@@ -106,11 +106,10 @@ describe('two tenants on one Revien address', () => {
   });
 });
 
-describe('Revien status and recall state are per tenant', () => {
-  it('one tenant\'s outage does not make another\'s status down, and what was injected for one thread id is not shared', async () => {
+describe('Revien status is per tenant', () => {
+  it('one tenant\'s outage does not make another\'s status down', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { revienStatus } = await import('../services/revien.js');
-    const { markInjected, wasInjected } = await import('../services/memory-state.js');
     const root = makeTenantsDir({
       ada: { yaml: 'revien:\n  enabled: true\n  url: "http://127.0.0.1:1"\n' },
       bea: { yaml: 'revien:\n  enabled: true\n  url: "http://127.0.0.1:2"\n' },
@@ -124,9 +123,6 @@ describe('Revien status and recall state are per tenant', () => {
       await runInTenant(B, () => recallForPrompt('a long enough question'));
       expect(runInTenant(A, () => revienStatus()).state).toBe('down');
       expect(runInTenant(B, () => revienStatus()).state).toBe('ok');
-      runInTenant(A, () => markInjected('t1', 'S1', ['n1']));
-      expect(runInTenant(A, () => wasInjected('t1', 'S1', 'n1'))).toBe(true);
-      expect(runInTenant(B, () => wasInjected('t1', 'S1', 'n1'))).toBe(false);
     } finally { vi.unstubAllGlobals(); }
   });
 });

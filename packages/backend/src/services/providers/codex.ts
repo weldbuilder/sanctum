@@ -279,15 +279,13 @@ export function codexQuery({ prompt, options }: { prompt: string | AsyncIterable
     // fire here, so the adapter asks for it itself. '' when no mind is set.
     // Same gate as Revien: never for subagents, wakes or the public lane.
     let mindBlock = '';
-    let said: ((session: string) => void) | undefined;
     let earlyHistory: Awaited<ReturnType<typeof assembleRollingHistory>> | null = null;
     if (useMemory) {
       earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
-      ({ memoryBlock, mindBlock, said } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: rollingOn, session: resumeId }));
+      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines }));
     }
     const state = { lastText: '', completed: false, sessionId: resumeId ?? '' };
     const finish = () => {
-      if (state.completed) said?.(state.sessionId);
       // `noIngest`: a held Discord turn. The agent hands the exchange to memory itself, after the gated send.
       if (!useMemory || sanctum?.noIngest || !state.completed || !state.lastText) return;
       void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId, platform: sanctum?.platform });

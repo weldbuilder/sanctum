@@ -1,4 +1,4 @@
-// Recall of the conversation you are in: said once per session, never what is still verbatim in the live window.
+// Recall of the conversation you are in: given every turn, never what is still verbatim in the live window.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 let cfg: any;
@@ -6,7 +6,6 @@ vi.mock('../config.js', () => ({ getSanctumConfig: () => cfg }));
 vi.mock('./local-recall.js', () => ({ localRecall: async () => '' }));
 
 import { recallForPrompt, ingestTurn, revienStatus, MEMORY_HEADER, _resetRevienWarning } from './revien.js';
-import { markInjected, MAX_IDS_PER_THREAD } from './memory-state.js';
 
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 3, timeout_ms: 2500 };
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -30,61 +29,12 @@ describe('first turn', () => {
   });
 });
 
-// A harness session that keeps the block in its context; each test resumes a session of its own.
-let sid = 0;
-const once = (session?: string) => ({ once: { session, said: [] as string[] } });
-/** A turn in `session` that finished: what it carried is now held there (what the adapter does at the end of the turn). */
-const turnIn = async (session: string, q: string, thread = 't1') => {
-  const o = once(session);
-  const out = await recallForPrompt(q, thread, o);
-  markInjected(thread, session, o.once.said);
-  return out;
-};
-
-describe('a prompt rebuilt every turn (rolling)', () => {
+describe('every turn', () => {
   it('is given the same node again on the next turn, at the plain recall_limit', async () => {
     answer([node('n1', 'fact one that is long enough')]);
     expect(await recallForPrompt('q', 't1')).toBe('- fact one that is long enough');
     expect(await recallForPrompt('q', 't1')).toBe('- fact one that is long enough');
     expect(JSON.parse(fetchMock.mock.calls[1][1].body).top_n).toBe(3);
-  });
-});
-
-describe('inject once (a session that keeps the block)', () => {
-  const S = () => `S${sid}`;
-  beforeEach(() => { sid++; });
-
-  it('a node the resumed session already holds is not put in again, and the room it leaves is asked for', async () => {
-    answer([node('n1', 'fact one that is long enough'), node('n2', 'fact two that is long enough')]);
-    expect(await turnIn(S(), 'q')).toBe('- fact one that is long enough\n- fact two that is long enough');
-    answer([node('n1', 'fact one that is long enough'), node('n3', 'fact three that is long enough')]);
-    expect(await turnIn(S(), 'q again')).toBe('- fact three that is long enough');
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body).top_n).toBe(5); // 3 + the 2 already injected
-  });
-
-  it('is per thread: another thread still gets the node', async () => {
-    answer([node('n1', 'fact one that is long enough')]);
-    await turnIn(S(), 'q');
-    expect(await turnIn(S(), 'q', 't2')).toBe('- fact one that is long enough');
-  });
-
-  it('a new session, or another one, holds nothing; a recall alone marks nothing', async () => {
-    answer([node('n1', 'fact one that is long enough')]);
-    await turnIn(S(), 'q');
-    expect(await turnIn(S(), 'q')).toBe('');
-    expect(await recallForPrompt('q', 't1', once())).toBe('- fact one that is long enough');
-    expect(await recallForPrompt('q', 't1', once(`${S()}-other`))).toBe('- fact one that is long enough');
-    expect(await recallForPrompt('q', 't2', once(S()))).toBe('- fact one that is long enough');
-    expect(await recallForPrompt('q', 't2', once(S()))).toBe('- fact one that is long enough');
-  });
-
-  it('remembers at most the last 200 nodes of a thread', async () => {
-    const many = Array.from({ length: MAX_IDS_PER_THREAD + 1 }, (_, i) => node(`n${i}`, `fact number ${i} long enough`));
-    cfg.revien.recall_limit = 300;
-    answer(many);
-    await turnIn(S(), 'q');
-    answer([node('n0', 'fact number 0 long enough'), node(`n${MAX_IDS_PER_THREAD}`, 'newest fact long enough')]);
-    expect(await turnIn(S(), 'q')).toBe('- fact number 0 long enough'); // the oldest was forgotten, the newest is kept
   });
 });
 

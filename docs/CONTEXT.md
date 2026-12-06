@@ -238,9 +238,7 @@ verbs through its own MCP connection. What Sanctum does keep fresh mid-conversat
 drives and weather change while you talk. Each turn, a short block (about 400 characters) is added from `mind_orient` at
 quick depth: `[Mind state, now — …]`, then `State: mood …, energy … · Drives: <top three by intensity> · Weather: <the weather line>`,
 only from fields the Mind returned. It costs at most one Mind call a minute (the answer is kept for 60 seconds, a failed
-one too). Where the prompt is rebuilt each turn (rolling context) it rides every turn; where the harness keeps its own session
-history (Codex or dsh with rolling off, a resumed Claude session) it is added only when its text changed since it was last
-sent in that session. The client calls read verbs only; a failing call is logged once and the turn goes on without it. The
+one too). It rides every turn, a resumed session too: a session may compact its history in place and never say so. The client calls read verbs only; a failing call is logged once and the turn goes on without it. The
 wake orientation waits at most 6 seconds and a failed call is not retried. Like everything Mind-related, this does nothing
 at all until you connect a Mind — it's off by default.
 

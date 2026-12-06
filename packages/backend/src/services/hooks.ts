@@ -36,7 +36,6 @@ import './tags/builtin.js';
 import { pluginHelp } from './plugins.js';
 import { rollingEnabledForActiveProvider } from './rolling-context.js';
 import { mindWakeBlock, mindStateBlock } from './mind-client.js';
-import { mindStateFor } from './memory-state.js';
 import { tenantLocal } from '../tenancy/context.js';
 import { ownReadDir, readOwn, readOwnText } from '../tenancy/own-files.js';
 import { OwnFileRefused } from '../../../../scripts/own-files-lib.mjs';
@@ -66,10 +65,6 @@ export interface HookContext {
   platformContext?: string;
   /** Memory is off for this turn (the public lane): no Mind, no recall. */
   noMemory?: boolean;
-  /** The prompt is rebuilt from the thread every turn (Claude rolling), so nothing sent earlier is still in the model's context. */
-  rollingPrompt?: boolean;
-  /** The Mind state line this turn's prompt carried; agent.ts marks it held by the session once the turn finished there. */
-  mindSent?: string;
   toolInsertions: ToolInsertion[];
   getTextLength: () => number;
 }
@@ -1745,10 +1740,8 @@ function buildUserPromptSubmit(ctx: HookContext): HookCallback {
     }
 
     // The Mind is deliberate: the companion calls its verbs itself. What is kept fresh here is its STATE (mood, drives, weather), as a short
-    // line from one mind_orient a minute. Claude rolling: the prompt is rebuilt every turn, so every turn. A resumed Claude session keeps
-    // what it was sent, so only when the line changed. '' when the Mind is off or unreachable.
-    const context = mindStateFor(ctx.threadId, ctx.sessionId ?? undefined, await mindStateBlock(), !!ctx.rollingPrompt);
-    ctx.mindSent = context;
+    // line from one mind_orient a minute, on every turn (a resumed session may have compacted it away). '' when the Mind is off or unreachable.
+    const context = await mindStateBlock();
     if (!context) {
       return { continue: true };
     }

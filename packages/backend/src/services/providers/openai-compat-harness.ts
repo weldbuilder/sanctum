@@ -218,8 +218,7 @@ export function openaiCompatQuery({ prompt, options }: { prompt: string | AsyncI
     if (useMemory && !assembled) {
       // The thread's tail is read first: recall leaves out what the prompt already says word for word.
       if (!readOnly && !noMemory && sanctum?.threadId) earlyHistory = await assembleRollingHistory(threadId, sanctum.userContent, !!sanctum.autonomous, { force: true, named: true });
-      // The prompt is rebuilt from the thread every turn and the memory block is not in that history: no inject-once, each turn gets its memory and the Mind's state line.
-      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: true }));
+      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines }));
     }
     let input = promptText;
     let rolling: Awaited<ReturnType<typeof assembleRollingHistory>>['rolling'] | undefined;

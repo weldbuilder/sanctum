@@ -6,7 +6,6 @@ import { getRolling, rollingEnabledForActiveProvider } from './rolling-context.j
 import { assembleRollingHistory, conversationBlock } from './rolling-history.js';
 import { getInternalToken } from '../middleware/internal-token.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from './revien.js';
-import { markInjected } from './memory-state.js';
 import { latestUserMessageId } from './revien-turns.js';
 import { wrapMemory } from './memory-text.js';
 import type { McpServerInfo, EffortLevel } from '@sanctum/shared';
@@ -778,7 +777,6 @@ export class AgentService {
       platform,
       platformContext: platformOpts?.platformContext,
       noMemory,
-      rollingPrompt: claudeRolling,
       toolInsertions,
       getTextLength: () => fullResponse.length,
     };
@@ -972,7 +970,6 @@ export class AgentService {
       if (claudeRolling) {
         if (!noMemory) rollingHistory = await assembleRollingHistory(threadId, content, isAutonomous, { named: true });
         if (!isAutonomous && !noMemory) {
-          // Claude rolling: the prompt is rebuilt every turn (fresh session) and the memory block is not in the history, so no inject-once.
           const memory = await recallForPrompt(content, threadId, { liveWindow: [...(rollingHistory?.lines ?? []), content].join('\n') });
           if (memory) claudeMemoryBlock = wrapMemory(MEMORY_HEADER, memory);
         }
@@ -1403,7 +1400,6 @@ export class AgentService {
       // context no session is ever resumed, so the thread keeps none: switching
       // rolling off later starts clean instead of resuming one turn's worth.
       if (sessionId && !claudeRolling) {
-        if (!turnErrored && hookContext.mindSent) markInjected(threadId, sessionId, [], hookContext.mindSent);
         const previousSessionId = thread.current_session_id;
         const now = new Date().toISOString();
 

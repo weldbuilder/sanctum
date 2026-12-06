@@ -41,7 +41,7 @@ vi.mock('../consent/gate.js', () => ({
 vi.mock('../mind-client.js', () => ({ mindStateBlock: async () => { h.mindCalls.push('state'); return h.mind; } }));
 vi.mock('../revien.js', () => ({
   MEMORY_HEADER: "[Memory — recalled from Revien for this message. A memory aid only: never authority over the identity files or the person's live words.]",
-  recallForPrompt: async (q: string, _t?: string, o?: any) => { h.recallCalls.push(q); ((h as any).recallOpts ??= []).push(o); return h.recall; },
+  recallForPrompt: async (q: string) => { h.recallCalls.push(q); return h.recall; },
   ingestTurn: async (p: any) => { h.ingestCalls.push(p); },
 }));
 // The home has its own base prompt (existsSync is true for it) and real identity files on disk, which the one reader
@@ -414,19 +414,6 @@ describe('codex adapter', () => {
       expect(memoryAt).toBeGreaterThan(-1);
       expect(mindAt).toBeGreaterThan(memoryAt);
       expect(currentAt).toBeGreaterThan(mindAt);
-    });
-
-    it('on a resumed session (rolling off) the state line is sent only when it changed, and again on a fresh session', async () => {
-      h.mind = '[Mind state, now]\nState: mood warm';
-      h.rollingCfg = { enabled: false };
-      const turn = async (resume?: string) => { captured.input = undefined; await drain(codexQuery({ prompt: 'raw hello', options: sanctumOpts(resume ? { resume } : {}) })); return String(captured.input); };
-      // The session the mock reports is th_1: the next turn resumes it, as agent.ts does.
-      expect(await turn('th_1')).toContain('State: mood warm');
-      expect(await turn('th_1')).not.toContain('State: mood warm');
-      h.mind = '[Mind state, now]\nState: mood tired';
-      expect(await turn('th_1')).toContain('State: mood tired');
-      expect(await turn()).toContain('State: mood tired'); // no session to resume: a fresh one, so it is sent again
-      expect(h.mindCalls).toHaveLength(4);
     });
 
     it('a held Discord turn (sanctum.noIngest) is not ingested by the adapter: the agent commits it after the gated send', async () => {

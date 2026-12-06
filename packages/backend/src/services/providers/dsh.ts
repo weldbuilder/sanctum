@@ -292,15 +292,13 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
     // Per-message Mind recall. The SDK's UserPromptSubmit hook does not fire on
     // this path, so the adapter asks itself; same gate as Revien.
     let mindBlock = '';
-    let said: ((session: string) => void) | undefined;
     let earlyHistory: Awaited<ReturnType<typeof assembleRollingHistory>> | null = null;
     if (useMemory) {
       earlyHistory = rollingOn ? await assembleRollingHistory(sanctum!.threadId, sanctum!.userContent, !!sanctum!.autonomous, { named: true }) : null;
-      ({ memoryBlock, mindBlock, said } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines, rolling: rollingOn, session: resumeId }));
+      ({ memoryBlock, mindBlock } = await turnMemory({ threadId: sanctum?.threadId, userContent: sanctum?.userContent ?? prompt, historyLines: earlyHistory?.lines }));
     }
     const state: TranslateState = { lastText: '', completed: false, sessionId: resumeId ?? '' };
     const finish = () => {
-      if (state.completed) said?.(state.sessionId);
       // `noIngest`: a held Discord turn. The agent hands the exchange to memory itself, after the gated send.
       if (!useMemory || sanctum?.noIngest || !state.completed || !state.lastText) return;
       void ingestTurn({ threadId: sanctum?.threadId ?? state.sessionId, user: sanctum?.userContent ?? prompt, assistant: state.lastText, userMessageId: sanctum?.userMessageId, companionMessageId: sanctum?.companionMessageId, platform: sanctum?.platform });
