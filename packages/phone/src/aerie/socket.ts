@@ -851,6 +851,7 @@ export function connect(): void {
     ws.onmessage = handleMessage;
 
     ws.onclose = () => {
+      if (ws !== opening) return; // a replaced socket finishing its close must not take the live one's heartbeat and state
       setState({ connectionState: 'disconnected' });
       clearTimers();
       if (!enabled) return; // intentional disconnect — do not reconnect

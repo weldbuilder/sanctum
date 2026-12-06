@@ -163,6 +163,21 @@ describe('a line that carries the server\'s frames but loses the phone\'s', () =
   });
 });
 
+describe('a replaced socket that finally closes', () => {
+  it('leaves the new socket alone: its heartbeat keeps running and the state stays connected', async () => {
+    socket.connect(); FakeSocket.last.open();
+    const old = FakeSocket.last;
+    old.readyState = 2; // the dead line the app gave up on, still closing
+    socket.connect(); FakeSocket.last.open();
+    expect(FakeSocket.last).not.toBe(old);
+    sent.length = 0;
+    old.onclose?.(); // a minute later, the browser finishes closing it
+    expect(store.getState().connectionState).toBe('connected');
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(sent.filter((m) => m.type === 'ping').length).toBe(1);
+  });
+});
+
 describe('the heartbeat of a socket that was let go', () => {
   it('does not go on beating beside the next socket: one ping per beat, not one per socket ever opened', async () => {
     socket.connect(); FakeSocket.last.open();
