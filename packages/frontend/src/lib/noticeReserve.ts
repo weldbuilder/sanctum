@@ -20,7 +20,7 @@ function sync(composer: HTMLElement, area: HTMLElement): void {
   // Decided before the padding changes, which would otherwise make a reader near the end look pinned.
   const pin = list !== null && list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
   // shortcut: a reader scrolled up by less than the reserve slides down once when the notice goes (the browser clamps
-  // the shorter list), hold the space for them only if readers complain.
+  // the shorter list; at most the two-line reserve, about 62 px on a phone), hold the space only if readers complain.
   if (reserve > 0) area.style.setProperty(NOTICE_RESERVE_VAR, `${reserve}px`);
   else area.style.removeProperty(NOTICE_RESERVE_VAR);
   if (list && pin) list.scrollTop = list.scrollHeight - list.clientHeight;

@@ -28,4 +28,13 @@ describe('the notice reserve wiring', () => {
     expect(c).toMatch(/<div\s+ref=\{composerRef\}\s+className=\{`composer/);
     expect(c).toContain('useEffect(() => (composerRef.current ? watchNoticeReserve(composerRef.current) : undefined), []);');
   });
+
+  it('caps the upload error at two lines on its padless span, so the reserve (and the slide when it goes) stays small', () => {
+    const c = readFileSync(new URL('./Composer.tsx', import.meta.url), 'utf8');
+    const rule = /\.upload-error > span \{([^}]*)\}/.exec(c)?.[1] ?? '';
+    expect(rule).toContain('display: -webkit-box;');
+    expect(rule).toContain('-webkit-line-clamp: 2;');
+    expect(rule).toContain('overflow-y: clip;');
+    expect(c).toContain('<div className="upload-error" role="alert" title={uploadError}><span>{uploadError}</span></div>');
+  });
 });

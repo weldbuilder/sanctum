@@ -748,7 +748,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
 
       {/* Upload error toast */}
       {uploadError && (
-        <div className="upload-error" role="alert">{uploadError}</div>
+        <div className="upload-error" role="alert" title={uploadError}><span>{uploadError}</span></div>
       )}
 
       {/* Pending attachments strip */}
@@ -950,6 +950,14 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
           border: 1px solid rgba(192, 117, 109, 0.22);
           border-radius: 0.5rem;
           font-family: var(--font-body, 'Inter', sans-serif);
+        }
+        /* Two lines at most, so a freak long error never makes the strip (and the list's reserve for it) tall. On the
+           inner span, which has no padding: clipped at the notice's own padding, a third line's tops would show. */
+        .upload-error > span {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          overflow-y: clip; /* not x: a glyph's edge hangs a pixel past the text box */
         }
 
         /* ─── Pending attachments strip ─── */
