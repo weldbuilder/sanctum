@@ -35,13 +35,12 @@ class El {
   querySelector(sel: string) { return sel === '.message-list-container' ? this.children.find(c => c.cls === sel.slice(1)) ?? null : null; }
 }
 
-/** Stands in for ResizeObserver and MutationObserver: `fire` is the browser noticing a change. */
+/** Stands in for ResizeObserver: `fire` is the browser noticing a change. */
 class FakeObserver {
   static all: FakeObserver[] = [];
   targets: El[] = [];
-  opts: unknown;
   constructor(private cb: () => void) { FakeObserver.all.push(this); }
-  observe(t: El, opts?: unknown) { this.targets.push(t); this.opts = opts; }
+  observe(t: El) { this.targets.push(t); }
   disconnect() { this.targets = []; }
   fire() { if (this.targets.length) this.cb(); }
 }
@@ -166,19 +165,5 @@ describe('watchNoticeReserve', () => {
     a.watch()();
     chat().watch();
     expect(FakeObserver.all.filter(o => o.targets.length)).toHaveLength(1);
-  });
-
-  it('without ResizeObserver still reserves a notice that comes, is replaced and goes', () => {
-    vi.stubGlobal('ResizeObserver', undefined);
-    vi.stubGlobal('MutationObserver', FakeObserver);
-    const c = chat();
-    c.watch();
-    expect(FakeObserver.all[0].opts).toEqual({ childList: true, subtree: true, characterData: true });
-    const n = c.notice(30); fire();
-    expect([c.reserve(), c.fromBottom()]).toEqual([36, 0]);
-    n.height = 70; fire();
-    expect([c.reserve(), c.fromBottom()]).toEqual([76, 0]);
-    c.composer.remove(n); fire();
-    expect([c.area.vars.has(NOTICE_RESERVE_VAR), c.fromBottom()]).toEqual([false, 0]);
   });
 });

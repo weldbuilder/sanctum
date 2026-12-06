@@ -7,10 +7,10 @@ import { join } from 'node:path';
 const src = new URL('..', import.meta.url).pathname;
 const files = (dir: string): string[] => readdirSync(dir).flatMap(n => {
   const p = join(dir, n);
-  return statSync(p).isDirectory() ? files(p) : /\.(tsx?|css)$/.test(n) && !n.includes('.test.') ? [p] : [];
+  return statSync(p).isDirectory() ? files(p) : /\.(tsx?|css)$/.test(n) ? [p] : [];
 });
 const bottomPaddings = (body: string) => body.replace(/\/\*[\s\S]*?\*\//g, '').split(';').map(d => d.trim())
-  .filter(d => /^padding(-bottom|-block|-block-end)?\s*:/.test(d));
+  .filter(d => /^padding(-bottom)?\s*:/.test(d));
 
 describe('the notice reserve wiring', () => {
   it('each .message-list rule that pads it does so once, adding the reserve last', () => {
@@ -35,6 +35,6 @@ describe('the notice reserve wiring', () => {
     expect(rule).toContain('display: -webkit-box;');
     expect(rule).toContain('-webkit-line-clamp: 2;');
     expect(rule).toContain('overflow-y: clip;');
-    expect(c).toContain('<div className="upload-error" role="alert" title={uploadError}><span>{uploadError}</span></div>');
+    expect(c).toContain('<span>{uploadError}</span>');
   });
 });

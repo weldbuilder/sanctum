@@ -10,7 +10,7 @@ function measure(composer: HTMLElement): number {
     const cs = getComputedStyle(el);
     sum += el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
   }
-  return Math.max(0, Math.round(sum * 100) / 100); // rounded so sub-pixel re-layout jitter is not a change
+  return Math.round(sum * 100) / 100; // rounded so sub-pixel re-layout jitter is not a change
 }
 
 function sync(composer: HTMLElement, area: HTMLElement, atEnd: boolean): void {
@@ -40,20 +40,11 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
   onScroll();
   area.addEventListener('scroll', onScroll, true); // scroll does not bubble: capture catches the list's
   const update = () => sync(composer, area, atEnd);
-  let stop = () => {};
-  if (typeof ResizeObserver !== 'undefined') {
-    const ro = new ResizeObserver(update); // a notice coming, going, replaced or re-wrapping resizes the composer
-    ro.observe(composer);
-    stop = () => ro.disconnect();
-  } else if (typeof MutationObserver !== 'undefined') {
-    // shortcut: without ResizeObserver a notice re-wrapping on its own is missed, fine while every browser has it.
-    const mo = new MutationObserver(update);
-    mo.observe(composer, { childList: true, subtree: true, characterData: true });
-    stop = () => mo.disconnect();
-  }
+  const ro = new ResizeObserver(update); // a notice coming, going, replaced or re-wrapping resizes the composer
+  ro.observe(composer);
   update();
   return () => {
-    stop();
+    ro.disconnect();
     area.removeEventListener('scroll', onScroll, true);
     if (area.style.getPropertyValue(NOTICE_RESERVE_VAR)) area.style.removeProperty(NOTICE_RESERVE_VAR);
   };
