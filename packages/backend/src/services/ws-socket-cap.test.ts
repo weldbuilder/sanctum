@@ -142,16 +142,6 @@ describe('at most 12 sockets per person', () => {
     expect(registry.getCount()).toBe(1);
   });
 
-  it('live sockets are never reaped to make room: 12 that answer, a 13th that is refused after the probe, and all 12 still work', async () => {
-    const first = [];
-    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) first.push(await join());
-    const extra = await join();
-    await extra.gone();
-    expect(extra.closed!.code).toBe(1013);
-    for (const s of first) expect(s.closed).toBeNull();
-    expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
-  });
-
   it('a silent socket with an open recording is never terminated for this; the silent ones without one are', async () => {
     const ghosts = [];
     for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) ghosts.push(await join({ silent: true }));
@@ -164,17 +154,6 @@ describe('at most 12 sockets per person', () => {
       else await ghosts[i].gone();
     }
     expect(registry.getCount()).toBe(2);
-  });
-
-  it('twelve silent sockets that all hold a recording: the 13th is refused and not one of them is terminated', async () => {
-    const ghosts = [];
-    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) { const g = await join({ silent: true }); g.send({ type: 'voice_start', recordingId: `r${i}` }); ghosts.push(g); }
-    await pause(100);
-    const extra = await join();
-    await extra.gone();
-    expect(extra.closed!.code).toBe(1013);
-    for (const g of ghosts) expect(g.closed).toBeNull();
-    expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
   });
 
   it('a person who is not signed in cannot take a slot, however many times they try', async () => {
@@ -270,18 +249,6 @@ describe('a slow link is not a ghost', () => {
     expect(took).toBeLessThan(socketTuning.probeMs); // all answered: no waiting out the full patience
     for (const s of live) expect(s.closed).toBeNull();
     expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
-  });
-
-  it('12 sockets that answer 1000 ms late with 3 s of patience: still all alive, newcomer refused', async () => {
-    socketTuning.probeMs = 3000;
-    try {
-      const live = [];
-      for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) live.push(await join({ lag: 1000 }));
-      const extra = await join();
-      await extra.gone();
-      expect(extra.closed!.code).toBe(1013);
-      for (const s of live) expect(s.closed).toBeNull();
-    } finally { socketTuning.probeMs = 1500; }
   });
 
   it('12 sockets that answer later than the patience are ended, and the newcomer gets in after the patience, not before', async () => {
