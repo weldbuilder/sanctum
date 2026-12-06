@@ -14,9 +14,8 @@ export function layoutOfferedFromPreferences(body: unknown): boolean {
   return body !== null && typeof body === 'object' && ui?.layout_choice !== false;
 }
 
-/** Whether the rooms app should send this load to the phone layout. Only when the SERVER has confirmed the choice is phone (never a browser hint),
- *  only on a load that began at `/` (a deep link such as /files is the person asking for that room), and never under a household prefix (the phone layout is single mode).
- *  The phone layout never redirects anywhere, so rooms to phone to rooms cannot loop. */
+/** Whether this load goes to the phone layout: only on the server's word (never a browser hint), only on a load that began at `/` (a deep link is asking for that room),
+ *  and never under a household prefix. The phone layout never redirects, so there is no loop. */
 export function shouldGoToPhone(input: { layout: UiLayout; confirmed: boolean; enteredAtRoot: boolean; householdPrefix: string; currentPath: string }): boolean {
   return input.confirmed && input.layout === 'phone' && input.enteredAtRoot && input.householdPrefix === '' && LANDING_PATHS.includes(input.currentPath);
 }
@@ -30,8 +29,7 @@ export const layoutChoiceOffered = (householdPrefix: string, serverOffers = true
 /** Where this page was entered. Read once when the page loads, so moving between rooms never counts as "a load at /". */
 export const ENTERED_AT_ROOT = typeof location === 'undefined' ? false : location.pathname === '/';
 
-/** What this page load goes by, after one read of the preferences. Only the load's OWN first read decides (a read that answers, or one that fails, which leaves the rooms): a read made later,
- *  after the first failed or while it was slow, never does, so nobody is moved from a room they have been using. `previous` is what was already decided. */
+/** What this page load goes by: only the load's own first read decides (an answer, or a failure, which leaves the rooms), so a later read never moves anyone from a room they are using. */
 export function atLoadAfter(previous: UiLayout | null, isFirstRead: boolean, answer: UiLayout | null): UiLayout | null {
   if (previous !== null) return previous;
   return isFirstRead ? (answer ?? 'rooms') : null;

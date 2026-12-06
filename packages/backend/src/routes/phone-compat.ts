@@ -17,14 +17,8 @@ import { leaveOutInlinePictures } from '@sanctum/shared';
 export const APP_SETTINGS_MAX_BYTES = 256 * 1024;
 const APP_SETTINGS_KEY = 'phone.app_settings';
 
-/** What makes a SETTING NAME a secret. The name is read in any spelling: it is also written flat (lowercase, no `_`, `-` or spaces) so `apikey`, `OPENAIKEY` and `openAIKey` are one shape.
- *   - ends in key, keys, token(s), secret(s), password(s), passwd, cookie(s), pem or auth (`groqKey`, `licenseKey`, `accesstoken`, `sessionCookie`);
- *   - starts with `token` (`tokenX`), or is `otp`;
- *   - contains secret, password, credential, bearer, authorization, passphrase, webhook (the address is the secret: `discordWebhook`), jwt, apikey or privatekey;
- *   - is a header about auth (`authHeader`);
- *   - has pwd, passwd or otp as one of its words.
- *  Strict on purpose: it is applied to setting names only (see stripSecrets), and the phone's real names are listed in the test that fails if a new setting is caught by mistake.
- *  Not scripts/setup-inherit.mjs `isSecretKeyName` (that one is last-word only); this is wider. */
+/** A setting NAME that reads as a secret is never stored; it is read in any spelling (`apikey`, `OPENAIKEY` and `openAIKey` are one shape).
+ *  Strict on purpose, and for setting names only (stripSecrets): the test lists the phone's real names so a new setting caught by mistake fails there. */
 const SECRET_WORDS = new Set(['pwd', 'passwd', 'otp']);
 const SECRET_ENDS = ['key', 'keys', 'token', 'tokens', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'cookie', 'cookies', 'pem', 'auth'];
 const SECRET_INSIDE = ['secret', 'password', 'credential', 'bearer', 'authorization', 'passphrase', 'webhook', 'jwt', 'apikey', 'privatekey'];
@@ -54,10 +48,7 @@ export function ownerOf(userName: string): { slug: string; name: string } {
   return { slug: companionSlug(name), name };
 }
 
-/** Maps whose keys are what a person typed, not a setting name: `contacts` is keyed by a contact's slug (a companion's name, or the owner's), and so is the stale copy the app settings
- *  carry (`appSettings.contacts`, types.ts AppSettings). Their keys are never judged by isSecretName (a contact called "Sam Key" or "Cookie" must reach the house); their VALUES are walked
- *  as usual, so a secret field inside a contact is still removed. In the settings types these are the only maps keyed by user text: the others are keyed by a fixed list (a theme mode,
- *  a lock piece, a widget), or are theme colour tokens. */
+/** Maps keyed by what a person typed (a contact's slug), not by a setting name: their keys are never judged as secrets (a contact called "Cookie" must reach the house), their values still are. */
 const USER_KEYED = new Set(['contacts', 'appSettings.contacts']);
 
 /** `value` with every setting whose NAME looks like a secret removed, at every depth (arrays too), except that the keys of a user-keyed map are people, not names. Not mutated. */
