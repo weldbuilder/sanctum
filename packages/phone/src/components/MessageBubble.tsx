@@ -353,6 +353,11 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
   // Settings preview draws it.
   const swoopSide = !isSystem && !isPrivateTab && !centered && look.tailShape === 'swoop';
   const swoopBubbleRef = useRef<HTMLDivElement>(null);
+  /** Everything the tray opens, shut at once, and focus back on the bubble it belongs to. */
+  const closeTray = () => {
+    setShowActions(false); setShowReactions(false); setShowCustomReactions(false); setShowDeleteConfirm(false); setShowRerollConfirm(false);
+    swoopBubbleRef.current?.focus();
+  };
   // Reactions hang just under a turn's last bubble, so the line clears them.
   const underGap = isGroupLast && message.reactions && message.reactions.length > 0 ? 'mt-4' : 'mt-1';
 
@@ -523,7 +528,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget || isEditing || isSystem) return;
               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setShowActions(!showActions); }
-              else if (e.key === 'Escape' && showActions) { e.stopPropagation(); setShowActions(false); }
+              else if (e.key === 'Escape' && showActions) { e.stopPropagation(); closeTray(); }
             }}
             className={cn(
               "aerie-message-bubble overflow-hidden transition-all duration-500 cursor-pointer rounded-[var(--shape-bubble)]",
@@ -946,8 +951,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
           onKeyDown={(e) => {
             if (e.key !== 'Escape') return;
             e.stopPropagation();
-            setShowActions(false); setShowReactions(false); setShowCustomReactions(false); setShowDeleteConfirm(false); setShowRerollConfirm(false);
-            swoopBubbleRef.current?.focus();
+            closeTray();
           }}>
             {!showDeleteConfirm && !showRerollConfirm ? (
               <>
