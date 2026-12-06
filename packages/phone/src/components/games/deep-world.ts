@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 // Deep Blue: the second world Signal Glide flies through, and theirs. A little
 // jellyfish pulses up on a tap and sinks between, and the sea gets deeper as
 // the levels climb: sunlit shallows, then twilight, then the midnight water
@@ -35,11 +36,6 @@ export function normalHex(color: string | null | undefined): string | null {
   if (/^#[0-9a-f]{6}$/i.test(c)) return c;
   const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(c);
   return short ? `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}` : null;
-}
-
-/** The companions' colours in house order, at most MAX_LIGHTS; null where one has none saved. */
-export function castLights(colors: (string | null | undefined)[]): (string | null)[] {
-  return colors.slice(0, MAX_LIGHTS).map(normalHex);
 }
 
 /** Who swims: their own colour and the companions' lights. Read on every frame, so a roster that loads late still arrives. */

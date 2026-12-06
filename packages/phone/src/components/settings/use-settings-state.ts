@@ -10,22 +10,6 @@ import getCroppedImg from "../../lib/cropImage";
 import { houseKeepsLinkedFiles, storeInlinePicture } from "../../aerie";
 
 
-// Determine if a hex color is near-white (needs black foreground for contrast)
-// Only returns true for very light colors like mono's #FAFAFA — most accent colors get white text
-export function isNearWhite(hex: string): boolean {
-  // Handle CSS variables or non-hex strings — can't compute, use white text
-  if (!hex || !hex.startsWith('#') || hex.length < 7) return false;
-  const c = hex.replace('#', '');
-  const r = parseInt(c.substring(0, 2), 16);
-  const g = parseInt(c.substring(2, 4), 16);
-  const b = parseInt(c.substring(4, 6), 16);
-  // Handle parse failures
-  if (isNaN(r) || isNaN(g) || isNaN(b)) return false;
-  // Only trigger for very light colors (luminance > 0.85)
-  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return luminance > 0.85;
-}
-
 export interface SettingsDashboardProps {
   theme: AppTheme;
   appSettings: Omit<AppSettings, "theme" | "contacts">;

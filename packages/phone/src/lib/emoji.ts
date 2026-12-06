@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 // Standard emoji palette used by the chat-input picker and the message
 // reaction picker, in the sections a phone keyboard uses.
 //
@@ -226,6 +227,3 @@ export const EMOJI_SECTIONS: EmojiSection[] = [
     ],
   },
 ];
-
-// Flat list, for callers that want one bag of emojis.
-export const STANDARD_EMOJIS: string[] = EMOJI_SECTIONS.flatMap((s) => s.emojis);

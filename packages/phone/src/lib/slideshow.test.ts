@@ -1,17 +1,14 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SLIDESHOW_PACES, nextSlide, paceLabel, slideshowSecondsOf } from './slideshow';
+import { SLIDESHOW_PACES, nextSlide, slideshowSecondsOf } from './slideshow';
 
 test('an unset pace is the ten seconds it always was, and so is anything unknown', () => {
   assert.equal(slideshowSecondsOf(undefined), 10);
   assert.equal(slideshowSecondsOf(45), 10);
   assert.equal(slideshowSecondsOf('60'), 10);
   for (const pace of SLIDESHOW_PACES) assert.equal(slideshowSecondsOf(pace), pace);
-});
-
-test('each pace reads the way it is said', () => {
-  assert.deepEqual(SLIDESHOW_PACES.map(paceLabel), ['10 sec', '1 min', '10 min', '1 hour']);
 });
 
 test('in order it walks the slots and wraps, as it always did', () => {

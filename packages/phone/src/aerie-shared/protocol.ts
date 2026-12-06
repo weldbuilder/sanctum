@@ -122,22 +122,3 @@ export interface StatusLine {
   /** null for their person's, which stays until their person changes it. */
   until: string | null;
 }
-
-// --- Message type guards ---
-
-export function isClientMessage(data: unknown): data is ClientMessage {
-  if (typeof data !== 'object' || data === null) return false;
-  const msg = data as Record<string, unknown>;
-  if (typeof msg.type !== 'string') return false;
-
-  const validTypes = [
-    'message', 'read',
-    'switch_thread', 'create_thread', 'voice_start', 'voice_audio',
-    'voice_stop', 'voice_cancel', 'voice_interrupt', 'voice_mode', 'sync', 'ping', 'request_status',
-    'canvas_create', 'canvas_update', 'canvas_update_title', 'canvas_delete', 'canvas_list',
-    'add_reaction', 'remove_reaction', 'pin_thread', 'unpin_thread', 'visibility',
-    'stop_generation', 'mcp_reconnect', 'mcp_toggle', 'rewind_files', 'command',
-  ];
-
-  return validTypes.includes(msg.type);
-}

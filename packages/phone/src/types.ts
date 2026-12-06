@@ -68,10 +68,6 @@ export interface Message {
   prosody?: Record<string, number>;
 }
 
-export interface SendMessageRequest {
-  content: string;
-}
-
 export interface AppTheme {
   mode: ThemeMode;
   id: ThemeId;

@@ -1,7 +1,8 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: unused code removed.
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { MAX_LIGHTS, castLights, normalHex, waterAt, zoneFor } from './deep-world.js';
+import { normalHex, waterAt, zoneFor } from './deep-world.js';
 import { luminance } from './arcade-kit.js';
 import { WORLDS } from './glide-worlds.js';
 
@@ -14,12 +15,6 @@ test('a companion colour is read as #rrggbb, short hex spelled out, anything els
   assert.strictEqual(normalHex(' #abc '), '#aabbcc');
   assert.strictEqual(normalHex('rgb(1,2,3)'), null);
   assert.strictEqual(normalHex(null), null);
-});
-
-test('the lights are the house\'s own companions, in order, at most three', () => {
-  assert.deepStrictEqual(castLights(['#ff6a1a', null, '#b388ff', '#123456']), ['#ff6a1a', null, '#b388ff']);
-  assert.strictEqual(castLights(['#111111', '#222222', '#333333', '#444444', '#555555']).length, MAX_LIGHTS);
-  assert.deepStrictEqual(castLights([]), []);
 });
 
 const tidewaterNight = {

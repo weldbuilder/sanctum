@@ -21,14 +21,3 @@ export function collectLocalExtras(): Record<string, string> {
   }
   return extras;
 }
-
-export function applyLocalExtras(extras: Record<string, unknown>): void {
-  for (const [key, value] of Object.entries(extras)) {
-    if (!EXTRA_KEYS.includes(key) || typeof value !== 'string') continue;
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // quota — skip this key, the big data lives in localforage anyway
-    }
-  }
-}

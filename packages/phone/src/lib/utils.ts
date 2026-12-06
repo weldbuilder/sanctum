@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-import React from 'react';
+// Modified for Sanctum, 2026: unused code removed.
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -27,28 +27,6 @@ export function stripMarkdown(text: string): string {
     .replace(/_(.+?)_/g, '$1')         // italic alt
     .replace(/~~(.+?)~~/g, '$1')       // strikethrough
     .replace(/`(.+?)`/g, '$1');        // code
-}
-
-// Parse inline markdown to JSX elements for rich display
-export function parseInlineMarkdown(text: string): React.ReactNode[] {
-  const parts: React.ReactNode[] = [];
-  // Match bold, italic, or plain text
-  const regex = /(\*\*(.+?)\*\*)|(\*(.+?)\*)|([^*]+)/g;
-  let match;
-  let key = 0;
-  while ((match = regex.exec(text)) !== null) {
-    if (match[1]) {
-      // Bold: **text**
-      parts.push(React.createElement('strong', { key: key++ }, match[2]));
-    } else if (match[3]) {
-      // Italic: *text*
-      parts.push(React.createElement('em', { key: key++ }, match[4]));
-    } else if (match[5]) {
-      // Plain text
-      parts.push(match[5]);
-    }
-  }
-  return parts.length > 0 ? parts : [text];
 }
 
 // Add an alpha channel to a hex color (or rgb()) for translucent tints.
