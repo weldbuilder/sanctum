@@ -1,3 +1,5 @@
+import { readPreferences } from './readPreferences';
+
 /** Whether the Command room has anything to ask the server. With `command_center.enabled` off (the default) its routes are not mounted, so each read would be a 404 in the
  *  console for nothing: the room asks the preferences once and, when it is off, shows what it always showed for a failed read without making the requests. Anything it
  *  cannot tell (the preferences did not answer, a body of another shape) counts as on, so a read is tried as before. */
@@ -13,12 +15,10 @@ const FRESH_MS = 30_000;
 export function commandCenterOn(base: string, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<boolean> {
   if (cached && now() - cached.at < FRESH_MS) return cached.on;
   const on = (async () => {
-    try {
-      const res = await fetcher(`${base}/api/preferences`);
-      const answer = res.ok ? commandCenterOnIn(await res.json()) : true;
-      if (res.ok) rememberCommandCenter(base, answer);
-      return answer;
-    } catch { return true; }
+    const body = await readPreferences(false, base, fetcher);
+    const answer = commandCenterOnIn(body);
+    if (body !== null) rememberCommandCenter(base, answer);
+    return answer;
   })();
   cached = { at: now(), on };
   return on;

@@ -33,15 +33,14 @@ describe('the layout store', () => {
     expect(useLayout.getState().atLoad).toBe('rooms');
   });
 
-  it('slow: two reads in flight, the first slow; the second that returns first does not decide', async () => {
+  it('slow: a later read that shares the first one does not decide; the load\'s own read does', async () => {
     let release: (r: Response) => void = () => {};
-    let n = 0;
-    vi.stubGlobal('fetch', () => { n++; return n === 1 ? new Promise<Response>((r) => { release = r; }) : Promise.resolve(reply('rooms')); });
+    vi.stubGlobal('fetch', () => new Promise<Response>((r) => { release = r; }));
     const slow = useLayout.getState().refresh();
-    await useLayout.getState().refresh();                 // a focus refresh that finishes first
-    expect(useLayout.getState().atLoad).toBeNull();       // not decided by the later read
+    const later = useLayout.getState().refresh();         // a focus refresh while the first is still out: the same request
+    expect(useLayout.getState().atLoad).toBeNull();
     release(reply('phone'));
-    await slow;
-    expect(useLayout.getState().atLoad).toBe('phone');    // the load's own read decides, whenever it lands (the path check then keeps it from moving anyone who left)
+    await Promise.all([later, slow]);
+    expect(useLayout.getState().atLoad).toBe('phone');    // the load's own read decides (the path check then keeps it from moving anyone who left)
   });
 });

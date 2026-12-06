@@ -653,7 +653,8 @@ function AppShell() {
   // What is set up and what the person hid: read once when the app opens, again when the window comes back to the front (after a short stale time),
   // after any preferences save, and on leaving Settings. Never on every move between screens.
   useEffect(() => {
-    const refresh = (force: boolean) => { void commandCenterOn(BASE); void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); void useLayout.getState().refresh(); };
+    // Hidden first: its read is the one request the layout and the Command Center then share (lib/readPreferences.ts).
+    const refresh = (force: boolean) => { void useHidden.getState().refresh(force); void useLayout.getState().refresh(); void commandCenterOn(BASE); void useSetupStatus.getState().refresh(force); };
     refresh(true);
     const onFocus = () => { if (document.visibilityState === 'visible') refresh(false); };
     const onSaved = () => { forgetCommandCenterAnswer(); refresh(true); };

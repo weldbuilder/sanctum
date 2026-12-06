@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { BASE, storageKey } from '../lib/base';
+import { storageKey } from '../lib/base';
+import { readPreferences } from '../lib/readPreferences';
 
 /** What the person has hidden (`ui.hidden` in GET /api/preferences), kept for the whole app: the menu, the routes, the Files chips and the markers all read it.
  *  The server is the source of truth. The last list it gave is kept in this browser as a first-paint hint only, so a hidden room does not flash before the answer. */
@@ -34,15 +35,11 @@ export const useHidden = create<HiddenState>((set, get) => ({
   async refresh(force = false) {
     if (!force && Date.now() - get().fetchedAt < HIDDEN_STALE_MS) return;
     set({ fetchedAt: Date.now() });
-    try {
-      const res = await fetch(`${BASE}/api/preferences`, { credentials: 'include' });
-      if (res.ok) {
-        const body = (await res.json()) as { ui?: { hidden?: unknown } };
-        const ids = Array.isArray(body.ui?.hidden) ? (body.ui!.hidden as unknown[]).filter((v): v is string => typeof v === 'string') : [];
-        writeHint(ids);
-        set({ ids, confirmed: true });
-      }
-    } catch { /* keep what is known */ }
+    const body = (await readPreferences(force)) as { ui?: { hidden?: unknown } } | null;
+    if (body === null) return; // keep what is known
+    const ids = Array.isArray(body.ui?.hidden) ? (body.ui!.hidden as unknown[]).filter((v): v is string => typeof v === 'string') : [];
+    writeHint(ids);
+    set({ ids, confirmed: true });
   },
   set: (ids) => { writeHint(ids); set({ ids, confirmed: true, fetchedAt: Date.now() }); },
 }));
