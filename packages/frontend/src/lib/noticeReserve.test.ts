@@ -3,7 +3,7 @@ import { watchNoticeReserve, NOTICE_RESERVE_VAR } from './noticeReserve';
 
 // The test environment has no DOM, so this is a small stand-in: only the two selectors the code means match anything,
 // the list's scroll height follows the published padding the way a browser's does, clamping the reader, and a change of
-// scroll position (not of height) fires a scroll event that ancestors can catch.
+// scroll position (not of height) fires a scroll event, which does not bubble: an ancestor sees it only by capture.
 class El {
   parentElement: El | null = null;
   children: El[] = [];
@@ -16,11 +16,12 @@ class El {
   set scrollTop(v: number) {
     if (v === this.top) return;
     this.top = v;
-    for (let p = this.parentElement; p; p = p.parentElement) p.scrolls.forEach(f => f({ target: this }));
+    this.scrolls.forEach(l => l.f({ target: this }));
+    for (let p = this.parentElement; p; p = p.parentElement) p.scrolls.filter(l => l.capture).forEach(l => l.f({ target: this }));
   }
-  scrolls: ((e: { target: El }) => void)[] = [];
-  addEventListener(type: string, f: (e: { target: El }) => void) { if (type === 'scroll') this.scrolls.push(f); }
-  removeEventListener(type: string, f: (e: { target: El }) => void) { this.scrolls = this.scrolls.filter(x => x !== f); }
+  scrolls: { f: (e: { target: El }) => void; capture: boolean }[] = [];
+  addEventListener(type: string, f: (e: { target: El }) => void, capture?: boolean) { if (type === 'scroll') this.scrolls.push({ f, capture: capture === true }); }
+  removeEventListener(type: string, f: (e: { target: El }) => void, capture?: boolean) { this.scrolls = this.scrolls.filter(l => l.f !== f || l.capture !== (capture === true)); }
   onStyle = () => {};
   constructor(public cls: string) {}
   style = {
@@ -118,7 +119,19 @@ describe('watchNoticeReserve', () => {
     d.list.scrollTop -= 40;
     d.list.clientHeight -= 33;
     d.notice(30); fire();
-    expect(d.list.scrollTop).toBe(2160);
+    expect(d.list.scrollTop).toBe(2160); // more than the slack up before and after the change: not moved
+  });
+
+  it('pins a reader left near the end by a notice that went, when the next one comes', () => {
+    // Scrolled up 80 px past a 62 px notice; when it goes the list shrinks with no scroll event, leaving them 18 px up.
+    const c = chat();
+    c.watch();
+    const n = c.notice(56); fire();
+    c.list.scrollTop -= 80;
+    c.composer.remove(n); fire();
+    expect(c.fromBottom()).toBe(18);
+    c.notice(56); fire(); // the retried upload fails again
+    expect(c.fromBottom()).toBe(0);
   });
 
   it('never moves a reader scrolled further up than the reserve', () => {

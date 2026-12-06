@@ -3,6 +3,7 @@
 
 export const NOTICE_RESERVE_VAR = '--notice-reserve';
 const BOTTOM_SLACK = 32; // px from the end that still counts as at the bottom: sub-pixel and touch rounding
+const nearEnd = (l: HTMLElement) => l.scrollHeight - l.scrollTop - l.clientHeight <= BOTTOM_SLACK;
 
 function measure(composer: HTMLElement): number {
   let sum = 0;
@@ -17,7 +18,8 @@ function sync(composer: HTMLElement, area: HTMLElement, atEnd: boolean): void {
   const reserve = measure(composer);
   if (reserve === (parseFloat(area.style.getPropertyValue(NOTICE_RESERVE_VAR)) || 0)) return;
   const list = area.querySelector<HTMLElement>('.message-list-container');
-  const pin = list !== null && atEnd;
+  // At the end before this frame (a banner can shrink the list unseen) or now (a notice that went can, too).
+  const pin = atEnd || (list !== null && nearEnd(list));
   // shortcut: a reader scrolled up by less than the reserve slides down once when the notice goes (the browser clamps
   // the shorter list; at most the two-line reserve, about 62 px on a phone), hold the space only if readers complain.
   if (reserve > 0) area.style.setProperty(NOTICE_RESERVE_VAR, `${reserve}px`);
@@ -35,7 +37,7 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
   const onScroll = (e?: Event) => {
     const list = area.querySelector<HTMLElement>('.message-list-container');
     // Only the list's own scrolls: the composer's text box scrolls too, as a refused draft is put back.
-    if (list && (!e || e.target === list)) atEnd = list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
+    if (list && (!e || e.target === list)) atEnd = nearEnd(list);
   };
   onScroll();
   area.addEventListener('scroll', onScroll, true); // scroll does not bubble: capture catches the list's
