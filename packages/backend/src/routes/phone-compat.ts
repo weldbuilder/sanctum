@@ -5,7 +5,7 @@
 //   GET  /api/threads/:id/companions   the same list
 //   GET  /api/threads/:id/is-treehouse { isTreehouse: false }
 //   GET/PUT /api/app-settings          the phone's theme and settings blob (JSON in the config KV, capped, secrets and inline pictures left out)
-//   GET/PUT /api/statuses              nothing yet
+//   GET  /api/statuses                 nothing yet
 //   GET  /api/emojis, /api/emojis/packs, /api/stickers/packs-with-stickers   empty lists
 import { Router, type Request, type Response } from 'express';
 import { authMiddleware } from '../middleware/auth.js';
@@ -23,16 +23,14 @@ const APP_SETTINGS_KEY = 'phone.app_settings';
  *   - is a header about auth (`authHeader`);
  *   - has pwd, passwd or otp as one of its words.
  *  Strict on purpose: it is applied to setting names only (see stripSecrets), and the phone's real names are listed in the test that fails if a new setting is caught by mistake.
- *  Not scripts/setup-inherit.mjs `isSecretKeyName` (that one is last-word only); this is wider. KEEP_NAMES are real settings the rule would otherwise strip: none today. */
+ *  Not scripts/setup-inherit.mjs `isSecretKeyName` (that one is last-word only); this is wider. */
 const SECRET_WORDS = new Set(['pwd', 'passwd', 'otp']);
 const SECRET_ENDS = ['key', 'keys', 'token', 'tokens', 'secret', 'secrets', 'password', 'passwords', 'passwd', 'cookie', 'cookies', 'pem', 'auth'];
 const SECRET_INSIDE = ['secret', 'password', 'credential', 'bearer', 'authorization', 'passphrase', 'webhook', 'jwt', 'apikey', 'privatekey'];
-export const KEEP_NAMES: ReadonlySet<string> = new Set<string>([]);
 
 /** True when a settings key's NAME looks like a secret. */
 export function isSecretName(name: string): boolean {
   const raw = String(name);
-  if (KEEP_NAMES.has(raw)) return false;
   const flat = raw.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (!flat) return false;
   const words = raw.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
@@ -167,10 +165,6 @@ phoneCompatRouter.put('/app-settings', authMiddleware, (req: Request, res: Respo
 
 phoneCompatRouter.get('/statuses', authMiddleware, (_req: Request, res: Response) => {
   res.json({ shared: null, companions: {}, owner: null });
-});
-
-phoneCompatRouter.put('/statuses/:who', authMiddleware, (_req: Request, res: Response) => {
-  res.status(404).json({ error: 'not_found' });
 });
 
 // The phone's pickers read these; there is nothing to list yet, and an empty list hides the `:` and `::` palettes.
