@@ -13,12 +13,11 @@ function measure(composer: HTMLElement): number {
   return Math.max(0, Math.round(sum * 100) / 100); // rounded so sub-pixel re-layout jitter is not a change
 }
 
-function sync(composer: HTMLElement, area: HTMLElement): void {
+function sync(composer: HTMLElement, area: HTMLElement, atEnd: boolean): void {
   const reserve = measure(composer);
   if (reserve === (parseFloat(area.style.getPropertyValue(NOTICE_RESERVE_VAR)) || 0)) return;
   const list = area.querySelector<HTMLElement>('.message-list-container');
-  // Decided before the padding changes, which would otherwise make a reader near the end look pinned.
-  const pin = list !== null && list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
+  const pin = list !== null && atEnd;
   // shortcut: a reader scrolled up by less than the reserve slides down once when the notice goes (the browser clamps
   // the shorter list; at most the two-line reserve, about 62 px on a phone), hold the space only if readers complain.
   if (reserve > 0) area.style.setProperty(NOTICE_RESERVE_VAR, `${reserve}px`);
@@ -30,7 +29,16 @@ function sync(composer: HTMLElement, area: HTMLElement): void {
 export function watchNoticeReserve(composer: HTMLElement): () => void {
   const area = composer.parentElement; // held now: by cleanup React may already have detached the composer
   if (!area) return () => {};
-  const update = () => sync(composer, area);
+  // Where the reader was before this frame, from their scrolls and ours: a banner can shrink the list in the same frame a
+  // notice comes, with no scroll event, so judging it after the change would leave them up.
+  let atEnd = true;
+  const onScroll = () => {
+    const list = area.querySelector<HTMLElement>('.message-list-container');
+    if (list) atEnd = list.scrollHeight - list.scrollTop - list.clientHeight <= BOTTOM_SLACK;
+  };
+  onScroll();
+  area.addEventListener('scroll', onScroll, true); // scroll does not bubble: capture catches the list's
+  const update = () => sync(composer, area, atEnd);
   let stop = () => {};
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(update); // a notice coming, going, replaced or re-wrapping resizes the composer
@@ -45,6 +53,7 @@ export function watchNoticeReserve(composer: HTMLElement): () => void {
   update();
   return () => {
     stop();
+    area.removeEventListener('scroll', onScroll, true);
     if (area.style.getPropertyValue(NOTICE_RESERVE_VAR)) area.style.removeProperty(NOTICE_RESERVE_VAR);
   };
 }

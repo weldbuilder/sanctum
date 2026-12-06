@@ -2,14 +2,25 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 import { watchNoticeReserve, NOTICE_RESERVE_VAR } from './noticeReserve';
 
 // The test environment has no DOM, so this is a small stand-in: only the two selectors the code means match anything,
-// and the list's scroll height follows the published padding the way a browser's does, clamping the reader.
+// the list's scroll height follows the published padding the way a browser's does, clamping the reader, and a change of
+// scroll position (not of height) fires a scroll event that ancestors can catch.
 class El {
   parentElement: El | null = null;
   children: El[] = [];
   vars = new Map<string, string>();
   writes = 0;
   height = 0; margin = 0;
-  scrollTop = 0; scrollHeight = 0; clientHeight = 0;
+  scrollHeight = 0; clientHeight = 0;
+  private top = 0;
+  get scrollTop() { return this.top; }
+  set scrollTop(v: number) {
+    if (v === this.top) return;
+    this.top = v;
+    for (let p = this.parentElement; p; p = p.parentElement) p.scrolls.forEach(f => f());
+  }
+  scrolls: (() => void)[] = [];
+  addEventListener(type: string, f: () => void) { if (type === 'scroll') this.scrolls.push(f); }
+  removeEventListener(type: string, f: () => void) { this.scrolls = this.scrolls.filter(x => x !== f); }
   onStyle = () => {};
   constructor(public cls: string) {}
   style = {
@@ -94,6 +105,21 @@ describe('watchNoticeReserve', () => {
     expect([c.area.vars.has(NOTICE_RESERVE_VAR), c.fromBottom()]).toEqual([false, 0]);
   });
 
+  it('keeps a reader at the bottom there when the list shrinks in the frame a notice comes, but not one who scrolled up', () => {
+    // A refused send on a phone: the update banner takes 33 px off the top of the list as the paused notice appears.
+    const c = chat();
+    c.watch();
+    c.list.clientHeight -= 33;
+    c.notice(30); fire();
+    expect(c.fromBottom()).toBe(0);
+    const d = chat();
+    d.watch();
+    d.list.scrollTop -= 40;
+    d.list.clientHeight -= 33;
+    d.notice(30); fire();
+    expect(d.list.scrollTop).toBe(2160);
+  });
+
   it('never moves a reader scrolled further up than the reserve', () => {
     const c = chat();
     c.watch();
@@ -127,6 +153,7 @@ describe('watchNoticeReserve', () => {
     c.area.remove(c.composer);
     stop();
     expect(c.area.vars.has(NOTICE_RESERVE_VAR)).toBe(false);
+    expect(c.area.scrolls).toHaveLength(0);
     const writes = c.area.writes;
     fire();
     expect(c.area.writes).toBe(writes);
