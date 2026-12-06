@@ -1054,93 +1054,79 @@ async function handleVoiceStop(
       return;
     }
 
-    // Dictation: transcribe, give the words back to this socket, and stop. No prosody call (nothing uses it), nothing sent to the companion,
-    // nothing stored. The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS, and the request is closed if the dictation is called off.
-    if (dictation) {
-      const timer = setTimeout(() => give.abort(), VOICE_TRANSCRIBE_TIMEOUT_MS);
-      const ended = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error(calledOff ? 'Dictation called off' : 'Transcription timed out')), { once: true }));
-      ended.catch(() => {});
-      try {
-        const transcript = await Promise.race([ended, voiceServiceInstance.transcribe(audioBuffer, mime, give.signal)]);
-        if (calledOff) return;
-        if (!transcript.trim()) { tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' }); return; }
-        tell({ status: 'complete', text: transcript });
-      } catch (error) {
-        if (calledOff) return; // the person is not there to be told
-        // The provider's own words stay in the log: the client words its own sentence from the reason.
-        console.error('[Voice] Dictation transcription error:', error);
-        tell({ status: 'error', error: 'Transcription failed', reason: 'failed' });
-      } finally { clearTimeout(timer); forget(); }
+    // One timed transcription. The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS; then its request is cancelled by signal and this job lets go of the audio.
+    // A dictation is also cancelled through `give` when it is called off. Prosody is enrichment, not critical path, and is asked for only on a
+    // recording posted to the companion: a dictation hands the words back to this socket and stops (nothing sent to the companion, nothing stored).
+    let prosodyAbort: AbortController | undefined;
+    if (!dictation) {
+      if (ws.prosodyAbort) ws.prosodyAbort.abort(); // abort any previous prosody analysis
+      prosodyAbort = ws.prosodyAbort = new AbortController();
+    }
+    const timer = setTimeout(() => { give.abort(); prosodyAbort?.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
+    let transcript: string;
+    let prosody: Record<string, number> | null = null;
+    try {
+      [transcript, prosody] = await Promise.all([
+        voiceServiceInstance.transcribe(audioBuffer, mime, give.signal),
+        prosodyAbort && voiceServiceInstance.canAnalyzeProsody
+          ? voiceServiceInstance.analyzeProsody(audioBuffer, mime, prosodyAbort.signal).catch(err => {
+              if (err?.name === 'AbortError') return null;
+              console.warn('[Voice] Prosody analysis failed (continuing):', err);
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+    } catch (error) {
+      if (!calledOff) reportVoiceError(error, tell); // a dictation called off: the person is not there to be told
+      return;
+    } finally {
+      clearTimeout(timer);
+      prosodyAbort?.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
+      forget();
+    }
+
+    if (calledOff) return;
+    if (prosodyAbort) ws.prosodyAbort = null;
+
+    if (!transcript.trim()) {
+      tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' });
       return;
     }
 
-    try {
-      // Abort any previous prosody analysis and create new controller
-      if (ws.prosodyAbort) ws.prosodyAbort.abort();
-      const prosodyAbort = new AbortController();
-      ws.prosodyAbort = prosodyAbort;
-
-      // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then both requests are cancelled by signal and this job lets go of the audio.
-      const give = new AbortController();
-      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
-      let transcript: string;
-      let prosody: Record<string, number> | null;
-      try {
-        [transcript, prosody] = await Promise.all([
-          voiceServiceInstance.transcribe(audioBuffer, mime, give.signal),
-          voiceServiceInstance.canAnalyzeProsody
-            ? voiceServiceInstance.analyzeProsody(audioBuffer, mime, prosodyAbort.signal).catch(err => {
-                if (err?.name === 'AbortError') return null;
-                console.warn('[Voice] Prosody analysis failed (continuing):', err);
-                return null;
-              })
-            : Promise.resolve(null),
-        ]);
-      } finally {
-        clearTimeout(timer);
-        prosodyAbort.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
-      }
-
-      ws.prosodyAbort = null;
-
-      if (!transcript.trim()) {
-        tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' });
-        return;
-      }
-
-      if (prosody) {
-        console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
-      }
-
-      tell({ status: 'complete', text: transcript, ...(prosody && { prosody }) });
-
-      // Route the transcript into the agent as a normal user message.
-      // Reuses handleMessageSend so the transcript is stored, broadcast, and
-      // (in voice mode) auto-TTS'd back — identical to a typed message.
-      // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
-      // the user's voice is STT-only by design — the recording is NOT embedded as audio.
-      const voiceMetadata: Record<string, unknown> = { source: 'voice' };
-      if (prosody) voiceMetadata.prosody = prosody;
-
-      const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
-        type: 'message',
-        threadId: '', // empty → handleMessageSend resolves today's thread
-        content: transcript,
-        contentType: 'text',
-        metadata: voiceMetadata,
-      };
-      // The transcription is done and its audio is no longer held: posting the text (and the agent's whole turn) runs outside the slot.
-      return async () => {
-        try {
-          await handleMessageSend(voiceMessage, ws, agentService);
-        } catch (error) {
-          reportVoiceError(error, tell);
-        }
-      };
-    } catch (error) {
-      reportVoiceError(error, tell);
+    if (dictation) {
+      tell({ status: 'complete', text: transcript });
+      return;
     }
+
+    if (prosody) {
+      console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
+    }
+
+    tell({ status: 'complete', text: transcript, ...(prosody && { prosody }) });
+
+    // Route the transcript into the agent as a normal user message.
+    // Reuses handleMessageSend so the transcript is stored, broadcast, and
+    // (in voice mode) auto-TTS'd back — identical to a typed message.
+    // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
+    // the user's voice is STT-only by design — the recording is NOT embedded as audio.
+    const voiceMetadata: Record<string, unknown> = { source: 'voice' };
+    if (prosody) voiceMetadata.prosody = prosody;
+
+    const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
+      type: 'message',
+      threadId: '', // empty → handleMessageSend resolves today's thread
+      content: transcript,
+      contentType: 'text',
+      metadata: voiceMetadata,
+    };
+    // The transcription is done and its audio is no longer held: posting the text (and the agent's whole turn) runs outside the slot.
+    return async () => {
+      try {
+        await handleMessageSend(voiceMessage, ws, agentService);
+      } catch (error) {
+        reportVoiceError(error, tell);
+      }
+    };
   }, dictation ? recordingId : undefined);
 }
 

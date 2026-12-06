@@ -406,6 +406,17 @@ describe('a prosody request that is still running when the transcription is over
     await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
   });
 
+  it('a dictation never asks for prosody: its words come back at once, however a prosody service would behave', async () => {
+    const prosody = withHungProsody(async () => 'words');
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'p0', mode: 'dictation' });
+    s.send({ type: 'voice_audio', recordingId: 'p0', data: b64(5000) });
+    s.send({ type: 'voice_stop', recordingId: 'p0' });
+    await s.until((m) => m.status === 'complete' && m.text === 'words' && m.mode === 'dictation');
+    expect(prosody.calls).toBe(0);
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+  });
+
   it('is aborted at VOICE_TRANSCRIBE_TIMEOUT_MS when the transcription is fine: the ledger place is released and the client gets its answer', async () => {
     const prosody = withHungProsody(async () => '');
     const s = await connect();
