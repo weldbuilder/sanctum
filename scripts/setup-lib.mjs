@@ -1040,13 +1040,13 @@ export function mergeBrowserMcp(text, filterPath, workdir) {
 }
 
 /** The one line boot logs and `npm run doctor` prints (as WARN) when a key sits in .env that the auth mode ignores. */
+export const AUTH_KEY_IGNORED_LINE = 'ANTHROPIC_API_KEY is set but auth mode is subscription, so it is ignored; run setup again or set auth mode to api_key';
+/** True when ANTHROPIC_API_KEY is present and the auth mode is subscription (applyAuthToEnv removes the key from every run in that mode). */
+export const authKeyIgnored = (authMode, envKey) => authMode === 'subscription' && !!String(envKey ?? '').trim();
+
 /** The `<< ... >>` blanks in an identity file's `text`, as written (spaces trimmed inside the marks), in order. The app and `npm run doctor` both read blanks this way. */
 export function identityPlaceholders(text) {
   // Not looked into: comment blocks (instructions), fenced code and inline code (an example of the `<< >>` mark is not a blank).
   const body = text.replace(/<!--[\s\S]*?-->/g, '').replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, '');
   return [...body.matchAll(/<<\s*([^<>\n][^\n]*?)\s*>>/g)].map((m) => m[1].trim() || '...');
 }
-
-export const AUTH_KEY_IGNORED_LINE = 'ANTHROPIC_API_KEY is set but auth mode is subscription, so it is ignored; run setup again or set auth mode to api_key';
-/** True when ANTHROPIC_API_KEY is present and the auth mode is subscription (applyAuthToEnv removes the key from every run in that mode). */
-export const authKeyIgnored = (authMode, envKey) => authMode === 'subscription' && !!String(envKey ?? '').trim();
