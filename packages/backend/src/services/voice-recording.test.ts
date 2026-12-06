@@ -426,6 +426,18 @@ describe('the frame allowance is a sliding window', () => {
       expect(passed[i + VOICE_FRAMES_PER_MIN] - passed[i]).toBeGreaterThanOrEqual(60_000);
     }
   });
+  it('one frame at 0 then a full burst at 59.9 s leaves room for only one more at 60.1 s (not a fixed window)', () => {
+    vi.useFakeTimers();
+    const r = newRec();
+    vi.setSystemTime(0);
+    expect(r.allowFrame()).toBe(true);
+    vi.setSystemTime(59_900);
+    for (let i = 0; i < VOICE_FRAMES_PER_MIN - 1; i++) expect(r.allowFrame()).toBe(true);
+    vi.setSystemTime(60_100);
+    let passed = 0;
+    for (let i = 0; i < 100; i++) if (r.allowFrame()) passed++;
+    expect(passed).toBe(1); // a fixed window, from the first frame or on minute boundaries, would let all 100 through
+  });
 });
 
 describe('frames for a recording this socket never had', () => {
