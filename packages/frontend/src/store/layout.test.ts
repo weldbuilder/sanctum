@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { useLayout } from './layout';
 
 const reply = (layout: string) => ({ ok: true, json: async () => ({ ui: { layout } }) }) as unknown as Response;
-const fresh = () => useLayout.setState({ layout: 'rooms', confirmed: false, atLoad: null, offered: false, firstRead: false });
+const fresh = () => useLayout.setState({ layout: 'rooms', atLoad: null, offered: false, firstRead: false });
 
 describe('the layout store', () => {
   beforeEach(fresh);

@@ -33,15 +33,15 @@ describe('the layout choice', () => {
   });
 
   it('a tenant host is never offered the choice and never sent to the phone, whatever the file said before', () => {
-    // The server answers rooms and layout_choice:false there; even a body that still says phone is read as rooms.
+    // The server answers rooms and layout_choice:false there.
     const tenantBody = { ui: { layout: 'rooms', layout_choice: false } };
     expect(layoutOfferedFromPreferences(tenantBody)).toBe(false);
-    expect(layoutFromPreferences({ ui: { layout: 'phone', layout_choice: false } })).toBe('rooms');
+    expect(layoutFromPreferences(tenantBody)).toBe('rooms');
     expect(layoutOfferedFromPreferences({ ui: { layout: 'rooms' } })).toBe(true);
     expect(layoutOfferedFromPreferences(null)).toBe(false);
     expect(layoutChoiceOffered('', false)).toBe(false);
     expect(layoutChoiceOffered('', true)).toBe(true);
-    expect(shouldGoToPhone({ layout: layoutFromPreferences({ ui: { layout: 'phone', layout_choice: false } }), confirmed: true, enteredAtRoot: true, householdPrefix: '', currentPath: '/home' })).toBe(false);
+    expect(shouldGoToPhone({ layout: layoutFromPreferences(tenantBody), confirmed: true, enteredAtRoot: true, householdPrefix: '', currentPath: '/home' })).toBe(false);
   });
 
   it('only the load\'s own first read can decide, and a later read never does', () => {

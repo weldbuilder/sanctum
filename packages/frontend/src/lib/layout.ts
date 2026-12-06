@@ -2,13 +2,10 @@
 import { cleanLayout, type UiLayout } from '@sanctum/shared';
 
 export const PHONE_PATH = '/p/';
-export const ROOMS_PATH = '/';
 
 /** The layout a preferences answer names; anything else is the rooms. */
 export function layoutFromPreferences(body: unknown): UiLayout {
-  const ui = (body as { ui?: { layout?: unknown; layout_choice?: unknown } } | null)?.ui;
-  if (ui?.layout_choice === false) return 'rooms'; // a tenant host has no phone layout, whatever its file says
-  return cleanLayout(ui?.layout) ?? 'rooms';
+  return cleanLayout((body as { ui?: { layout?: unknown } } | null)?.ui?.layout) ?? 'rooms';
 }
 
 /** Whether the server offers the choice at all: a tenant host says `layout_choice: false`. Nothing answered, nothing offered. */

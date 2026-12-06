@@ -7,8 +7,6 @@ import { atLoadAfter, layoutFromPreferences, layoutOfferedFromPreferences } from
  *  so a stale hint can never send anyone away from the rooms. */
 interface LayoutState {
   layout: UiLayout;
-  /** The server has answered. Never goes back to false. */
-  confirmed: boolean;
   /** The layout the server named the first time it answered: what this page load goes by. Choosing in Settings later changes `layout`, never this. */
   atLoad: UiLayout | null;
   /** The load's own first read has been started: only that one decides `atLoad`. */
@@ -21,7 +19,6 @@ interface LayoutState {
 
 export const useLayout = create<LayoutState>((set, get) => ({
   layout: 'rooms',
-  confirmed: false,
   atLoad: null,
   firstRead: false,
   offered: false,
@@ -31,7 +28,7 @@ export const useLayout = create<LayoutState>((set, get) => ({
     const body = await readPreferences();
     if (body === null) { set((s) => ({ atLoad: atLoadAfter(s.atLoad, isFirst, null) })); return; } // unconfirmed redirects nobody; a first read that failed leaves this load in the rooms
     const layout = layoutFromPreferences(body);
-    set((s) => ({ layout, atLoad: atLoadAfter(s.atLoad, isFirst, layout), offered: layoutOfferedFromPreferences(body), confirmed: true }));
+    set((s) => ({ layout, atLoad: atLoadAfter(s.atLoad, isFirst, layout), offered: layoutOfferedFromPreferences(body) }));
   },
-  set: (layout) => set({ layout, confirmed: true }),
+  set: (layout) => set({ layout }),
 }));
