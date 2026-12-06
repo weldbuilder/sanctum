@@ -11,9 +11,8 @@ describe('reactionCellKind', () => {
     expect(GLYPH_CELL).toContain('w-4');
     expect(TEXT_CELL).not.toMatch(/(^|\s)w-\d/);
     expect(TEXT_CELL).toContain('whitespace-nowrap');
-    expect(TEXT_CELL.split(' ')).toContain('inline-block'); // text-overflow does not apply to a flex box
-    // A very long name ends in an ellipsis inside the row instead of running off the screen.
-    for (const cls of ['max-w-full', 'min-w-0', 'overflow-hidden', 'text-ellipsis']) expect(TEXT_CELL.split(' ')).toContain(cls);
+    // A very long name may shrink inside the row (inline-block, overflow-hidden and text-ellipsis are held by message-tray.test.tsx).
+    for (const cls of ['max-w-full', 'min-w-0']) expect(TEXT_CELL.split(' ')).toContain(cls);
     expect(TEXT_CELL.split(' ')).not.toContain('shrink-0');
   });
 });
