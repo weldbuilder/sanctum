@@ -127,8 +127,6 @@ interface ExtendedWebSocket extends WebSocket {
   prosodyAbort: AbortController | null;
   /** When the heartbeat (or a probe) last pinged this socket; with `isAlive` false it says how long the socket has been silent. */
   pingedAt: number;
-  /** Free this socket's slot now (close, error and terminate all call it). */
-  release: () => void;
   /** When each kind of refusal (an error code) was last answered on this socket, for RATE_LIMITED_REPLY_MS. */
   refusedAt: Map<string, number>;
   /** Tenant mode: the tenant this socket was upgraded for. Set once at connection, never reassigned. */
@@ -187,7 +185,6 @@ class ConnectionRegistry {
     let reaped = 0;
     for (const ws of [...(this.connections.get(userId) ?? [])]) {
       if (ws.isAlive || now - ws.pingedAt < socketTuning.probeMs || ws.voice.open) continue;
-      this.connections.get(userId)?.delete(ws);
       try { ws.terminate(); } catch { /* already gone */ }
       reaped++;
     }
@@ -220,7 +217,6 @@ class ConnectionRegistry {
         for (const ws of pending) {
           // Still silent, and still holds no recording (one may have started meanwhile).
           if (ws.voice.open) continue;
-          this.connections.get(userId)?.delete(ws);
           try { ws.terminate(); } catch { /* already gone */ }
         }
         this.probing = null;
@@ -582,7 +578,6 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     extWs.refusedAt = new Map();
 
     extWs.pingedAt = 0;
-    extWs.release = bind(() => registry.remove(extWs.userId, extWs));
 
     // The place was decided at the upgrade. Two upgrades that were both told yes in the same instant can still arrive here with only one place
     // left: the later one is refused here, so the cap holds however connections interleave.
@@ -845,12 +840,11 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         extWs.prosodyAbort.abort();
         extWs.prosodyAbort = null;
       }
-      extWs.release();
+      registry.remove(extWs.userId, extWs);
     }));
 
     extWs.on('error', bind((error: Error) => {
       console.error('WebSocket error:', error);
-      extWs.release();
     }));
     }
   }
@@ -859,10 +853,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
   const heartbeatInterval = setInterval(() => {
     wss.clients.forEach((ws) => {
       const extWs = ws as ExtendedWebSocket;
-      if (!extWs.isAlive) {
-        extWs.release?.();
-        return extWs.terminate();
-      }
+      if (!extWs.isAlive) return extWs.terminate();
       extWs.isAlive = false;
       extWs.pingedAt = Date.now();
       extWs.ping();

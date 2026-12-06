@@ -20,7 +20,7 @@ vi.mock('../config.js', async () => {
 });
 
 import { initDb } from './db.js';
-import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, SOCKET_REFUSED_CODE, socketTuning } from './ws.js';
+import { createWebSocketServer, registry, MAX_SOCKETS_PER_USER, MAX_WAITING_NEWCOMERS, SOCKET_PROBE_MS, SOCKET_REFUSED_CODE, WS_MAX_PAYLOAD_BYTES, socketTuning } from './ws.js';
 import { createWebSession } from './db.js';
 
 const realSetTimeout = globalThis.setTimeout;
@@ -216,7 +216,7 @@ describe('a reconnect storm', () => {
     const all = await Promise.all(Array.from({ length: 40 }, () => dial()));
     await waitUntil(() => all.every((s) => s.connected() || s.closed));
     expect(all.filter((s) => s.connected()).length).toBe(MAX_WAITING_NEWCOMERS); // the ones that waited; the other 36 were refused at once and retry
-    expect(registry.getCount()).toBe(MAX_WAITING_NEWCOMERS);
+    await waitUntil(() => registry.getCount() === MAX_WAITING_NEWCOMERS);
   });
 
   it('clean closes, abrupt drops and half-open drops, in turn, never accumulate: the next person in always gets a place', async () => {
@@ -229,7 +229,7 @@ describe('a reconnect storm', () => {
     for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) { const s = await join({ silent: true }); (s.ws as any)._socket.pause(); }
     const person = await join();
     expect(person.connected()).toBe(true);
-    expect(registry.getCount()).toBe(1);
+    await waitUntil(() => registry.getCount() === 1);
   });
 
   it('a phone that reconnects every 300 ms with the old sockets half-open is never refused', async () => {
@@ -454,7 +454,7 @@ describe('only when the places are full is anything ended', () => {
     const fifth = await join(); // would have been refused at once if the quitters still held the waiting places
     expect(fifth.connected()).toBe(true);
     expect(Date.now() - t0).toBeGreaterThanOrEqual(socketTuning.probeMs - 500);
-    expect(registry.getCount()).toBe(1); // none of the quitters got in
+    await waitUntil(() => registry.getCount() === 1); // none of the quitters got in
   });
 
   /** A raw client that sends the upgrade request and nothing else. `extra` bytes are written in the same chunk as the request. */
@@ -480,7 +480,7 @@ describe('only when the places are full is anything ended', () => {
     const fifth = await join(); // refused at once if the quitters still held the waiting places
     expect(fifth.connected()).toBe(true);
     expect(Date.now() - t0).toBeGreaterThanOrEqual(socketTuning.probeMs - 600);
-    expect(registry.getCount()).toBe(1);
+    await waitUntil(() => registry.getCount() === 1);
   });
 
   it('the waiting count never goes negative: after waiters give up and the probe ends, the limit of 4 still holds', async () => {
@@ -543,3 +543,77 @@ describe('only when the places are full is anything ended', () => {
   });
 });
 
+
+describe('a place is freed by the close event alone, in every order', () => {
+  const full = async (o: DialOpts = {}) => { const a = []; for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) a.push(await join(o)); return a; };
+  const open = () => serverSocks().filter((c) => c.readyState === WebSocket.OPEN).length;
+
+  it('an error and then the close (a frame over the size limit): the place is freed once, and the next newcomer gets it', async () => {
+    const socks = await full();
+    socks[4].ws.send(JSON.stringify({ type: 'voice_audio', data: 'A'.repeat(WS_MAX_PAYLOAD_BYTES + 1) }));
+    await socks[4].gone();
+    expect(socks[4].closed!.code).toBe(1009);
+    await waitUntil(() => registry.getCount() === MAX_SOCKETS_PER_USER - 1);
+    expect((await join()).connected()).toBe(true);
+    expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
+  });
+
+  it('a terminate whose close event has not run yet: the place counts as free at once, and the count settles to the right number', async () => {
+    const socks = await full();
+    (socks[3].ws as any)._socket.pause(); // the client reads nothing more, so no close handshake can finish
+    serverSocks()[3].terminate();
+    expect(registry.hasRoom('user')).toBe(true); // before any event has run
+    expect((await join()).connected()).toBe(true);
+    await waitUntil(() => registry.getCount() === MAX_SOCKETS_PER_USER);
+    expect(open()).toBe(MAX_SOCKETS_PER_USER);
+  });
+
+  it('a newcomer admitted in the same tick as a socket is terminated: never 13 open, and nothing is left over', async () => {
+    const socks = await full();
+    const arriving = dial();
+    serverSocks()[0].terminate();
+    const next = await arriving;
+    await waitUntil(() => next.connected() || !!next.closed);
+    expect(next.connected()).toBe(true);
+    await waitUntil(() => registry.getCount() === MAX_SOCKETS_PER_USER);
+    expect(open()).toBe(MAX_SOCKETS_PER_USER);
+    expect(socks.filter((s) => s.closed).length).toBe(1);
+  });
+
+  it('a socket that holds a recording frees its place when it drops abruptly, and when the server terminates it', async () => {
+    const socks = await full();
+    socks[5].send({ type: 'voice_start', recordingId: 'r1' });
+    socks[6].send({ type: 'voice_start', recordingId: 'r2' });
+    await pause(100);
+    (socks[5].ws as any)._socket.destroy();
+    await waitUntil(() => registry.getCount() === MAX_SOCKETS_PER_USER - 1);
+    serverSocks().find((c) => c.voice.open)!.terminate();
+    await waitUntil(() => registry.getCount() === MAX_SOCKETS_PER_USER - 2);
+    expect((await join()).connected() && (await join()).connected()).toBe(true);
+    expect(registry.getCount()).toBe(MAX_SOCKETS_PER_USER);
+  });
+
+  it('the 30 s heartbeat ending a socket that never answers frees its place', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const server2 = http.createServer();
+    const wss2 = createWebSocketServer(server2, agent);
+    await new Promise<void>((ok) => server2.listen(0, '127.0.0.1', () => ok()));
+    const mainPort = port;
+    port = (server2.address() as AddressInfo).port;
+    try {
+      await join({ silent: true }); await join({ silent: true }); await join();
+      expect(registry.getCount()).toBe(3);
+      vi.advanceTimersByTime(30_000); // pings all three; only the live one answers
+      await pause(100);
+      vi.advanceTimersByTime(30_000); // ends the two that did not
+      await waitUntil(() => registry.getCount() === 1);
+      expect(registry.hasRoom('user')).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      port = mainPort;
+      for (const c of wss2.clients) c.terminate();
+      wss2.close();
+      await new Promise<void>((ok) => server2.close(() => ok()));
+    }
+  });
+});
