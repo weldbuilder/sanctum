@@ -1057,7 +1057,10 @@ async function handleVoiceStop(
               })
             : Promise.resolve(null),
         ]);
-      } finally { clearTimeout(timer); }
+      } finally {
+        clearTimeout(timer);
+        prosodyAbort.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
+      }
 
       ws.prosodyAbort = null;
 

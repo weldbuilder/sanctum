@@ -378,3 +378,32 @@ describe('a provider request that never answers, over a real connection', () => 
     }
   });
 });
+
+describe('a prosody request that is still running when the transcription is over', () => {
+  /** A voice service whose prosody call waits for its abort signal and records it. */
+  function withHungProsody(transcribe: () => Promise<string>) {
+    const prosody = { calls: 0, aborted: false, settled: false };
+    setVoiceService({
+      canTranscribe: true, canAnalyzeProsody: true, canTTS: false, transcribe,
+      analyzeProsody: (_b: Buffer, _m: string, signal: AbortSignal) => new Promise<null>((ok) => {
+        prosody.calls++;
+        signal.addEventListener('abort', () => { prosody.aborted = true; prosody.settled = true; ok(null); }, { once: true });
+      }),
+    } as any);
+    return prosody;
+  }
+  afterEach(() => setVoiceService(stubService));
+
+  it('is aborted at once when the transcription fails, so it does not go on holding its copy of the audio', async () => {
+    const prosody = withHungProsody(async () => { throw new Error('provider said no'); });
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'p1' });
+    s.send({ type: 'voice_audio', recordingId: 'p1', data: b64(5000) });
+    s.send({ type: 'voice_stop', recordingId: 'p1' });
+    await s.until((m) => m.reason === 'failed');
+    await waitUntil(() => prosody.aborted, 1000);
+    expect(prosody.calls).toBe(1);
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+  });
+
+});
