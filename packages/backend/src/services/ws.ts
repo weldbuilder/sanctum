@@ -393,6 +393,9 @@ function sendError(ws: WebSocket, code: string, message: string): void {
   ws.send(JSON.stringify(msg));
 }
 
+/** End a socket that was accepted only to be turned away: code 1013 and a plain reason, and nothing more from it. */
+const refuseSocket = (ws: WebSocket): void => { ws.on('error', () => {}); ws.close(SOCKET_REFUSED_CODE, SOCKET_REFUSED_REASON); };
+
 /** Answer a REFUSED frame: at most one reply per RATE_LIMITED_REPLY_MS per code on this socket; any other refused frame is dropped silently. */
 export function refuseFrame(ws: ExtendedWebSocket, code: string, message: string, now = Date.now()): void {
   const last = ws.refusedAt.get(code);
@@ -525,12 +528,8 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     // and does not look connected) and then either gets its place or is told 1013. A refused socket is accepted only to be closed with that code.
     const proceed = (ok: boolean): void => {
       wss.handleUpgrade(request, socket, head, (ws) => {
-        if (!ok) {
-          ws.on('error', () => {});
-          try { ws.close(SOCKET_REFUSED_CODE, SOCKET_REFUSED_REASON); } catch { ws.terminate(); }
-          return;
-        }
-        wss.emit('connection', ws, request);
+        if (ok) wss.emit('connection', ws, request);
+        else refuseSocket(ws);
       });
     };
     if (registry.hasRoom('user')) { proceed(true); return; }
@@ -582,8 +581,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     // The place was decided at the upgrade. Two upgrades that were both told yes in the same instant can still arrive here with only one place
     // left: the later one is refused here, so the cap holds however connections interleave.
     if (registry.countOpen(extWs.userId) >= MAX_SOCKETS_PER_USER) {
-      extWs.on('error', () => {});
-      try { extWs.close(SOCKET_REFUSED_CODE, SOCKET_REFUSED_REASON); } catch { extWs.terminate(); }
+      refuseSocket(extWs);
       return;
     }
     admitted();
