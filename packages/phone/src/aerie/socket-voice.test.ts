@@ -143,6 +143,26 @@ describe('a dead connection', () => {
   });
 });
 
+describe('a line that carries the server\'s frames but loses the phone\'s', () => {
+  it('the heartbeat counts only a pong: with other frames every 3 s and no pong, the socket is replaced at 38 s, not never', async () => {
+    socket.connect(); FakeSocket.last.open();
+    const first = FakeSocket.last;
+    for (let t = 0; t < 36; t += 3) { await vi.advanceTimersByTimeAsync(3_000); first.say({ type: 'system_status', status: {} }); }
+    expect(first.closeCalls).toBe(0);
+    await vi.advanceTimersByTimeAsync(3_000); // 39 s: the ping of 30 s has had its 8
+    first.say({ type: 'system_status', status: {} });
+    expect(first.closeCalls).toBe(1);
+    expect(store.getState().connectionState).not.toBe('connected');
+  });
+  it('a recording\'s watch still counts any frame: the same line is not given up on while it is recording', async () => {
+    socket.connect(); FakeSocket.last.open();
+    const w = socket.watchLiveness(() => { throw new Error('given up on'); });
+    for (let t = 0; t < 24; t += 3) { await vi.advanceTimersByTimeAsync(3_000); FakeSocket.last.say({ type: 'system_status', status: {} }); }
+    expect(FakeSocket.last.closeCalls).toBe(0);
+    w.stop();
+  });
+});
+
 describe('the heartbeat of a socket that was let go', () => {
   it('does not go on beating beside the next socket: one ping per beat, not one per socket ever opened', async () => {
     socket.connect(); FakeSocket.last.open();

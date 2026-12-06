@@ -182,9 +182,10 @@ const HEARTBEAT_PROBE = { everyMs: 30_000, waitMs: LIVENESS_PROBE.waitMs, failsT
 /**
  * Watch the line, by default while something that cannot be redone is using it (a recording). `onDead` runs once when the line is given up on, after the
  * connection state has left 'connected' and the socket has been told to close. `hint()` says the browser reports offline: probe now, and a single
- * unanswered probe is then enough. Returns `stop`.
+ * unanswered probe is then enough. Returns `stop`. `lastAlive` says when the line last proved itself: any frame by default, and for the heartbeat only a pong (a line that still carries the
+ * house's pushes but loses the phone's frames must be replaced).
  */
-export function watchLiveness(onDead: () => void, limits: { everyMs: number; waitMs: number; failsToDie: number } = LIVENESS_PROBE): { stop: () => void; hint: () => void } {
+export function watchLiveness(onDead: () => void, limits: { everyMs: number; waitMs: number; failsToDie: number } = LIVENESS_PROBE, lastAlive: () => number = () => lastInboundAt): { stop: () => void; hint: () => void } {
   let stopped = false;
   let fails = 0;
   let hinted = false;
@@ -207,7 +208,7 @@ export function watchLiveness(onDead: () => void, limits: { everyMs: number; wai
     const check = () => {
       waiting = null;
       if (stopped) return;
-      if (lastInboundAt >= sentAt) { fails = 0; hinted = false; schedule(); return; }
+      if (lastAlive() >= sentAt) { fails = 0; hinted = false; schedule(); return; }
       if (Date.now() - sentAt < limits.waitMs) { waiting = setTimeout(check, 250); return; }
       fails++;
       if (fails >= (hinted ? 1 : limits.failsToDie)) dead(); else probe();
@@ -223,7 +224,7 @@ export function watchLiveness(onDead: () => void, limits: { everyMs: number; wai
 }
 
 function startHeartbeat(): void {
-  heartbeat = watchLiveness(() => {}, HEARTBEAT_PROBE);
+  heartbeat = watchLiveness(() => {}, HEARTBEAT_PROBE, () => lastPongAt);
 }
 
 // Track when we last received streaming activity
