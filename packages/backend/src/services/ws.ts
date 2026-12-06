@@ -1076,6 +1076,7 @@ async function handleVoiceStop(
             })
           : Promise.resolve(null),
       ]);
+      if (typeof transcript !== 'string') throw new Error('The speech provider answered with something that is not text');
     } catch (error) {
       if (!calledOff) reportVoiceError(error, tell); // a dictation called off: the person is not there to be told
       return;

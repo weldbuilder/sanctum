@@ -379,6 +379,22 @@ describe('a provider request that never answers, over a real connection', () => 
   });
 });
 
+describe('a provider answer that is not text', () => {
+  afterEach(() => setVoiceService(stubService));
+  it.each([['dictation', 'dictation'], ['a recording posted to the companion', undefined]] as const)('%s: the person is told it failed at once, and the ledger place is freed', async (_label, mode) => {
+    for (const bad of [123, { text: 'x' }]) {
+      setVoiceService({ canTranscribe: true, canAnalyzeProsody: false, canTTS: false, transcribe: async () => bad as never } as any);
+      const s = await connect();
+      s.send({ type: 'voice_start', recordingId: 'nt', ...(mode && { mode }) });
+      s.send({ type: 'voice_audio', recordingId: 'nt', data: b64(5000) });
+      s.send({ type: 'voice_stop', recordingId: 'nt' });
+      const told = await s.until((m) => m.status === 'error' && m.recordingId === 'nt');
+      expect(told.reason).toBe('failed');
+      await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+    }
+  });
+});
+
 describe('a prosody request that is still running when the transcription is over', () => {
   /** A voice service whose prosody call waits for its abort signal and records it. */
   function withHungProsody(transcribe: () => Promise<string>) {
