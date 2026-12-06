@@ -4,6 +4,7 @@ import { marked } from 'marked';
 // No jsdom here: DOMPurify is an identity function (see markdown.golden.test.ts), so what is compared is marked's output.
 vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
 import { renderMarkdown } from './markdown';
+import { mulberry32 } from './testRandom';
 
 // The guard puts a backslash (or a plain character) where a message stacks too many markers. Whatever marked decides is
 // code must still be shown exactly as written. These tests compare every <code> body (fenced, indented and inline code) with what
@@ -45,14 +46,7 @@ describe('a marker over the nesting limit never shows up in code', () => {
 
 describe('a generated corpus', () => {
   it('shows no neutralised marker inside code in 4,000 messages that mix fences, indented code, HTML, lists and quotes', () => {
-    let seed = 7;
-    const rnd = () => {
-      seed |= 0;
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+    const rnd = mulberry32(7);
     const pick = <T,>(a: T[]) => a[Math.floor(rnd() * a.length)];
     const deep = (m: string) => m.repeat(25 + Math.floor(rnd() * 8)) + 'x';
     const indents = ['', '', ' ', '  ', '   ', '    ', '      ', '\t'];
