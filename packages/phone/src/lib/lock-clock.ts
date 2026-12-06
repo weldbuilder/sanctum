@@ -79,18 +79,6 @@ export function withHidden(value: unknown, piece: LockPiece, hidden: boolean): L
   return (['clock', 'weather'] as LockPiece[]).filter((p) => set.has(p));
 }
 
-/** The settings map with this face's spot set, or taken away when null so
- *  the face goes back to its own place. The other faces keep theirs. */
-export function withClockAt(value: unknown, face: LockFace, at: ClockAt | null): Partial<Record<LockFace, ClockAt>> {
-  const next: Partial<Record<LockFace, ClockAt>> = {};
-  for (const f of LOCK_FACES) {
-    const kept = lockClockAtOf(value, f);
-    if (kept) next[f] = kept;
-  }
-  if (at) next[face] = { x: unit(at.x), y: unit(at.y) }; else delete next[face];
-  return next;
-}
-
 export interface ClockParts {
   /** Two digits, twelve-hour, for the stacked face: '02'. */
   hour: string;

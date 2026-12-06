@@ -5,7 +5,7 @@
 // and Settings draws the very same thing small, so the preview picked from
 // is never a different drawing from what the lock screen shows.
 import React, { useEffect, useState } from 'react';
-import { clockParts, type ClockAt, type LockFace, type LockPosition, type LockSize } from '../lib/lock-clock';
+import { clockParts, type LockFace, type LockSize } from '../lib/lock-clock';
 import { ExtraFace, EXTRA_LOCK_PX } from './ClockFaces';
 
 // Medium is today's clock on every face, so nothing changes until another
@@ -59,20 +59,15 @@ const PREVIEW_H = 844;
 /** A small, live copy of the lock screen for Settings. */
 export function LockPreview({
   face,
-  position,
   size,
   wallpaper,
   width,
-  at = null,
   showClock = true,
 }: {
   face: LockFace;
-  position: LockPosition;
   size: LockSize;
   wallpaper?: string;
   width: number;
-  /** Where this face's clock was dragged on the lock screen, if it was. */
-  at?: ClockAt | null;
   /** False when the clock is tucked away, so the live preview matches. */
   showClock?: boolean;
 }) {

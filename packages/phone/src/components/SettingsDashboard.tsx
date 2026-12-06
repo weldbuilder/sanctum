@@ -6,7 +6,7 @@ import { AppShell } from "./AppShell";
 import Cropper from "react-easy-crop";
 import { cn } from "../lib/utils";
 import { LockPreview } from "./LockClock";
-import { lockClockAtOf, lockFaceOf, lockHiddenOf, lockPositionOf, lockSizeOf } from "../lib/lock-clock";
+import { lockFaceOf, lockHiddenOf, lockSizeOf } from "../lib/lock-clock";
 import { useSettingsState, type SettingsDashboardProps } from './settings/use-settings-state';
 import { ThemePane } from './settings/ThemePane';
 import { LockPane } from './settings/LockPane';
@@ -218,11 +218,9 @@ export const SettingsDashboard: React.FC<SettingsDashboardProps> = (props) => {
                     </span>
                     <LockPreview
                       face={lockFaceOf(theme.lockFace)}
-                      position={lockPositionOf(theme.lockClockPosition)}
                       size={lockSizeOf(theme.lockClockSize)}
                       wallpaper={theme.lockScreenWallpaper || theme.wallpaper}
                       width={64}
-                      at={lockClockAtOf(theme.lockClockAt, lockFaceOf(theme.lockFace))}
                       showClock={!lockHiddenOf(theme.lockHidden).has('clock')}
                     />
                   </button>

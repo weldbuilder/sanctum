@@ -102,9 +102,6 @@ export interface AppTheme {
   // clock in fractions of the screen. A face with no entry sits in its own
   // place (lockClockAtOf in lib/lock-clock.ts).
   lockClockAt?: Partial<Record<'stacked' | 'dateline' | 'classic' | 'serif' | 'outline' | 'analog' | 'script' | 'words' | 'ring', { x: number; y: number }>>;
-  // Where the weather pill was dragged, the same way; one spot for every face
-  // that shows it. Unset is its corner, top right.
-  lockWeatherAt?: { x: number; y: number };
   // What has been tucked away off the lock screen, by dragging it up into the
   // strip at the top or with its chip in Settings (lockHiddenOf). Unset is
   // nothing hidden.
@@ -114,8 +111,6 @@ export interface AppTheme {
   lockSpots?: Partial<Record<'clock' | 'weather' | 'messages' | 'note' | 'spotify', { col: number; row: number }>>;
   /** The laptop lock screen's own places (Nov 15 2026), so arranging it never moves the phone's. */
   lockSpotsDesk?: Partial<Record<'clock' | 'weather' | 'messages' | 'note' | 'spotify', { col: number; row: number }>>;
-  // How the weather looks on the lock screen. Unset is the pill.
-  lockWeatherLook?: 'pill' | 'line' | 'big' | 'card';
   // The lock screen cards' tint, on unless false (lockCardBacksOf, Nov 8 2026).
   lockCardBacks?: boolean;
   // The home screen's cards behind widgets, the dock and its tiles, on unless

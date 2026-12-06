@@ -96,22 +96,3 @@ export type ServerMessage =
   | { type: 'mcp_status_updated'; servers: import('./types.js').McpServerInfo[] }
   | { type: 'rewind_result'; canRewind: boolean; filesChanged?: string[]; insertions?: number; deletions?: number; error?: string }
   | { type: 'command_result'; name: string; success: boolean; data?: Record<string, unknown>; error?: string; display?: 'toast' | 'panel' | 'silent' };
-
-// --- Message type guards ---
-
-export function isClientMessage(data: unknown): data is ClientMessage {
-  if (typeof data !== 'object' || data === null) return false;
-  const msg = data as Record<string, unknown>;
-  if (typeof msg.type !== 'string') return false;
-
-  const validTypes = [
-    'message', 'edit_message', 'delete_message', 'typing', 'read',
-    'switch_thread', 'create_thread', 'voice_start', 'voice_audio',
-    'voice_stop', 'voice_interrupt', 'voice_mode', 'sync', 'ping', 'request_status',
-    'canvas_create', 'canvas_update', 'canvas_update_title', 'canvas_delete', 'canvas_list',
-    'add_reaction', 'remove_reaction', 'pin_thread', 'unpin_thread', 'visibility',
-    'stop_generation', 'mcp_reconnect', 'mcp_toggle', 'rewind_files', 'command',
-  ];
-
-  return validTypes.includes(msg.type);
-}

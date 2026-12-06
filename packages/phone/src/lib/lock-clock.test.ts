@@ -2,7 +2,7 @@
 // Modified for Sanctum, 2026: unused weather code removed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { minuteInWords, homeClockLookOf, ageLabel, clockParts, firstSpokenLine, lockClockAtOf, lockFaceOf, lockHiddenOf, lockPositionOf, lockShortcutsOf, lockShowOf, lockSizeOf, unreadSummary, withClockAt, withHidden } from './lock-clock.js';
+import { minuteInWords, homeClockLookOf, ageLabel, clockParts, firstSpokenLine, lockClockAtOf, lockFaceOf, lockHiddenOf, lockPositionOf, lockShortcutsOf, lockShowOf, lockSizeOf, unreadSummary, withHidden } from './lock-clock.js';
 
 test('both pieces show until their person tucks one away, and either comes back', () => {
   assert.deepEqual([...lockHiddenOf(undefined)], []);
@@ -18,13 +18,6 @@ test('a face never dragged stays in its own place, and a dragged one keeps its s
   assert.deepEqual(lockClockAtOf({ classic: { x: 0.25, y: 0.7 } }, 'classic'), { x: 0.25, y: 0.7 });
   assert.equal(lockClockAtOf({ classic: { x: 0.25, y: 0.7 } }, 'stacked'), null);
   assert.deepEqual(lockClockAtOf({ dateline: { x: 1.4, y: -2 } }, 'dateline'), { x: 1, y: 0 });
-});
-
-test("setting one face's spot leaves the others, and null puts it back", () => {
-  const both = withClockAt({ stacked: { x: 0.5, y: 0.2 } }, 'classic', { x: 0.4, y: 0.6 });
-  assert.deepEqual(both, { stacked: { x: 0.5, y: 0.2 }, classic: { x: 0.4, y: 0.6 } });
-  assert.deepEqual(withClockAt(both, 'classic', null), { stacked: { x: 0.5, y: 0.2 } });
-  assert.deepEqual(withClockAt(undefined, 'dateline', null), {});
 });
 
 test('the stacked face reads the hour in two digits over the minute', () => {
