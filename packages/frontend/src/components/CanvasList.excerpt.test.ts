@@ -33,6 +33,16 @@ describe('noteExcerpt', () => {
       if (got !== want) expect(got, JSON.stringify(s)).toBe(want);
     }
   });
+  it('100,000 "[" in a markdown note is excerpted at once (the old regexes took 5 s)', () => {
+    const t = performance.now();
+    noteExcerpt(note('['.repeat(100_000)));
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+  it('200,000 "<" in an html note is excerpted at once (the old regexes took 17 s)', () => {
+    const t = performance.now();
+    noteExcerpt({ ...note('<'.repeat(200_000)), content_type: 'html' } as CanvasMeta);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
   it('an html note reads as its words', () => {
     const html = '<style>p{}</style><h1>Echo</h1><script>x()</script><p>Hello <b>Sam</b></p>';
     expect(noteExcerpt({ ...note(html, 'Other'), content_type: 'html' } as CanvasMeta)).toBe('Echo Hello Sam');

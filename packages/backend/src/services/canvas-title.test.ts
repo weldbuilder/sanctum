@@ -50,8 +50,10 @@ describe('deriveCanvasTitle', () => {
     }
   });
 
-  it('gives 60 characters and an ellipsis for 100,000 "["', () => {
+  it('gives 60 characters and an ellipsis for 100,000 "[", at once (the old link regex took 5 s)', () => {
+    const t = performance.now();
     expect(deriveCanvasTitle('['.repeat(100_000))).toBe('['.repeat(60) + '…');
+    expect(performance.now() - t).toBeLessThan(2000);
   });
 
   it('gives the same title for a very long plain first line, and reads at most CANVAS_TITLE_SOURCE_CHARS of it', () => {

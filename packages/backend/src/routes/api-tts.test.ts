@@ -52,9 +52,11 @@ describe('POST /api/tts markdown stripping', () => {
     await tts('see [Sam] and [Echo]() there');
     expect(spoken).toEqual(['see [Sam] and [Echo]() there']);
   });
-  it('a message of 200,000 "[" is cut to 5000 and spoken', async () => {
+  it('a message of 200,000 "[" is cut to 5000 and spoken at once (the old link regex took 18 s)', async () => {
+    const t = performance.now();
     const res = await tts('['.repeat(200_000));
     expect(res.status).toBe(200);
     expect(spoken[0]).toBe('['.repeat(5000));
+    expect(performance.now() - t).toBeLessThan(2000);
   });
 });
