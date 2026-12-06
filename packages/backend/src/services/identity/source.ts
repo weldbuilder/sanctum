@@ -113,7 +113,7 @@ export function identityRoles(home: string, overrides: { profile_path?: string; 
 }
 
 /** An HTML comment block: instructions to the person (the starter files carry one), never part of the companion's identity text. */
-export const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
 const uncommented = (text: string): string => text.replace(HTML_COMMENT, '');
 
 const fold = (s: string) => s.toLowerCase();

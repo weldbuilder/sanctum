@@ -181,10 +181,9 @@ function NavLinks({ variant, onNavigate }: { variant: 'rail' | 'drawer'; onNavig
   const presence = useChatStore(s => s.presence);
   const dotColor = PRESENCE_COLOR[presence] ?? '#3a3830';
   // Every room shows by default (the person hides one from Settings, Look); Mind carries a marker until it is set up.
-  const hiddenIds = useHidden(st => st.ids);
-  const items = NAV_ITEMS.filter(item => navShown(item.to, hiddenIds));
-  const status = useSetupStatus(st => st.items);
   const hidden = useHidden(st => st.ids);
+  const items = NAV_ITEMS.filter(item => navShown(item.to, hidden));
+  const status = useSetupStatus(st => st.items);
 
   return (
     <>

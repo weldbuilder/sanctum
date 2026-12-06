@@ -9,7 +9,8 @@
  */
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { MARKER_WORDS, noticeFor, type MarkerState, type SetupItem } from '../lib/setupStatus';
+import type { SetupItem } from '@sanctum/shared';
+import { MARKER_WORDS, noticeFor, type MarkerState } from '../lib/setupStatus';
 import { useSetupStatus } from '../store/setupStatus';
 import { useHidden } from '../store/hidden';
 
@@ -51,10 +52,9 @@ export function SetupNotice({ route }: { route: string }) {
 export function HiddenNote() {
   const { pathname, state } = useLocation();
   const navigate = useNavigate();
-  // A note kept in the browser's history from an earlier visit says nothing once the person has switched everything back on.
-  // …and nothing about a room that is showing again: the note stands only while the room it names is still hidden.
+  // The note stands only while the room it names is still hidden (a note kept in the browser's history says nothing once it shows again).
   const st = state as { hiddenNote?: unknown; hiddenId?: unknown } | null;
-  const stillHidden = useHidden(s => (typeof st?.hiddenId === 'string' ? s.ids.includes(st.hiddenId) : s.ids.length > 0));
+  const stillHidden = useHidden(s => typeof st?.hiddenId === 'string' && s.ids.includes(st.hiddenId));
   const text = stillHidden && pathname === '/home' && st && typeof st.hiddenNote === 'string' ? st.hiddenNote : null;
   if (!text) return null;
   return (

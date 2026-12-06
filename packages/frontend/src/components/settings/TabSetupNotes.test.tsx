@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { TabSetupNotesView } from './TabSetupNotes';
-import { tabItems, type SetupItem } from '../../lib/setupStatus';
+import type { SetupItem } from '@sanctum/shared';
+import { tabItems } from '../../lib/setupStatus';
 
 const mk = (id: string, state: SetupItem['state'], tab: SetupItem['settings_tab'], hint: string): SetupItem => ({ id, label: id, state, hint, settings_tab: tab });
 const items = [mk('memory', 'degraded', 'mind', 'Memory is set to Revien, but Revien is not answering right now.'), mk('pictures', 'needs_setup', 'mind', 'Picture making needs a provider and its key.'), mk('discord', 'off', 'channels', 'Discord is not connected.')];

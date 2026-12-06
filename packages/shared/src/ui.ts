@@ -17,14 +17,16 @@ export const HIDEABLE_ITEMS: readonly HideableItem[] = [
   { id: 'files.generate', label: 'Generate button', kind: 'feature', hint: 'The Generate button in Files.' },
 ];
 
+/** The one sentence for "picture making is not set up": the status endpoint's hint and the Generate button say it alike. */
+export const PICTURES_NEEDS_SETUP = 'Picture making needs a provider and its key.';
+
 export const HIDEABLE_IDS: readonly string[] = HIDEABLE_ITEMS.map((i) => i.id);
 
-/** `value` as a clean hidden list: known ids only, each once, in the list's own order. null when it is not a list of known ids (the first unknown one is in `bad`). */
+/** `value` as a clean hidden list: known ids only, each once, in the list's own order. Not a list of text, or a list with an unknown id: not ok, and `bad` is "a list" or the first unknown id. */
 export function cleanHidden(value: unknown): { ok: true; ids: string[] } | { ok: false; bad: string } {
-  if (!Array.isArray(value)) return { ok: false, bad: 'a list' };
-  for (const v of value) if (typeof v !== 'string' || !HIDEABLE_IDS.includes(v)) return { ok: false, bad: typeof v === 'string' ? v : typeof v };
-  const set = new Set(value as string[]);
-  return { ok: true, ids: HIDEABLE_IDS.filter((id) => set.has(id)) };
+  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string')) return { ok: false, bad: 'a list' };
+  const k = knownHidden(value);
+  return k.dropped.length ? { ok: false, bad: k.dropped[0] } : { ok: true, ids: k.ids };
 }
 
 /** `value` read from a hand-edited file: the known ids in it, in the list's own order. An unknown id is dropped (and named in `dropped`), the rest are kept. */
@@ -91,4 +93,20 @@ export function knownConnectAllow(value: unknown): { origins: string[]; dropped:
     else if (!origins.includes(o)) origins.push(o);
   }
   return { origins, dropped };
+}
+
+// The shape of GET /api/setup-status: what is set up, what is not, what is not working right now (the server writes it, the app's markers and notices read it).
+export type SetupState = 'ready' | 'needs_setup' | 'degraded' | 'off';
+export type SettingsTabId = 'you' | 'mind' | 'rhythm' | 'channels' | 'permissions' | 'look' | 'status';
+
+export interface SetupItem {
+  id: string;
+  label: string;
+  state: SetupState;
+  /** One plain sentence: what is needed, or what is wrong. */
+  hint: string;
+  /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files; push and the fallback brain are set in .env and sanctum.yaml). */
+  settings_tab: SettingsTabId | null;
+  /** identity only, while blanks remain: the first three, as written in the file. */
+  blanks?: string[];
 }

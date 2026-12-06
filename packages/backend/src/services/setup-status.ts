@@ -6,7 +6,7 @@
 //
 // States: ready (nothing to show), needs_setup (the person has not finished it), degraded (set up, but not working right now), off
 // (deliberately off, or an optional extra nobody has begun: never a marker).
-import type { MindState } from '@sanctum/shared';
+import { PICTURES_NEEDS_SETUP, type MindState, type SettingsTabId, type SetupItem, type SetupState } from '@sanctum/shared';
 import { getSanctumConfig } from '../config.js';
 import { envFor } from '../tenancy/context.js';
 import { imagegenStatusReason } from './imagegen/index.js';
@@ -21,21 +21,7 @@ import { getStatus as googleStatus } from './google-auth.js';
 import { checkSummarizerConfig } from './summarizer/config.js';
 import { fallbackReady } from './providers/router.js';
 import { reachable } from './reachable.js';
-
-export type SetupState = 'ready' | 'needs_setup' | 'degraded' | 'off';
-export type SettingsTab = 'you' | 'mind' | 'rhythm' | 'channels' | 'permissions' | 'look' | 'status';
-
-export interface SetupItem {
-  id: string;
-  label: string;
-  state: SetupState;
-  /** One plain sentence: what is needed, or what is wrong. */
-  hint: string;
-  /** The Settings tab that fixes it; null where the fix is not in Settings (the sticker and reference libraries live in Files; push and the fallback brain are set in .env and sanctum.yaml). */
-  settings_tab: SettingsTab | null;
-  /** identity only, while blanks remain: the first three, as written in the file. */
-  blanks?: string[];
-}
+import { identityBlanksNow } from './identity/blanks.js';
 
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }
 
@@ -61,7 +47,7 @@ export interface SetupFacts {
   password: boolean;
 }
 
-const item = (id: string, label: string, state: SetupState, hint: string, settings_tab: SettingsTab | null): SetupItem => ({ id, label, state, hint, settings_tab });
+const item = (id: string, label: string, state: SetupState, hint: string, settings_tab: SettingsTabId | null): SetupItem => ({ id, label, state, hint, settings_tab });
 
 function channel(id: 'discord' | 'telegram', label: string, f: ChannelFacts): SetupItem {
   if (!f.enabled && !f.token) return item(id, label, 'off', `${label} is not connected.`, 'channels');
@@ -78,7 +64,7 @@ export function setupItems(f: SetupFacts): SetupItem[] {
   out.push(
     f.pictures === 'offered' ? item('pictures', 'Pictures', 'ready', 'Picture making is on.', 'mind')
       : f.pictures === 'app_write_off' ? item('pictures', 'Pictures', 'off', 'App writes are switched off, so your companion cannot send pictures.', 'permissions')
-      : item('pictures', 'Pictures', 'needs_setup', 'Picture making needs a provider and its key.', 'mind'),
+      : item('pictures', 'Pictures', 'needs_setup', PICTURES_NEEDS_SETUP, 'mind'),
   );
 
   const voiceBegun = f.voice.enabled || f.voice.keys;
@@ -146,8 +132,7 @@ export function setupItems(f: SetupFacts): SetupItem[] {
   );
 
   const blanks = f.identityBlanks;
-  if (blanks === null) out.push(item('identity', 'Identity', 'ready', 'Your companion has an identity.', 'you'));
-  else if (blanks.length > 0) out.push({ ...item('identity', 'Identity', 'needs_setup', IDENTITY_BLANKS_HINT, 'you'), blanks: blanks.slice(0, 3) });
+  if (blanks?.length) out.push({ ...item('identity', 'Identity', 'needs_setup', IDENTITY_BLANKS_HINT, 'you'), blanks: blanks.slice(0, 3) });
   else out.push(item('identity', 'Identity', 'ready', 'Your companion has an identity.', 'you'));
 
   out.push(f.password
@@ -243,7 +228,7 @@ export async function currentSetupStatus(src: SetupSources): Promise<{ items: Se
 }
 
 /** The real sources, from the Express app's services. */
-export function liveSources(locals: Record<string, any>, identityBlanks: () => string[] | null): SetupSources {
+export function liveSources(locals: Record<string, any>): SetupSources {
   return {
     pushConfigured: () => safe(() => !!(locals.pushService as { isConfigured?: () => boolean } | undefined)?.isConfigured?.(), false),
     channel: (id) => {
@@ -251,6 +236,6 @@ export function liveSources(locals: Record<string, any>, identityBlanks: () => s
       return { service: !!svc, connected: safe(() => !!svc?.isConnected?.(), false) };
     },
     revienUp: () => revienReachable(getSanctumConfig().revien.url),
-    identityBlanks,
+    identityBlanks: identityBlanksNow,
   };
 }
