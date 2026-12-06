@@ -96,9 +96,9 @@ function getReconnectDelay(attempt: number): number {
 /** A refusal (close code 1013, after the socket has opened) backs off 10 s, 20 s, 30 s, then a minute, and says why in the banner. */
 export const TOO_MANY_WINDOWS_CODE = 'too_many_windows';
 export const TOO_MANY_WINDOWS_NOTICE = 'Too many Sanctum windows are open. Close one and this one will reconnect.';
-export function getRefusedDelay(attempt: number): number {
+export function getRefusedDelay(refusals: number): number {
   const delays = [10000, 20000, 30000, 60000];
-  return delays[Math.min(attempt, delays.length) - 1];
+  return delays[Math.min(refusals, delays.length) - 1];
 }
 
 // ─── Voice / transcription types ─────────────────────────────────────────────
@@ -202,6 +202,8 @@ let _ws: WebSocket | null = null;
 let _reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
 /** True from the server's `connected` message until the socket closes: only then is this socket one the server has given a place. A message is sent only on such a socket. */
 let _admitted = false;
+/** Refusals (close code 1013) in a row since a connection was last accepted. */
+let _refusals = 0;
 let _heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 let _heartbeatTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -364,6 +366,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
 
       case 'connected': {
         _admitted = true;
+        _refusals = 0;
         set({ reconnectAttempt: 0, lastError: null });
         flushPending();
         // The watchdog pushes changes only; a fresh page reads the current record once.
@@ -1012,10 +1015,11 @@ export const useChatStore = create<ChatStore>((set, get) => {
       _admitted = false;
       const refused = event?.code === SOCKET_REFUSED_CODE;
       if (refused) {
+        _refusals++;
         set({ lastError: { code: TOO_MANY_WINDOWS_CODE, message: TOO_MANY_WINDOWS_NOTICE } });
       }
       const attempt = get().reconnectAttempt + 1;
-      const delay = refused ? getRefusedDelay(attempt) : getReconnectDelay(attempt);
+      const delay = refused ? getRefusedDelay(_refusals) : getReconnectDelay(attempt);
       console.log(`[sanctum] Reconnecting in ${delay}ms (attempt ${attempt})`);
       set({ reconnectAttempt: attempt });
       _reconnectTimeout = setTimeout(() => {

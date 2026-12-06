@@ -70,6 +70,29 @@ describe('a refused connection (close code 1013)', () => {
     expect(FakeSocket.all.length).toBe(before + 1);
   });
 
+  it('after an ordinary drop the first refusal still waits 10 s: connected, a drop, 1 s, then 10, 20, 30, 60; and after connected again the count starts over', async () => {
+    const accept = () => { last().onopen?.(); last().onmessage?.({ data: JSON.stringify({ type: 'connected', threads: [], activeThreadId: null, commands: [] }) }); };
+    const retriesAfter = (code: number, waits: number[]) => {
+      for (const wait of waits) {
+        const before = FakeSocket.all.length;
+        openThenClose(code);
+        vi.advanceTimersByTime(wait - 1);
+        expect(FakeSocket.all.length).toBe(before);
+        vi.advanceTimersByTime(1);
+        expect(FakeSocket.all.length).toBe(before + 1);
+      }
+    };
+    await fresh();
+    accept();
+    last().onclose?.({ code: 1006 }); // an ordinary drop
+    vi.advanceTimersByTime(1000);
+    retriesAfter(1013, [10000, 20000, 30000, 60000, 60000]);
+    accept();
+    last().onclose?.({ code: 1006 });
+    vi.advanceTimersByTime(1000);
+    retriesAfter(1013, [10000, 20000]);
+  });
+
   it('a connection that is accepted clears the notice and starts the delays again', async () => {
     const { useChatStore } = await fresh();
     openThenClose(1013);
