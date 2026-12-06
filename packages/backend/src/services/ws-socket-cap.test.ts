@@ -328,7 +328,7 @@ describe('a slow link is not a ghost', () => {
     expect(MAX_WAITING_NEWCOMERS).toBe(4);
   });
 
-  it('a silent socket that starts a recording while the probe waits is not ended when the wait is over', async () => {
+  it('a silent socket that sends a recording frame while the probe waits has shown life, and is not ended when the wait is over', async () => {
     const live = [];
     for (let i = 0; i < MAX_SOCKETS_PER_USER - 1; i++) live.push(await join());
     const quiet = await join({ silent: true });
@@ -340,6 +340,34 @@ describe('a slow link is not a ghost', () => {
     expect(extra.closed!.code).toBe(1013);
     expect(quiet.closed).toBeNull();
     for (const s of live) expect(s.closed).toBeNull();
+  });
+
+  it('a silent socket whose recording is open when the probe ends is not ended (the open flag alone, with no frame from it)', async () => {
+    const live = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER - 1; i++) live.push(await join());
+    const quiet = await join({ silent: true });
+    const pending = dial();
+    await pause(300);
+    serverSocks()[MAX_SOCKETS_PER_USER - 1].voice.open = true; // opened on the server side, not by a frame the probe would count as life
+    const extra = await pending;
+    await extra.gone();
+    expect(extra.closed!.code).toBe(1013);
+    expect(quiet.closed).toBeNull();
+  });
+
+  it('the heartbeat must have waited the whole patience before the reap ends a socket: not three quarters of it, and at once past it', async () => {
+    const socks = [];
+    for (let i = 0; i < MAX_SOCKETS_PER_USER; i++) socks.push(await join());
+    const [young, old] = serverSocks().slice(0, 2);
+    young.isAlive = false; young.pingedAt = Date.now() - socketTuning.probeMs * 0.75;
+    const refused = await join(); // the probe: every socket answers, so nobody is ended and the newcomer is refused
+    await refused.gone();
+    expect(refused.closed!.code).toBe(1013);
+    expect(socks[0].closed).toBeNull();
+    old.isAlive = false; old.pingedAt = Date.now() - socketTuning.probeMs - 100;
+    const next = await join();
+    expect(next.connected()).toBe(true); // the reap ended it at once, no probe wait
+    await socks[1].gone();
   });
 });
 
