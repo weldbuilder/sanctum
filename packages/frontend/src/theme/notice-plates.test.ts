@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_PLATE, hedgewitchTexturedPairs, texturedPairs } from './materials';
+import { HEDGEWITCH_NOTICE, MATERIALS, NOTICE_DRAWER_SHADOW_ALPHA, NOTICE_PLATE, hedgewitchTexturedPairs, texturedPairs } from './materials';
 import { buildSkinsCss } from './skins-css';
 
 const css = buildSkinsCss();
@@ -77,6 +77,7 @@ describe('the composer notice strip wears the chat bar (NOTICE_PLATE)', () => {
       const shadow = pairs.filter(p => p.id.includes('phone drawer shadow'));
       expect(shadow.length, id).toBe(m.scheme === 'light' ? 1 : 0); // light inks on dark strips only gain from the shadow
     }
+    expect(NOTICE_DRAWER_SHADOW_ALPHA).toBeGreaterThanOrEqual(0.06);
   });
 
   it('has the notice\'s error ink pairs on the worst texture of the bar and, in Extra readable, on the flat bar, which textures.test.ts holds', () => {
