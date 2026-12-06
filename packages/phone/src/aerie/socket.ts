@@ -11,6 +11,7 @@ import { withMissedReadMarks } from './read-marks';
 import { messagePreviewText } from '@aerie/shared';
 import { getState, setState } from './store';
 import { isRecordingInProgress, ownsRecording, serverEndedRecording } from './voice-recorder';
+import { isVoiceEndReason } from '@sanctum/shared';
 import { isVoiceReason } from '../lib/voice-lines';
 import { buildStreamingSegments } from './hooks';
 import { apiFetch } from './api';
@@ -765,7 +766,7 @@ function handleMessage(event: MessageEvent): void {
       // store (the control would hide over a live microphone), so it is ignored.
       if (msg.status !== 'error' && isRecordingInProgress(msg.recordingId)) break;
       if (msg.status === 'error' && isRecordingInProgress(msg.recordingId)) { serverEndedRecording(msg.recordingId, isVoiceReason(msg.reason) ? msg.reason : 'failed'); break; }
-      if (msg.status === 'error' && (msg.reason === 'idle' || msg.reason === 'too_long' || msg.reason === 'busy' || msg.reason === 'lost' || msg.reason === 'too_fast' || msg.reason === 'server_busy')) { serverEndedRecording(msg.recordingId, msg.reason); break; }
+      if (msg.status === 'error' && isVoiceEndReason(msg.reason) && msg.reason !== 'failed') { serverEndedRecording(msg.recordingId, msg.reason); break; }
       setState({
         transcription: {
           status: msg.status,

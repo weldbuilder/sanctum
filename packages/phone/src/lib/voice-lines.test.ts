@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { VOICE_END_NOTICES } from '@sanctum/shared';
 import { plainVoiceError, isVoiceReason, MAX_RAW_VOICE_TEXT } from './voice-lines';
 
 describe('the sentence is chosen by reason, never by the words of an error', () => {
@@ -9,8 +10,11 @@ describe('the sentence is chosen by reason, never by the words of an error', () 
     for (const l of lines) { expect(l).not.toMatch(/whatever/); expect(l.length).toBeGreaterThan(20); expect(l).not.toMatch(/\b(you failed|your fault|you must|wrong)\b/i); }
   });
   it('the exact sentences the spec names', () => {
-    expect(plainVoiceError('x', 'idle')).toBe('The recording stopped because no sound was arriving.');
+    expect(plainVoiceError('x', 'idle')).toBe('The recording stopped because no sound was arriving. Tap the mic to try again.');
     expect(plainVoiceError('x', 'offline')).toBe("You are offline, so voice typing can't start.");
+  });
+  it('a reason the rooms have a sentence for reads the same on the phone', () => {
+    for (const [reason, sentence] of Object.entries(VOICE_END_NOTICES)) expect(plainVoiceError('x', reason), reason).toBe(sentence);
   });
   it('a dropped connection does not say that nothing was recorded', () => {
     expect(plainVoiceError('Nothing was recorded', 'connection')).not.toMatch(/nothing was recorded/i);

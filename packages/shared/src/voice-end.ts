@@ -17,3 +17,8 @@ export const VOICE_END_NOTICES: Record<VoiceEndReason, string> = {
   failed: 'That recording could not be turned into text. Tap the mic to try again.',
   lost: 'The connection dropped during that recording, so it was lost. Tap the mic to try again.',
 };
+
+/** A string that is one of the table's own keys (not 'toString' and the like, and not a non-string whose text looks like one). */
+export function isVoiceEndReason(x: unknown): x is VoiceEndReason {
+  return typeof x === 'string' && Object.prototype.hasOwnProperty.call(VOICE_END_NOTICES, x);
+}

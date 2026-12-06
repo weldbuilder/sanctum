@@ -99,6 +99,18 @@ describe('the server ends a recording', () => {
     FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason: 'no_speech', recordingId: id, error: 'x' });
     expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'no_speech' });
   });
+  it('a recording already stopped: a server end reason is taken as the recorder ending it, and `failed` is shown as the answer to the stop', async () => {
+    const id = await recordingOnALiveSocket();
+    recorder.stopVoiceRecording();
+    await flush();
+    FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason: 'failed', recordingId: id, error: 'Transcription failed' });
+    expect(store.getState().transcription).toMatchObject({ status: 'error', reason: 'failed', error: 'Transcription failed', recordingId: id });
+    const second = await recorder.startVoiceRecording();
+    recorder.stopVoiceRecording();
+    await flush();
+    FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason: 'server_busy', recordingId: second, error: 'x' });
+    expect(store.getState().transcription).toEqual({ status: 'error', error: 'The recording ended.', reason: 'server_busy' });
+  });
   it('a notice for some other recording leaves this one running', async () => {
     await recordingOnALiveSocket();
     FakeSocket.last.say({ type: 'transcription_status', status: 'error', reason: 'idle', recordingId: 'an-older-one' });

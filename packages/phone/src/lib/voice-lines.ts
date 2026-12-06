@@ -1,11 +1,11 @@
 // The sentences voice typing shows, chosen by a machine-readable reason and never by matching the wording of an error. Each is plain and blames no one.
-// A reason comes from the server (idle, too_long, no_audio, not_configured, no_speech, failed) or from the phone itself (the rest).
+// A reason comes from the server (the rooms' sentences, VOICE_END_NOTICES, where there is one) or from the phone itself (the rest).
+import { VOICE_END_NOTICES, type TranscriptionReason } from '@sanctum/shared';
 
-export type VoiceReason =
-  | 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed'
-  | 'words_lost' | 'mic_blocked' | 'no_mic' | 'connection' | 'offline' | 'start_failed' | 'unsupported';
+export type VoiceReason = TranscriptionReason | 'words_lost' | 'mic_blocked' | 'no_mic' | 'connection' | 'offline' | 'start_failed' | 'unsupported';
 
 const LINES: Record<VoiceReason, string> = {
+  ...VOICE_END_NOTICES,
   words_lost: 'Your words were lost: the connection dropped, or the answer took too long, before they came back. Tap the mic to try again.',
   mic_blocked: 'The microphone is blocked. Allow it for this page in your browser or phone settings, then tap the mic to try again.',
   no_mic: 'No microphone was found. Check that one is connected and that no other app is using it.',
@@ -14,13 +14,6 @@ const LINES: Record<VoiceReason, string> = {
   no_audio: 'Nothing was recorded. Tap the mic and try again.',
   connection: 'The connection dropped, so this recording was not kept. Tap the mic to try again.',
   offline: 'You are offline, so voice typing can\'t start.',
-  lost: 'The connection dropped during that recording, so it was lost. Tap the mic to try again.',
-  too_fast: 'That recording sent audio faster than the server accepts, so it was stopped. Tap the mic to try again.',
-  server_busy: 'Sanctum is busy turning other recordings into text. Tap the mic to try again in a moment.',
-  busy: 'Your earlier recordings are still being turned into text. Tap the mic to try again in a moment.',
-  idle: 'The recording stopped because no sound was arriving.',
-  too_long: 'The recording stopped because it ran too long. Try a shorter one.',
-  failed: 'The recording could not be turned into text. Tap the mic to try again.',
   start_failed: 'The recording could not start. Tap the mic to try again.',
   unsupported: 'This browser can\'t record audio, so voice typing is not available here.',
 };
@@ -41,6 +34,3 @@ export function plainVoiceError(raw: string | undefined | null, reason?: string 
   if (text !== '' && text.length <= MAX_RAW_VOICE_TEXT) return text;
   return LINES.failed;
 }
-
-/** The reasons that are the app's own words about the line the person is on, shown without an error colour or a retry nudge. */
-export const NO_RETRY_REASONS: readonly VoiceReason[] = ['offline', 'unsupported'];
