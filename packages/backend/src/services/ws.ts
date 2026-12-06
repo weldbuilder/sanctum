@@ -563,8 +563,11 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     // Tenant mode: this tenant's own orchestrator (the createWebSocketServer parameter is the process's, absent in tenant mode).
     const orchestrator = (rt ? rt.services.orchestrator : orchestratorParam) as Orchestrator | undefined;
     extWs.isAlive = true;
-    if (rt) extWs.tenant = rt;
     extWs.userId = 'user';
+    // The place was decided at the upgrade. Two upgrades that were both told yes in the same instant can still arrive here with only one place
+    // left: the later one is refused here, so the cap holds however connections interleave.
+    if (!registry.hasRoom(extWs.userId)) { refuseSocket(extWs); return; }
+    if (rt) extWs.tenant = rt;
     extWs.voiceModeEnabled = false;
     extWs.voice = bindVoiceRecording(extWs); // ends and frees itself on close and error
     extWs.audioMimeType = 'audio/webm';
@@ -578,16 +581,6 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
 
     extWs.pingedAt = 0;
 
-    // The place was decided at the upgrade. Two upgrades that were both told yes in the same instant can still arrive here with only one place
-    // left: the later one is refused here, so the cap holds however connections interleave.
-    if (registry.countOpen(extWs.userId) >= MAX_SOCKETS_PER_USER) {
-      refuseSocket(extWs);
-      return;
-    }
-    admitted();
-    return;
-
-    function admitted(): void {
     registry.add(extWs.userId, extWs);
 
     // Send connected message with thread list and status.
@@ -844,7 +837,6 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     extWs.on('error', bind((error: Error) => {
       console.error('WebSocket error:', error);
     }));
-    }
   }
 
   // Heartbeat interval — terminate dead connections every 30s
