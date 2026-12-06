@@ -12,7 +12,9 @@ import { initDb, getDb } from './db.js';
 import { loadConfig } from '../config.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
 import { VoiceService } from './voice.js';
-import { voiceTuning } from './voice-recording.js';
+import { VOICE_TRANSCRIBE_TIMEOUT_MS } from './voice-recording.js';
+
+const realSetTimeout = setTimeout; // the timeout test below fakes setTimeout; the polling here must keep running
 
 interface Held { res: http.ServerResponse; closed: boolean; at: number }
 const requests: Held[] = [];
@@ -31,12 +33,12 @@ function openSocket(): Promise<{ ws: WebSocket; got: any[]; send: (m: object) =>
     const got: any[] = []; const waiters: { pred: (m: any) => boolean; done: (m: any) => void }[] = [];
     ws.on('message', (d) => { const m = JSON.parse(String(d)); got.push(m); for (const w of [...waiters]) if (w.pred(m)) { waiters.splice(waiters.indexOf(w), 1); w.done(m); } });
     const waitFor = (pred: (m: any) => boolean, ms = 4000) => new Promise<any>((done, bad) => { const hit = got.find(pred); if (hit) { done(hit); return; } const t = setTimeout(() => bad(new Error('timed out; got ' + got.map((g) => g.type + ':' + (g.status ?? '')).join(','))), ms); waiters.push({ pred, done: (m) => { clearTimeout(t); done(m); } }); });
-    ws.on('open', () => { void waitFor((m) => m.type === 'connected').then(() => ok({ ws, got, send: (m) => ws.send(JSON.stringify(m)), waitFor, quiet: (ms) => new Promise((r) => setTimeout(r, ms)) }), fail); });
+    ws.on('open', () => { void waitFor((m) => m.type === 'connected').then(() => ok({ ws, got, send: (m) => ws.send(JSON.stringify(m)), waitFor, quiet: (ms) => new Promise((r) => realSetTimeout(r, ms)) }), fail); });
     ws.on('error', fail);
   });
 }
 const b64 = (n: number) => Buffer.alloc(n, 7).toString('base64');
-const until = async (cond: () => boolean, ms = 4000) => { const t = Date.now(); while (!cond()) { if (Date.now() - t > ms) throw new Error('condition not met in time'); await new Promise((r) => setTimeout(r, 15)); } };
+const until = async (cond: () => boolean, ms = 4000) => { const t = Date.now(); while (!cond()) { if (Date.now() - t > ms) throw new Error('condition not met in time'); await new Promise((r) => realSetTimeout(r, 15)); } };
 const answer = (h: Held) => { h.res.writeHead(200, { 'content-type': 'application/json' }); h.res.end(JSON.stringify({ text: 'hello from the provider' })); };
 
 beforeAll(async () => {
@@ -120,21 +122,24 @@ describe('a dictation called off while it is being turned into text', () => {
     expect(requests.length).toBe(2); // 'waiting' never reached the provider
     s.ws.close();
   });
-  it('the provider is given voiceTuning.transcribeMs, then the request is closed and the person is told it failed, and the slot is free', async () => {
-    const before = voiceTuning.transcribeMs;
-    voiceTuning.transcribeMs = 400;
+  it('the provider is given VOICE_TRANSCRIBE_TIMEOUT_MS, then the request is closed and the person is told it failed, and the slot is free', async () => {
+    const s = await openSocket();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // before the job starts, so its timeout is the fake one
     try {
-      const s = await openSocket();
       record(s, 'slow', 'dictation');
       await until(() => requests.length === 1);
+      vi.advanceTimersByTime(VOICE_TRANSCRIBE_TIMEOUT_MS - 1);
+      await new Promise((ok) => realSetTimeout(ok, 30));
+      expect(s.got.filter((m) => m.status === 'error' && m.recordingId === 'slow')).toEqual([]); // not before the limit
+      vi.advanceTimersByTime(2);
       const err = await s.waitFor((m) => m.status === 'error' && m.recordingId === 'slow', 3000);
       expect(err.reason).toBe('failed');
       await until(() => requests[0].closed, 2000);
-      answerAt = 'now';
-      record(s, 'after-timeout', 'dictation');
-      expect((await s.waitFor((m) => m.status === 'complete' && m.recordingId === 'after-timeout')).text).toBe('hello from the provider');
-      s.ws.close();
-    } finally { voiceTuning.transcribeMs = before; }
+    } finally { vi.useRealTimers(); }
+    answerAt = 'now';
+    record(s, 'after-timeout', 'dictation');
+    expect((await s.waitFor((m) => m.status === 'complete' && m.recordingId === 'after-timeout')).text).toBe('hello from the provider');
+    s.ws.close();
   });
   it('closing the socket stops the transcription too', async () => {
     const s = await openSocket();

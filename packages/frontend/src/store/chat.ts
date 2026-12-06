@@ -11,6 +11,7 @@ import type {
   Canvas,
   Approval,
   MindStatus,
+  VoiceEndReason,
 } from '@sanctum/shared';
 import { isMindStatus } from './mindStatusText';
 import { identityPush, isIdentityStatus, type IdentityStatus } from '../components/settings/identityState';
@@ -99,8 +100,8 @@ export interface TranscriptionState {
   status: TranscriptionStatus;
   text: string | null;
   error: string | null;
-  /** Set when the server ended the recording itself ('idle', 'too_long'); the composer words its own sentence from it. */
-  reason: 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'failed' | null;
+  /** Set when the server ended the recording itself; the composer words its own sentence from it. */
+  reason: VoiceEndReason | null;
 }
 
 // ─── Store shape ──────────────────────────────────────────────────────────────

@@ -37,7 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { bindVoiceRecording, voiceModeOf, voiceTuning, type VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, voiceModeOf, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -73,8 +73,6 @@ function getAllowedOrigins(): string[] {
 
 const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
-// The per-recording voice limits (idle time, bytes, chunks, length, frames a minute) live in voice-recording.ts, which this module uses for every socket.
-export { VOICE_IDLE_MS, MAX_RECORDING_BYTES, VOICE_MAX_MS, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, SOCKET_AUDIO_BUDGET_BYTES, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS } from './voice-recording.js';
 const COOKIE_NAME = 'sanctum_session';
 
 interface ExtendedWebSocket extends WebSocket {
@@ -468,10 +466,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           return;
         }
 
-        // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio frames come several a second, so
-        // they count only there; start and stop are rare and count in both.
-        // A stop is never refused by this allowance: it frees memory and ends the flow. A cancel is answered before any limiter (see above).
-        if (typeof msgType === 'string' && msgType.startsWith('voice_') && msgType !== 'voice_mode' && msgType !== 'voice_interrupt' && msgType !== 'voice_stop' && msgType !== 'voice_cancel') {
+        // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio counts only here; start counts
+        // here and in the general limit below; a stop never counts here (it frees memory and ends the flow, so it is never refused).
+        if (msgType === 'voice_start' || msgType === 'voice_audio') {
           if (!extWs.voice.allowFrame()) {
             // The open recording is missing frames now: a few are dropped, past that it ends with the true reason. Either way that is
             // the whole answer for an audio frame (no second 'rate_limited' on top).
@@ -1058,9 +1055,9 @@ async function handleVoiceStop(
     }
 
     // Dictation: transcribe, give the words back to this socket, and stop. No prosody call (nothing uses it), nothing sent to the companion,
-    // nothing stored. The provider gets voiceTuning.transcribeMs, and the request is closed if the dictation is called off.
+    // nothing stored. The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS, and the request is closed if the dictation is called off.
     if (dictation) {
-      const timer = setTimeout(() => give.abort(), voiceTuning.transcribeMs);
+      const timer = setTimeout(() => give.abort(), VOICE_TRANSCRIBE_TIMEOUT_MS);
       const ended = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error(calledOff ? 'Dictation called off' : 'Transcription timed out')), { once: true }));
       ended.catch(() => {});
       try {
@@ -1084,26 +1081,26 @@ async function handleVoiceStop(
       ws.prosodyAbort = prosodyAbort;
 
       // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS (voiceTuning.transcribeMs). Then the request is cancelled and this job lets go of the audio, whether or not the
-      // service itself honours the signal.
+      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then both requests are cancelled by signal and this job lets go of the audio.
       const give = new AbortController();
-      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, voiceTuning.transcribeMs);
-      const timedOut = new Promise<never>((_, bad) => give.signal.addEventListener('abort', () => bad(new Error('Transcription timed out')), { once: true }));
-      timedOut.catch(() => {});
+      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
       let transcript: string;
       let prosody: Record<string, number> | null;
       try {
-      [transcript, prosody] = await Promise.race([timedOut, Promise.all([
-        voiceServiceInstance.transcribe(audioBuffer, mime, give.signal),
-        voiceServiceInstance.canAnalyzeProsody
-          ? voiceServiceInstance.analyzeProsody(audioBuffer, mime, prosodyAbort.signal).catch(err => {
-              if (err?.name === 'AbortError') return null;
-              console.warn('[Voice] Prosody analysis failed (continuing):', err);
-              return null;
-            })
-          : Promise.resolve(null),
-      ])]);
-      } finally { clearTimeout(timer); }
+        [transcript, prosody] = await Promise.all([
+          voiceServiceInstance.transcribe(audioBuffer, mime, give.signal),
+          voiceServiceInstance.canAnalyzeProsody
+            ? voiceServiceInstance.analyzeProsody(audioBuffer, mime, prosodyAbort.signal).catch(err => {
+                if (err?.name === 'AbortError') return null;
+                console.warn('[Voice] Prosody analysis failed (continuing):', err);
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
+      } finally {
+        clearTimeout(timer);
+        prosodyAbort.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
+      }
 
       ws.prosodyAbort = null;
 

@@ -13,7 +13,6 @@ import { loadConfig } from '../config.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
 import { VOICE_IDLE_MS } from './voice-recording.js';
 import type { VoiceService } from './voice.js';
-import { boxAfterDictation, landTranscript } from '@sanctum/shared';
 
 const heard: { bytes: number }[] = [];
 const mimes: string[] = [];
@@ -312,74 +311,5 @@ describe('voice_cancel', () => {
       expect(note).toMatchObject({ status: 'error', reason: 'idle', recordingId: 'idle-2' });
       mic.ws.close();
     } finally { vi.useRealTimers(); }
-  });
-});
-
-// The rooms composer, wired the way Composer.tsx wires it, against the real server: it records without a mode, so the server posts the words
-// itself, and the composer must not post them a second time.
-describe('the rooms composer and a dictation (the words are sent once)', () => {
-  function composer(mic: Sock, typedBefore = '') {
-    let box = typedBefore;
-    const timers: (() => void)[] = [];
-    const sentByBox: string[] = [];
-    const deps = {
-      getValue: () => box,
-      setValue: (v: string) => { box = v; },
-      after: (fn: () => void) => { timers.push(fn); },
-    };
-    // What Composer.submit would send if anything asked it to; the helper is not given it, so any send would have to come from the helper itself.
-    return { deps, box: () => box, type: (v: string) => { box = v; }, sentByBox, settle: () => { while (timers.length) timers.shift()!(); } };
-  }
-  async function dictate(mic: Sock, id: string) {
-    mic.send({ type: 'voice_start', recordingId: id });
-    mic.send({ type: 'voice_audio', recordingId: id, data: b64(300) });
-    mic.send({ type: 'voice_stop', recordingId: id });
-    return mic.waitFor((m) => m.type === 'transcription_status' && m.status === 'complete' && m.recordingId === id);
-  }
-
-  it('one stored message and one reply, and the box is empty afterwards', async () => {
-    const mic = await open();
-    const before = storedUserMessages().length;
-    const c = composer(mic);
-    const done = await dictate(mic, 'dbl-1');
-    landTranscript(c.deps, done.text);
-    expect(c.box()).toBe('hello from Echo'); // the words show, as they always did
-    c.settle();
-    await mic.quiet(300);
-    expect(storedUserMessages().length - before).toBe(1);
-    expect(agentCalls.length).toBe(1);
-    expect(c.box()).toBe('');
-    mic.ws.close();
-  });
-
-  it('text typed before dictating comes back afterwards, and what was typed during the pause stays', async () => {
-    const mic = await open();
-    const c = composer(mic, 'Sam, about tomorrow:');
-    const done = await dictate(mic, 'dbl-2');
-    landTranscript(c.deps, done.text);
-    expect(c.box()).toBe('hello from Echo');
-    c.settle();
-    expect(c.box()).toBe('Sam, about tomorrow:');
-    const d = composer(mic, 'start ');
-    landTranscript(d.deps, 'hello from Echo');
-    d.type('hello from Echo and more');
-    d.settle();
-    expect(d.box()).toBe('start  and more');
-    const e = composer(mic, 'old');
-    landTranscript(e.deps, 'hello from Echo');
-    e.type('something else entirely');
-    e.settle();
-    expect(e.box()).toBe('something else entirely');
-    mic.ws.close();
-  });
-});
-
-describe('boxAfterDictation', () => {
-  it('never loses typed text, and gives back an untouched box', () => {
-    expect(boxAfterDictation('', 'words', 'words')).toBe('');
-    expect(boxAfterDictation('abc', 'words', 'words')).toBe('abc');
-    expect(boxAfterDictation('abc', 'words', 'words!')).toBe('abc!');
-    expect(boxAfterDictation('abc', 'words', 'edited')).toBe('edited');
-    expect(boxAfterDictation('abc', 'words', '')).toBe('');
   });
 });

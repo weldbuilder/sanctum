@@ -52,9 +52,10 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
     }
   }, [transcription.status, transcription.text, onTranscript, clearTranscription]);
 
-  // The server ended the recording (idle, too long): stop at once, release the mic, and send nothing more for it.
+  // The server ended the recording: stop at once, release the mic, and send nothing more for it.
+  // 'failed' is not that: it comes after a stop and names no recording, so it must not end the one that is open now.
   useEffect(() => {
-    if (!transcription.reason) return;
+    if (!transcription.reason || transcription.reason === 'failed') return;
     sessionRef.current?.serverEndedRecording();
     setRecording(false);
     if (durationIntervalRef.current) {

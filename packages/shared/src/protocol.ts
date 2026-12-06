@@ -1,6 +1,7 @@
 // WebSocket message protocol — the contract between frontend and backend
 
 import type { Message, Thread, Canvas, PresenceStatus, ThreadSummary, SystemStatus, Section, Approval, MindStatus } from './types.js';
+import type { VoiceEndReason } from './voice-end.js';
 
 // --- Command system ---
 
@@ -13,7 +14,7 @@ export interface CommandRegistryEntry {
 }
 
 /** Why a transcription ended in an error. The client words its own sentence from this; it never matches on the wording of `error`. */
-export type TranscriptionReason = 'idle' | 'too_long' | 'busy' | 'server_busy' | 'lost' | 'too_fast' | 'no_audio' | 'not_configured' | 'no_speech' | 'failed';
+export type TranscriptionReason = VoiceEndReason | 'no_audio' | 'not_configured' | 'no_speech';
 
 // --- Client -> Server ---
 

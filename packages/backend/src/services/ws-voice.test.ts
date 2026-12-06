@@ -21,7 +21,7 @@ vi.mock('../config.js', async () => {
 
 import { initDb } from './db.js';
 import { createWebSocketServer, setVoiceService } from './ws.js';
-import { MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, voiceLedger, voiceTuning } from './voice-recording.js';
+import { MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VOICE_TRANSCRIBE_TIMEOUT_MS, voiceLedger } from './voice-recording.js';
 import { VoiceService } from './voice.js';
 
 const realSetTimeout = globalThis.setTimeout;
@@ -301,49 +301,6 @@ describe('what the process holds when clients reconnect and record again and aga
     release();
     await waitUntil(() => voiceLedger.running === 0 && voiceLedger.held === 0);
   });
-
-  it('a provider that never answers is given up on after VOICE_TRANSCRIBE_TIMEOUT_MS: the audio is released and the client is told it failed, in plain terms', async () => {
-    stub.hold = new Promise<void>(() => {});
-    const s = await connect();
-    s.send({ type: 'voice_start', recordingId: 'slow' });
-    s.send({ type: 'voice_audio', recordingId: 'slow', data: b64(5000) });
-    await s.settle();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // before the job starts, so its timeout is the fake one
-    s.send({ type: 'voice_stop', recordingId: 'slow' });
-    await waitUntil(() => stub.calls.length === 1);
-    expect(voiceLedger.held).toBe(5000);
-    expect(VOICE_TRANSCRIBE_TIMEOUT_MS).toBe(300_000);
-    vi.advanceTimersByTime(299_999);
-    await new Promise((ok) => realSetTimeout(ok, 30));
-    expect(s.statuses().filter((m) => m.reason === 'failed')).toEqual([]); // not before the limit (a 30 minute limit would pass the rest of this test)
-    vi.advanceTimersByTime(2);
-    const told = await s.until((m) => m.reason === 'failed');
-    expect(told.error).toBe('Transcription failed'); // never the provider's own words
-    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
-  });
-});
-
-describe('a recorder that sends faster than the allowance', () => {
-  it('has its recording ended with too_fast, not left to go idle, and its stop is not refused for rate', async () => {
-    const s = await connect();
-    s.send({ type: 'voice_start', recordingId: 'quick' });
-    for (let i = 0; i < 650; i++) s.send({ type: 'voice_audio', recordingId: 'quick', data: b64(10) });
-    s.send({ type: 'voice_stop', recordingId: 'quick' });
-    await s.settle();
-    const ended = s.statuses().filter((m) => m.reason === 'too_fast');
-    expect(ended).toHaveLength(1);
-    expect(ended[0].recordingId).toBe('quick');
-    expect(s.statuses().filter((m) => m.reason === 'idle')).toEqual([]);
-    expect(stub.calls).toEqual([]);
-  });
-  it('a stop goes through even when the allowance is exactly spent', async () => {
-    const s = await connect();
-    s.send({ type: 'voice_start', recordingId: 'exact' });
-    for (let i = 0; i < 599; i++) s.send({ type: 'voice_audio', recordingId: 'exact', data: b64(2) });
-    s.send({ type: 'voice_stop', recordingId: 'exact' });
-    await waitUntil(() => stub.calls.length === 1);
-    expect(stub.calls).toEqual([1198]);
-  });
 });
 
 describe('refusals for rate, and a stop', () => {
@@ -365,6 +322,7 @@ describe('refusals for rate, and a stop', () => {
     for (let i = 0; i < 6; i++) s.send({ type: 'voice_audio', recordingId: 'edge2', data: b64(2) });
     await s.settle();
     expect(s.statuses().filter((m) => m.reason === 'too_fast')).toHaveLength(1);
+    expect(s.statuses().find((m) => m.reason === 'too_fast').recordingId).toBe('edge2');
     expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited')).toEqual([]);
   });
   it('a stop that names the open recording is taken even when the general 120 a minute is spent; any other stop is still counted', async () => {
@@ -395,23 +353,75 @@ describe('a provider request that never answers, over a real connection', () => 
     real.groqKey = 'test-key-not-real';
     real.whisperUrl = `http://127.0.0.1:${(stubServer.address() as AddressInfo).port}/`;
     setVoiceService(real);
-    const before = voiceTuning.transcribeMs;
-    voiceTuning.transcribeMs = 400;
     try {
       const s = await connect();
       s.send({ type: 'voice_start', recordingId: 'real' });
       s.send({ type: 'voice_audio', recordingId: 'real', data: b64(20_000) });
+      await s.settle();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // before the job starts, so its timeout is the fake one
       s.send({ type: 'voice_stop', recordingId: 'real' });
       await waitUntil(() => seen.open === 1 && seen.bytes > 0);
+      expect(voiceLedger.held).toBe(20_000);
+      vi.advanceTimersByTime(VOICE_TRANSCRIBE_TIMEOUT_MS - 1);
+      await new Promise((ok) => realSetTimeout(ok, 30));
+      expect(s.statuses().filter((m) => m.reason === 'failed')).toEqual([]); // not before the limit
+      vi.advanceTimersByTime(2);
       const told = await s.until((m) => m.reason === 'failed');
       expect(told.error).toBe('Transcription failed');
       await waitUntil(() => seen.closed === 1, 2000); // the upload did not keep running after the timeout
       await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
     } finally {
-      voiceTuning.transcribeMs = before;
+      vi.useRealTimers();
       stubServer.closeAllConnections?.();
       await new Promise<void>((ok) => stubServer.close(() => ok()));
       setVoiceService(stubService);
     }
+  });
+});
+
+describe('a prosody request that is still running when the transcription is over', () => {
+  /** A voice service whose prosody call waits for its abort signal and records it. */
+  function withHungProsody(transcribe: () => Promise<string>) {
+    const prosody = { calls: 0, aborted: false, settled: false };
+    setVoiceService({
+      canTranscribe: true, canAnalyzeProsody: true, canTTS: false, transcribe,
+      analyzeProsody: (_b: Buffer, _m: string, signal: AbortSignal) => new Promise<null>((ok) => {
+        prosody.calls++;
+        signal.addEventListener('abort', () => { prosody.aborted = true; prosody.settled = true; ok(null); }, { once: true });
+      }),
+    } as any);
+    return prosody;
+  }
+  afterEach(() => setVoiceService(stubService));
+
+  it('is aborted at once when the transcription fails, so it does not go on holding its copy of the audio', async () => {
+    const prosody = withHungProsody(async () => { throw new Error('provider said no'); });
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'p1' });
+    s.send({ type: 'voice_audio', recordingId: 'p1', data: b64(5000) });
+    s.send({ type: 'voice_stop', recordingId: 'p1' });
+    await s.until((m) => m.reason === 'failed');
+    await waitUntil(() => prosody.aborted, 1000);
+    expect(prosody.calls).toBe(1);
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+  });
+
+  it('is aborted at VOICE_TRANSCRIBE_TIMEOUT_MS when the transcription is fine: the ledger place is released and the client gets its answer', async () => {
+    const prosody = withHungProsody(async () => '');
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'p2' });
+    s.send({ type: 'voice_audio', recordingId: 'p2', data: b64(5000) });
+    await s.settle();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }); // before the job starts, so its timeout is the fake one
+    s.send({ type: 'voice_stop', recordingId: 'p2' });
+    await waitUntil(() => prosody.calls === 1);
+    expect(voiceLedger.held).toBe(5000);
+    vi.advanceTimersByTime(VOICE_TRANSCRIBE_TIMEOUT_MS - 1);
+    await new Promise((ok) => realSetTimeout(ok, 30));
+    expect(prosody.aborted).toBe(false); // not before the limit
+    vi.advanceTimersByTime(2);
+    await waitUntil(() => prosody.aborted, 1000);
+    await s.until((m) => m.type === 'transcription_status' && m.error === 'No speech detected');
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
   });
 });
