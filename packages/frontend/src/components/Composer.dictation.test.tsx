@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } 
 import { mount, findAll, hooks } from '../test-helpers/hookRuntime';
 
 let Composer: (props: any) => any;
+let VoiceRecorder: (props: any) => any;
 let useChatStore: any;
 beforeAll(async () => {
   vi.resetModules();
@@ -22,6 +23,7 @@ beforeAll(async () => {
     return { ...actual, create };
   });
   ({ Composer } = await import('./Composer'));
+  ({ VoiceRecorder } = await import('./VoiceRecorder'));
   ({ useChatStore } = await import('../store/chat'));
 });
 afterAll(() => { vi.doUnmock('react'); vi.doUnmock('zustand'); vi.resetModules(); });
@@ -60,6 +62,43 @@ describe('the real Composer receiving a dictation', () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(onStop).not.toHaveBeenCalled(); // no stop_generation, which would cancel the reply the server's post started
     expect(storeSend).not.toHaveBeenCalled();
+    view.unmount();
+  });
+});
+
+// A reply that begins while the person is recording must not end the recording: the recorder's unmount would end it and send it off.
+const recorders = (view: ReturnType<typeof mount>) => findAll(view.tree(), (e) => e.type === VoiceRecorder);
+
+describe('the Composer keeps the recorder mounted when a reply begins', () => {
+  it('with an empty box, a reply starting does not remove the recorder from the tree (its unmount would end the recording)', () => {
+    const view = mount(Composer, { onSend: vi.fn(), onStop: vi.fn(), isStreaming: false, disabled: false });
+    expect(recorders(view)).toHaveLength(1);
+    expect(recorders(view)[0].props.hidden).toBeFalsy();
+    view.rerender({ onSend: vi.fn(), onStop: vi.fn(), isStreaming: true, disabled: false });
+    expect(recorders(view)).toHaveLength(1);
+    expect(recorders(view)[0].props.hidden).toBe(true); // Stop mode: the recorder draws only if it is recording or waiting for words
+    view.rerender({ onSend: vi.fn(), onStop: vi.fn(), isStreaming: false, disabled: false });
+    expect(recorders(view)).toHaveLength(1);
+    expect(recorders(view)[0].props.hidden).toBeFalsy();
+    view.unmount();
+  });
+
+  it('the recorder stays in the same slot across the change, so React keeps its state instead of mounting a new one', () => {
+    const view = mount(Composer, { onSend: vi.fn(), onStop: vi.fn(), isStreaming: false, disabled: false });
+    const actions = () => findAll(view.tree(), (e) => String(e.props.className ?? '') === 'composer-actions')[0];
+    const kids = () => (Array.isArray(actions().props.children) ? actions().props.children : [actions().props.children]);
+    const slot = () => kids().findIndex((c: any) => c && c.type === VoiceRecorder);
+    const before = slot();
+    expect(before).toBeGreaterThanOrEqual(0);
+    view.rerender({ onSend: vi.fn(), onStop: vi.fn(), isStreaming: true, disabled: false });
+    expect(slot()).toBe(before);
+    view.unmount();
+  });
+
+  it('beside the Stop button the recorder is still drawn in the same actions row', () => {
+    const view = mount(Composer, { onSend: vi.fn(), onStop: vi.fn(), isStreaming: true, disabled: false });
+    expect(findAll(view.tree(), (e) => e.props['aria-label'] === 'Stop generation (Esc)')).toHaveLength(1);
+    expect(recorders(view)).toHaveLength(1);
     view.unmount();
   });
 });

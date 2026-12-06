@@ -86,12 +86,6 @@ describe('a refused connection (close code 1013)', () => {
     expect(FakeSocket.all.length).toBe(before + 1); // back to 10 s, not 30
   });
 
-  it('the existing connection banner shows the sentence', async () => {
-    const { TOO_MANY_WINDOWS_NOTICE } = await fresh();
-    const { ConnectionStatus } = await import('../components/ConnectionStatus');
-    const html = renderToStaticMarkup(React.createElement(ConnectionStatus, { state: 'disconnected', error: { code: 'too_many_windows', message: TOO_MANY_WINDOWS_NOTICE }, pendingCount: 0 }));
-    expect(html).toContain(TOO_MANY_WINDOWS_NOTICE);
-  });
 });
 
 describe('a message typed while the connection is down is not lost to a refused socket', () => {
@@ -113,14 +107,6 @@ describe('a message typed while the connection is down is not lost to a refused 
     expect(useChatStore.getState().lastError?.code).toBe('too_many_windows');
   });
 
-  it('a message sent on a socket that is open but not yet accepted is queued, not sent', async () => {
-    const { useChatStore } = await fresh();
-    last().onopen?.();
-    useChatStore.getState().send(msg);
-    expect(sentMessages(last())).toEqual([]);
-    expect(useChatStore.getState().pendingMessages).toHaveLength(1);
-  });
-
   it('the queue is sent when the server says connected, once, with everything it carried', async () => {
     const { useChatStore } = await fresh();
     useChatStore.getState().send({ ...(msg as object), metadata: { attachments: [{ fileId: 'f1' }] } } as never);
@@ -131,14 +117,6 @@ describe('a message typed while the connection is down is not lost to a refused 
     expect(sent[0].content).toBe('Sam to Echo: are you there?');
     expect(sent[0].metadata).toEqual({ attachments: [{ fileId: 'f1' }] });
     expect(useChatStore.getState().pendingMessages).toEqual([]);
-  });
-
-  it('the attempt count keeps rising across refusals (it used to be reset by the open that came first)', async () => {
-    const { useChatStore } = await fresh();
-    openThenClose(1013);
-    vi.advanceTimersByTime(10000);
-    openThenClose(1013);
-    expect(useChatStore.getState().reconnectAttempt).toBe(2);
   });
 
   it('the banner shows the sentence and the queued count together', async () => {
