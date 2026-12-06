@@ -16,7 +16,13 @@ vi.mock('../../config.js', () => ({
   PROJECT_ROOT: '/tmp/test',
 }));
 vi.mock('./codex-exec.js', () => ({ materializeBaseInstructions: () => '/tmp/base.md', runCodexExec: () => (async function* () {})() }));
-vi.mock('./dsh-exec.js', () => ({ runDshExec: (p: any) => { h.input = p.prompt; return (async function* () {})(); } }));
+// Each stub turn completes in session S1, so a rule that marked what a finished turn carried would apply.
+vi.mock('./dsh-exec.js', () => ({ runDshExec: (p: any) => { h.input = p.prompt; return (async function* () {
+  yield { type: 'session', sessionId: 'S1', cwd: '/tmp' };
+  yield { type: 'text', text: 'Hello Sam.' };
+  yield { type: 'status', phase: 'turn_end', turn: 1, reason: { kind: 'completed' } };
+  yield { type: 'final', text: 'Hello Sam.' };
+})(); } }));
 vi.mock('../rolling-context.js', () => ({ getRolling: () => ({ readTurns: async () => [], readForServe: async () => null, maybeCompact: () => Promise.resolve({}) }) }));
 vi.mock('../consent/gate.js', () => ({ runLimits: (c: any) => ({ sandboxMode: c.sandboxMode, networkAccess: c.networkAccess, additionalDirectories: [], restricted: [] }) }));
 vi.mock('../local-recall.js', () => ({ localRecall: async () => '' }));
@@ -28,7 +34,13 @@ vi.mock('@openai/codex-sdk', () => ({
   Codex: class {
     startThread() { return this.t(); }
     resumeThread() { return this.t(); }
-    t() { return { runStreamed: async (input: string) => { h.input = input; return { events: (async function* () {})() }; } }; }
+    t() {
+      return { runStreamed: async (input: string) => { h.input = input; return { events: (async function* () {
+        yield { type: 'thread.started', thread_id: 'S1' };
+        yield { type: 'item.completed', item: { id: 'm1', type: 'agent_message', text: 'Hello Sam.' } };
+        yield { type: 'turn.completed', usage: { input_tokens: 1, cached_input_tokens: 0, output_tokens: 1 } };
+      })() }; } };
+    }
   },
 }));
 
