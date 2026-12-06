@@ -23,8 +23,7 @@ let ws: WebSocket | null = null;
 let enabled = false; // true between connect() and disconnect() — gates auto-reconnect
 let reconnectAttempt = 0;
 let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
-let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
-let heartbeatTimeout: ReturnType<typeof setTimeout> | null = null;
+let heartbeat: { stop: () => void } | null = null;
 let compactionTimeout: ReturnType<typeof setTimeout> | null = null;
 let rateLimitTimeout: ReturnType<typeof setTimeout> | null = null;
 // The thread a reply is being written in. A turn can end with
@@ -165,26 +164,27 @@ function getReconnectDelay(): number {
 function clearTimers(): void {
   if (connectTimeout) { clearTimeout(connectTimeout); connectTimeout = null; }
   if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
-  if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-  if (heartbeatTimeout) { clearTimeout(heartbeatTimeout); heartbeatTimeout = null; }
+  heartbeat?.stop(); heartbeat = null;
 }
 
 
 /**
- * How a dead line is told from a slow one while someone is recording. A probe is a ping; it is answered if ANY frame comes back within `waitMs`.
+ * How a dead line is told from a slow one. A probe is a ping; it is answered if ANY frame comes back within `waitMs`.
  * 8 s: a round trip of 6 s (a poor mobile link, a relayed path) is answered with room to spare. The line is given up on only after `failsToDie` probes
- * in a row go unanswered, probes follow one another at once and the first starts at most `everyMs` after the last answer, so a silent death is noticed
- * within everyMs + 2 x waitMs = 21 s. The browser saying it is offline is a hint to probe now and then one unanswered probe is enough. Nothing is
+ * in a row go unanswered, probes follow one another at once and the first starts at most `everyMs` after the last answer, so while recording a silent
+ * death is noticed within everyMs + 2 x waitMs = 21 s. The browser saying it is offline is a hint to probe now and then one unanswered probe is enough. Nothing is
  * shown while a probe is outstanding: the only notice there is comes when the line is given up on.
  */
 export const LIVENESS_PROBE = { everyMs: 5000, waitMs: 8000, failsToDie: 2 } as const;
+/** The same watch for the connection at rest: a ping every 30 s, and one unanswered is enough. */
+const HEARTBEAT_PROBE = { everyMs: 30_000, waitMs: LIVENESS_PROBE.waitMs, failsToDie: 1 };
 
 /**
- * Watch the line while something that cannot be redone is using it (a recording). `onDead` runs once when the line is given up on, after the
+ * Watch the line, by default while something that cannot be redone is using it (a recording). `onDead` runs once when the line is given up on, after the
  * connection state has left 'connected' and the socket has been told to close. `hint()` says the browser reports offline: probe now, and a single
  * unanswered probe is then enough. Returns `stop`.
  */
-export function watchLiveness(onDead: () => void): { stop: () => void; hint: () => void } {
+export function watchLiveness(onDead: () => void, limits: { everyMs: number; waitMs: number; failsToDie: number } = LIVENESS_PROBE): { stop: () => void; hint: () => void } {
   let stopped = false;
   let fails = 0;
   let hinted = false;
@@ -208,13 +208,13 @@ export function watchLiveness(onDead: () => void): { stop: () => void; hint: () 
       waiting = null;
       if (stopped) return;
       if (lastInboundAt >= sentAt) { fails = 0; hinted = false; schedule(); return; }
-      if (Date.now() - sentAt < LIVENESS_PROBE.waitMs) { waiting = setTimeout(check, 250); return; }
+      if (Date.now() - sentAt < limits.waitMs) { waiting = setTimeout(check, 250); return; }
       fails++;
-      if (fails >= (hinted ? 1 : LIVENESS_PROBE.failsToDie)) dead(); else probe();
+      if (fails >= (hinted ? 1 : limits.failsToDie)) dead(); else probe();
     };
     waiting = setTimeout(check, 250);
   };
-  const schedule = () => { if (!stopped) idle = setTimeout(probe, LIVENESS_PROBE.everyMs); };
+  const schedule = () => { if (!stopped) idle = setTimeout(probe, limits.everyMs); };
   schedule();
   return {
     stop: () => { stopped = true; if (idle) clearTimeout(idle); if (waiting) clearTimeout(waiting); },
@@ -223,18 +223,7 @@ export function watchLiveness(onDead: () => void): { stop: () => void; hint: () 
 }
 
 function startHeartbeat(): void {
-  heartbeatInterval = setInterval(() => {
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ping' }));
-      heartbeatTimeout = setTimeout(() => {
-        console.warn('Heartbeat timeout — no pong received');
-        // The socket is dead: say so now. close() only starts a handshake that a dead connection may not finish for minutes, and until it does the
-        // state would stay 'connected' (a recording would keep its microphone live with nothing able to carry it).
-        setState({ connectionState: 'reconnecting' });
-        ws?.close();
-      }, LIVENESS_PROBE.waitMs);
-    }
-  }, 30000);
+  heartbeat = watchLiveness(() => {}, HEARTBEAT_PROBE);
 }
 
 // Track when we last received streaming activity
@@ -296,7 +285,6 @@ function handleMessage(event: MessageEvent): void {
   switch (msg.type) {
     case 'pong':
       lastPongAt = Date.now();
-      if (heartbeatTimeout) { clearTimeout(heartbeatTimeout); heartbeatTimeout = null; }
       break;
 
     case 'connected': {

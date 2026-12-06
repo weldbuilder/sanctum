@@ -130,12 +130,27 @@ describe('a dead connection', () => {
   it('a heartbeat with no answer stops saying "connected" at once, though the socket sits closing', async () => {
     await recordingOnALiveSocket();
     expect(store.getState().connectionState).toBe('connected');
-    await vi.advanceTimersByTimeAsync(30_000); // the ping goes out
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(sent.some((m) => m.type === 'ping')).toBe(false); // the beat is every 30 s
+    await vi.advanceTimersByTimeAsync(1_000); // the ping goes out
     expect(sent.some((m) => m.type === 'ping')).toBe(true);
-    await vi.advanceTimersByTimeAsync(8_000); // no pong
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(FakeSocket.last.closeCalls).toBe(0); // given 8 s to answer
+    await vi.advanceTimersByTimeAsync(1_000); // no pong
     expect(FakeSocket.last.closeCalls).toBe(1);
     expect(FakeSocket.last.readyState).toBe(2); // still closing: onclose has not run
     expect(store.getState().connectionState).not.toBe('connected');
+  });
+});
+
+describe('the heartbeat of a socket that was let go', () => {
+  it('does not go on beating beside the next socket: one ping per beat, not one per socket ever opened', async () => {
+    socket.connect(); FakeSocket.last.open();
+    socket.disconnect();
+    socket.connect(); FakeSocket.last.open();
+    sent.length = 0;
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(sent.filter((m) => m.type === 'ping').length).toBe(1);
   });
 });
 
