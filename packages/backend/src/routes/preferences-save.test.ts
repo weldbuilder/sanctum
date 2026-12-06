@@ -146,6 +146,12 @@ describe('ui.hidden: what the person has hidden', () => {
       const res = await putRaw({ ui: { hidden: bad } });
       expect(res.status, JSON.stringify(bad)).toBe(400);
     }
+    // An entry that is not text is refused as a bad list (a deeply nested one used to crash the save), and never named as an id.
+    for (const bad of [[['files']], [JSON.parse('['.repeat(100_000) + ']'.repeat(100_000))]]) {
+      const res = await putRaw({ ui: { hidden: bad } });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('ui.hidden must be a list of ids');
+    }
     expect(readFileSync(file(), 'utf8')).toBe(YAML);
     const res = await putRaw({ ui: { hidden: ['home'] } });
     expect((await res.json()).error).toContain('"home" is not something that can be hidden');
