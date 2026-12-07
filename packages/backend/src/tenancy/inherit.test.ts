@@ -57,6 +57,13 @@ describe('the inheritance table', () => {
   });
 });
 
+describe('what a person hid (ui.hidden)', () => {
+  it('is never inherited: a tenant starts with nothing hidden, whatever the operator hid', () => {
+    expect(INHERIT_TABLE.find((r) => r.paths.includes('ui'))?.inherit).toBe(false);
+    expect(inheritedBase({ ui: { hidden: ['mind', 'files'] }, tools: { x: 1 } })).toEqual({ tools: { x: 1 } });
+  });
+});
+
 describe('inheritedBase', () => {
   it('drops every never-inherited path and keeps the rest, without changing its input', () => {
     const file = {

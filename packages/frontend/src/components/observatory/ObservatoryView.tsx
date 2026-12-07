@@ -15,7 +15,8 @@
  * we mount it lazily and hand it the graph fetch).
  */
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { NotConnected } from '../MindView';
 import { useMindStore } from '../../store/mind';
 import {
   fetchObservatory,
@@ -223,6 +224,76 @@ function RegionCards({
 
 type Pane = 'index' | 'constellation' | RegionKey;
 
+/** The room's frame: the page, its scroll, its column and the breadcrumb header. The Mind-off state shares it, so it sits on the same ground with the same type and padding. */
+const OBSERVATORY_FRAME_CSS = `
+        .observatory-view {
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-primary, #0c0b09);
+}
+.ob-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 2rem 1.5rem 4rem;
+}
+.ob-inner {
+  max-width: 56rem;
+  margin: 0 auto;
+}
+
+/* ── header ── */
+.ob-header { margin-bottom: 1.5rem; }
+.ob-crumbs {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  font-family: var(--font-mono, 'JetBrains Mono', monospace);
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+  margin-bottom: 0.6rem;
+}
+.ob-crumb-link {
+  color: var(--amber-dim, #a08960);
+  text-decoration: none;
+}
+.ob-crumb-link:hover { color: var(--amber, #c9a87c); }
+.ob-crumb-btn {
+  background: transparent;
+  border: none;
+  font: inherit;
+  letter-spacing: inherit;
+  padding: 0;
+  cursor: pointer;
+}
+.ob-crumb-sep { color: rgba(232, 224, 208, 0.25); }
+.ob-crumb-here { color: var(--text-muted, #6a6258); }
+`;
+
+/** The Observatory when the Mind is not switched on: the room is still there, and says so. */
+export function ObservatoryOff() {
+  return (
+    <div className="observatory-view">
+      <div className="ob-scroll">
+        <div className="ob-inner">
+          <div className="ob-panel ob-off">
+            <Link to="/mind" className="ob-off-title">the observatory</Link>
+            <NotConnected />
+          </div>
+        </div>
+      </div>
+      <ObservatoryStyles />
+      <style>{`${OBSERVATORY_FRAME_CSS}
+        .ob-off { padding: 1rem 1.25rem; }
+        .ob-off-title { display: block; margin-bottom: 0.4rem; font-family: var(--font-serif, serif); font-style: italic; font-size: 1.05rem; color: var(--surface-panel-text, var(--text-secondary)); text-decoration: none; }
+        .ob-off .mv-quiet-note { margin: 0; font-style: italic; font-size: 0.875rem; color: var(--surface-panel-text, var(--text-secondary)); }
+        .ob-off .mv-observatory-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+      `}</style>
+    </div>
+  );
+}
+
 export function ObservatoryView() {
   const enabled = useMindStore(s => s.enabled);
   const mindData = useMindStore(s => s.data);
@@ -244,8 +315,8 @@ export function ObservatoryView() {
     [pane],
   );
 
-  // Gate — same manners as /mind: unknown holds quiet, disabled goes home.
-  if (enabled === false) return <Navigate to="/home" replace />;
+  // Gate — unknown holds quiet. A Mind that is off does not hide the room: it says "Not connected yet" with the way to Settings.
+  if (enabled === false) return <ObservatoryOff />;
   if (enabled === null) {
     return (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
@@ -338,49 +409,7 @@ export function ObservatoryView() {
 
       <ObservatoryStyles />
       <style>{`
-        .observatory-view {
-          height: 100%;
-          overflow: hidden;
-          display: flex;
-          flex-direction: column;
-          background: var(--bg-primary, #0c0b09);
-        }
-        .ob-scroll {
-          flex: 1;
-          overflow-y: auto;
-          padding: 2rem 1.5rem 4rem;
-        }
-        .ob-inner {
-          max-width: 56rem;
-          margin: 0 auto;
-        }
-
-        /* ── header ── */
-        .ob-header { margin-bottom: 1.5rem; }
-        .ob-crumbs {
-          display: flex;
-          align-items: baseline;
-          gap: 0.45rem;
-          font-family: var(--font-mono, 'JetBrains Mono', monospace);
-          font-size: 0.66rem;
-          letter-spacing: 0.08em;
-          margin-bottom: 0.6rem;
-        }
-        .ob-crumb-link {
-          color: var(--amber-dim, #a08960);
-          text-decoration: none;
-        }
-        .ob-crumb-link:hover { color: var(--amber, #c9a87c); }
-        .ob-crumb-btn {
-          background: transparent;
-          border: none;
-          font: inherit;
-          letter-spacing: inherit;
-          padding: 0;
-          cursor: pointer;
-        }
-        .ob-crumb-sep { color: rgba(232, 224, 208, 0.25); }
-        .ob-crumb-here { color: var(--text-muted, #6a6258); }
+        ${OBSERVATORY_FRAME_CSS}
         .ob-title {
           font-family: var(--font-serif, 'Lora', serif);
           font-style: italic;

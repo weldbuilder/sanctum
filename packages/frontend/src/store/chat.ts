@@ -11,10 +11,12 @@ import type {
   Canvas,
   Approval,
   MindStatus,
+  VoiceEndReason,
 } from '@sanctum/shared';
 import { isMindStatus } from './mindStatusText';
 import { identityPush, isIdentityStatus, type IdentityStatus } from '../components/settings/identityState';
 import { BASE, COMPANION_PREFIX } from '../lib/base';
+import { isStaleVoiceStatus, transcriptionFromStatus } from '../components/voiceSession';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -98,6 +100,8 @@ export interface TranscriptionState {
   status: TranscriptionStatus;
   text: string | null;
   error: string | null;
+  /** Set when the server ended the recording itself; the composer words its own sentence from it. */
+  reason: VoiceEndReason | null;
 }
 
 // ─── Store shape ──────────────────────────────────────────────────────────────
@@ -648,13 +652,9 @@ export const useChatStore = create<ChatStore>((set, get) => {
       }
 
       case 'transcription_status': {
-        if (m.status === 'processing') {
-          set({ transcription: { status: 'processing', text: null, error: null } });
-        } else if (m.status === 'complete') {
-          set({ transcription: { status: 'complete', text: m.text ?? null, error: null } });
-        } else if (m.status === 'error') {
-          set({ transcription: { status: 'error', text: null, error: m.error ?? 'Transcription failed' } });
-        }
+        // A message about a recording the person has since left behind (a late 'lost' or 'idle') must not touch the current one.
+        if (isStaleVoiceStatus(m)) break;
+        set({ transcription: transcriptionFromStatus(m) });
         break;
       }
 
@@ -1433,7 +1433,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
     thinkingEvents: {},
     timelineEntries: [],
     lastSeenSequence: 0,
-    transcription: { status: 'idle', text: null, error: null },
+    transcription: { status: 'idle', text: null, error: null, reason: null },
 
     threadCanvases: [],
     openCanvasId: null,
@@ -1446,7 +1446,7 @@ export const useChatStore = create<ChatStore>((set, get) => {
     loadThread,
     clearError: () => set({ lastError: null }),
     setActiveThreadId: (id) => set({ activeThreadId: id }),
-    clearTranscription: () => set({ transcription: { status: 'idle', text: null, error: null } }),
+    clearTranscription: () => set({ transcription: { status: 'idle', text: null, error: null, reason: null } }),
     openCanvas: (id: string) => set({ openCanvasId: id }),
     closeCanvas: () => set({ openCanvasId: null }),
     updateCanvas,

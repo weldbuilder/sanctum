@@ -98,6 +98,67 @@ describe('PUT /api/preferences writes only what changes the yaml layer', () => {
   });
 });
 
+describe('ui.hidden: what the person has hidden', () => {
+  const putRaw = (body: unknown) => fetch(`${base}/preferences`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  it('shows nothing hidden by default, and an echo of that writes nothing', async () => {
+    const draft = await get('/preferences');
+    expect(draft.ui).toEqual({ hidden: [] });
+    const r = await put({ ui: draft.ui, identity: draft.identity });
+    expect(r.written).toEqual([]);
+    expect(readFileSync(file(), 'utf8')).toBe(YAML);
+  });
+
+  it('writes a hidden list, keeps it in the list\'s own order, and shows it back', async () => {
+    const r = await put({ ui: { hidden: ['mind', 'files.generate', 'chat', 'mind'] } });
+    expect(r.written).toEqual(['ui.hidden']);
+    expect(yaml.load(readFileSync(file(), 'utf8')) as any).toMatchObject({ ui: { hidden: ['chat', 'mind', 'files.generate'] } });
+    const again = await get('/preferences');
+    expect(again.ui).toEqual({ hidden: ['chat', 'mind', 'files.generate'] });
+    expect(again.sources['ui.hidden']).toBe('yaml');
+    // echoing what was shown is no change
+    const echo = await put({ ui: again.ui });
+    expect(echo.written).toEqual([]);
+  });
+
+  it('one unknown id in a hand-edited file is dropped and the rest of the list is kept', async () => {
+    writeFileSync(file(), YAML + 'ui:\n  hidden:\n    - mind\n    - nope\n    - files.generate\n');
+    expect((await get('/preferences')).ui).toEqual({ hidden: ['mind', 'files.generate'] });
+  });
+
+  it('an explicit empty list that differs from the file is written, and persists', async () => {
+    writeFileSync(file(), YAML + 'ui:\n  hidden:\n    - mind\n');
+    const r = await put({ ui: { hidden: [] } });
+    expect(r.written).toEqual(['ui.hidden']);
+    expect((yaml.load(readFileSync(file(), 'utf8')) as any).ui?.hidden ?? []).toEqual([]);
+    expect((await get('/preferences')).ui).toEqual({ hidden: [] });
+  });
+
+  it('is reversible: an empty list switches everything back on', async () => {
+    await put({ ui: { hidden: ['files'] } });
+    const r = await put({ ui: { hidden: [] } });
+    expect(r.written).toEqual(['ui.hidden']);
+    expect((await get('/preferences')).ui).toEqual({ hidden: [] });
+  });
+
+  it('refuses an id that cannot be hidden (Home and Settings are not on the list), and anything that is not a list', async () => {
+    for (const bad of [['home'], ['settings'], ['nope'], 'mind', [3], { mind: true }]) {
+      const res = await putRaw({ ui: { hidden: bad } });
+      expect(res.status, JSON.stringify(bad)).toBe(400);
+    }
+    // An entry that is not text is refused as a bad list (a deeply nested one used to crash the save), and never named as an id.
+    const deep = '['.repeat(20_000) + ']'.repeat(20_000);
+    for (const body of ['[["files"]]', `[${deep}]`]) {
+      const res = await fetch(`${base}/preferences`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: `{"ui":{"hidden":${body}}}` });
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('ui.hidden must be a list of ids');
+    }
+    expect(readFileSync(file(), 'utf8')).toBe(YAML);
+    const res = await putRaw({ ui: { hidden: ['home'] } });
+    expect((await res.json()).error).toContain('"home" is not something that can be hidden');
+  });
+});
+
 describe('a yaml switch word is read the same by the runtime and by Settings', () => {
   it('agent.app_write: no -> GET shows false, the posted false has nothing to write, and the app-write gate answers 403', async () => {
     const yamlText = YAML.replace('agent:\n', 'agent:\n  app_write: no\n');

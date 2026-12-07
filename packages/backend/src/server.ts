@@ -80,8 +80,8 @@ checkSummarizerConfig(config, config.agent.provider);
 warnIfSmallSummarizer(config, config.agent.provider); // (also names the deprecated agent.rolling.model aliases, once)
 
 // A `tenants:` block in sanctum.yaml turns on tenant mode (docs/MULTI-TENANT.md, option (b)): one process, one database and one login per
-// tenant. Stage 1 serves the browser API per tenant; channels, the scheduler and the websocket stay off. Without the block nothing below
-// changes: no tenant code runs and the lines that follow are the single-tenant server.
+// tenant. Each tenant has its own services, started inside it (tenancy/boot.ts): its agent, orchestrator (scheduler), push, voice, Discord and
+// Telegram channels and websocket sockets. Without the block nothing below changes: no tenant code runs and the lines that follow are the single-tenant server.
 const TENANT_MODE = parseTenantsBlock(config) !== null;
 
 const __filename = fileURLToPath(import.meta.url);

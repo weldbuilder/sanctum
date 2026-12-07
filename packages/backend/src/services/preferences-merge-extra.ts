@@ -2,6 +2,8 @@
 // Both mutate the parsed yaml in place and return an error string for a 400, else null. Values equal to what the panel was shown are
 // weeded out afterwards by settleWrittenKeys, so only a real change reaches the file.
 
+import { cleanHidden } from '@sanctum/shared';
+
 export const SUMMARIZER_PROVIDERS = ['', 'claude', 'codex', 'dsh', 'openai-compat'] as const;
 export const SUMMARIZER_STRING_FIELDS = ['model', 'base_url', 'api_key_env'] as const;
 export const IMAGEGEN_PROVIDERS = ['none', 'runware', 'replicate'] as const;
@@ -56,6 +58,20 @@ export function mergeImagegen(parsed: Record<string, any>, updates: Record<strin
   if (model !== undefined) parsed.imagegen.model = model;
   const referenceModel = str(u.reference_model);
   if (referenceModel !== undefined) parsed.imagegen.reference_model = referenceModel;
+  return null;
+}
+
+// ── what shows: ui.hidden ───────────────────────────────────────────────────
+/** PUT { ui: { hidden: [ids] } }: known ids only (an unknown one is a 400), kept in the list's own order so an echo of what was shown changes nothing. */
+export function mergeUi(parsed: Record<string, any>, updates: Record<string, any>): string | null {
+  const u = updates.ui;
+  if (u === undefined) return null;
+  if (!u || typeof u !== 'object' || Array.isArray(u)) return 'ui must be an object';
+  if (u.hidden === undefined) return null;
+  const clean = cleanHidden(u.hidden);
+  if (!clean.ok) return clean.bad === 'a list' ? 'ui.hidden must be a list of ids' : `ui.hidden: "${clean.bad}" is not something that can be hidden`;
+  if (!parsed.ui || typeof parsed.ui !== 'object') parsed.ui = {};
+  parsed.ui.hidden = clean.ids;
   return null;
 }
 
