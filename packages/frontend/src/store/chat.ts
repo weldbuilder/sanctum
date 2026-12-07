@@ -13,6 +13,7 @@ import type {
   MindStatus,
   VoiceEndReason,
 } from '@sanctum/shared';
+import { SOCKET_REFUSED_CODE } from '@sanctum/shared';
 import { isMindStatus } from './mindStatusText';
 import { identityPush, isIdentityStatus, type IdentityStatus } from '../components/settings/identityState';
 import { BASE, COMPANION_PREFIX } from '../lib/base';
@@ -90,6 +91,14 @@ function getWsUrl(): string {
 function getReconnectDelay(attempt: number): number {
   const delays = [500, 1000, 2000, 4000, 8000, 15000, 30000];
   return delays[Math.min(attempt, delays.length - 1)];
+}
+
+/** A refusal (close code 1013, after the socket has opened) backs off 10 s, 20 s, 30 s, then a minute, and says why in the banner. */
+export const TOO_MANY_WINDOWS_CODE = 'too_many_windows';
+export const TOO_MANY_WINDOWS_NOTICE = 'Too many Sanctum windows are open. Close one and this one will reconnect.';
+export function getRefusedDelay(refusals: number): number {
+  const delays = [10000, 20000, 30000, 60000];
+  return delays[Math.min(refusals, delays.length) - 1];
 }
 
 // ─── Voice / transcription types ─────────────────────────────────────────────
@@ -191,6 +200,10 @@ interface ChatStore {
 
 let _ws: WebSocket | null = null;
 let _reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
+/** True from the server's `connected` message until the socket closes: only then is this socket one the server has given a place. A message is sent only on such a socket. */
+let _admitted = false;
+/** Refusals (close code 1013) in a row since a connection was last accepted. */
+let _refusals = 0;
 let _heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 let _heartbeatTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -293,7 +306,7 @@ let lastSent: ChatStore['refusedDraft'] = null;
 export const useChatStore = create<ChatStore>((set, get) => {
 
   function sendRaw(msg: ClientMessage) {
-    if (_ws?.readyState === WebSocket.OPEN) {
+    if (_ws?.readyState === WebSocket.OPEN && (_admitted || msg.type !== 'message')) {
       if (msg.type === 'message') lastSent = { content: msg.content, attachments: (msg.metadata as { attachments?: NonNullable<ChatStore['refusedDraft']>['attachments'] } | undefined)?.attachments };
       _ws.send(JSON.stringify(msg));
     } else if (msg.type === 'message') {
@@ -311,6 +324,24 @@ export const useChatStore = create<ChatStore>((set, get) => {
         }],
       }));
       console.warn('[sanctum] Message queued — will send on reconnect');
+    }
+  }
+
+  /** Send what was typed while there was no connection. Only on the server's `connected` (a socket it may yet refuse must not swallow the queue). */
+  function flushPending() {
+    const queued = [...get().pendingMessages];
+    if (queued.length === 0) return;
+    set({ pendingMessages: [] });
+    for (const msg of queued) {
+      sendRaw({
+        type: 'message',
+        threadId: msg.threadId,
+        content: msg.content,
+        contentType: 'text',
+        // Restore the attachments + reply context preserved on enqueue.
+        ...(msg.replyToId ? { replyToId: msg.replyToId } : {}),
+        ...(msg.metadata ? { metadata: msg.metadata } : {}),
+      });
     }
   }
 
@@ -334,6 +365,10 @@ export const useChatStore = create<ChatStore>((set, get) => {
         break;
 
       case 'connected': {
+        _admitted = true;
+        _refusals = 0;
+        set({ reconnectAttempt: 0, lastError: null });
+        flushPending();
         // The watchdog pushes changes only; a fresh page reads the current record once.
         void fetch(`${BASE_STORE}/api/mind/status`, { credentials: 'include' })
           .then(r => (r.ok ? r.json() : null))
@@ -938,8 +973,9 @@ export const useChatStore = create<ChatStore>((set, get) => {
     // Idempotent: never open a second socket while one is live or still connecting.
     if (_ws && (_ws.readyState === WebSocket.OPEN || _ws.readyState === WebSocket.CONNECTING)) return;
     clearTimers();
+    _admitted = false;
 
-    const { reconnectAttempt, lastSeenSequence, activeThreadId, pendingMessages } = get();
+    const { reconnectAttempt, lastSeenSequence, activeThreadId } = get();
     set({ connectionState: reconnectAttempt > 0 ? 'reconnecting' : 'disconnected' });
 
     let socket: WebSocket;
@@ -957,27 +993,13 @@ export const useChatStore = create<ChatStore>((set, get) => {
       if (_ws !== socket) return;
       console.log('[sanctum] WebSocket connected');
       const attempt = get().reconnectAttempt;
-      set({ connectionState: 'connected', reconnectAttempt: 0, lastError: null });
+      set({ connectionState: 'connected' }); // (the error banner, a refusal's included, is cleared by the server's `connected`)
       startHeartbeat(sendRaw);
       sendRaw({ type: 'visibility', visible: !document.hidden });
       if (attempt > 0 && lastSeenSequence > 0 && activeThreadId) {
         sendRaw({ type: 'sync', lastSeenSequence, threadId: activeThreadId });
       }
-      if (pendingMessages.length > 0) {
-        const queued = [...pendingMessages];
-        set({ pendingMessages: [] });
-        for (const msg of queued) {
-          sendRaw({
-            type: 'message',
-            threadId: msg.threadId,
-            content: msg.content,
-            contentType: 'text',
-            // Restore the attachments + reply context preserved on enqueue.
-            ...(msg.replyToId ? { replyToId: msg.replyToId } : {}),
-            ...(msg.metadata ? { metadata: msg.metadata } : {}),
-          });
-        }
-      }
+      // (The queue is sent when the server says `connected`, not here: a refused socket opens first.)
     };
 
     socket.onmessage = (event) => {
@@ -985,13 +1007,19 @@ export const useChatStore = create<ChatStore>((set, get) => {
       handleMessage(event);
     };
 
-    socket.onclose = () => {
+    socket.onclose = (event?: { code?: number }) => {
       if (_ws !== socket) return; // superseded or intentionally closed → do not reconnect
       set({ connectionState: 'disconnected' });
       clearTimers();
       _ws = null;
+      _admitted = false;
+      const refused = event?.code === SOCKET_REFUSED_CODE;
+      if (refused) {
+        _refusals++;
+        set({ lastError: { code: TOO_MANY_WINDOWS_CODE, message: TOO_MANY_WINDOWS_NOTICE } });
+      }
       const attempt = get().reconnectAttempt + 1;
-      const delay = getReconnectDelay(attempt);
+      const delay = refused ? getRefusedDelay(_refusals) : getReconnectDelay(attempt);
       console.log(`[sanctum] Reconnecting in ${delay}ms (attempt ${attempt})`);
       set({ reconnectAttempt: attempt });
       _reconnectTimeout = setTimeout(() => {

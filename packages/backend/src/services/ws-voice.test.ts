@@ -115,7 +115,10 @@ describe('voice frames through the real handler', () => {
     for (let i = 0; i < 700; i++) s.send({ type: 'voice_audio', recordingId: 'r1', data: b64(1) });
     s.send({ type: 'voice_stop', recordingId: 'r1' });
     await s.settle();
-    expect(s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited').length).toBeGreaterThanOrEqual(50); // the first refusals only end the recording, with no second reply
+    // The first refusals only end the recording, with no second reply; after that the socket is told once (a second of silence between replies), not once per refused frame.
+    const told = s.got.filter((m) => m.type === 'error' && m.code === 'rate_limited').length;
+    expect(told).toBeGreaterThanOrEqual(1);
+    expect(told).toBeLessThanOrEqual(3);
     expect(stub.calls).toEqual([]); // the stop was itself past the allowance
   });
 

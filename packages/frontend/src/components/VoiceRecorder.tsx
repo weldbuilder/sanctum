@@ -17,6 +17,8 @@ import { TapGuard, VoiceSession, readBlobBase64, stopTracks, withMic } from './v
 interface Props {
   onTranscript: (text: string) => void;
   disabled?: boolean;
+  /** No room for the mic (a reply is streaming into an empty box): stay mounted, since unmounting ends a recording; draw only while recording or waiting. */
+  hidden?: boolean;
 }
 
 function formatDuration(secs: number): string {
@@ -25,7 +27,7 @@ function formatDuration(secs: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
+export function VoiceRecorder({ onTranscript, disabled = false, hidden = false }: Props) {
   const send = useChatStore(s => s.send);
   const transcription = useChatStore(s => s.transcription);
   const clearTranscription = useChatStore(s => s.clearTranscription);
@@ -149,6 +151,8 @@ export function VoiceRecorder({ onTranscript, disabled = false }: Props) {
 
   // Never the server's or a provider's own words: a fixed line.
   const displayError = localError ?? (transcriptionFailed ? 'The recording could not be turned into text. Tap the mic to try again.' : null);
+
+  if (hidden && !recording && !processing) return null;
 
   return (
     <>
