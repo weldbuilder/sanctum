@@ -333,7 +333,7 @@ export function MessageList({ messages, toolEvents, thinkingEvents, streaming, o
           display: flex;
           flex-direction: column;
           /* Bottom padding ≈ composer height so last message clears the glass */
-          padding: 1.5rem 1rem 5.5rem;
+          padding: 1.5rem 1rem calc(5.5rem + var(--notice-reserve, 0px));
           min-height: 100%;
           max-width: none;
           margin: 0;
@@ -523,7 +523,7 @@ export function MessageList({ messages, toolEvents, thinkingEvents, streaming, o
             /* Bottom padding must clear the floating composer (which also adds
                the home-indicator safe-area) — else the last message hides under
                the glass. Tighten the sides, keep the bottom generous. */
-            padding: 0.75rem 0.75rem calc(6rem + env(safe-area-inset-bottom, 0px));
+            padding: 0.75rem 0.75rem calc(6rem + env(safe-area-inset-bottom, 0px) + var(--notice-reserve, 0px));
             max-width: 100%;
           }
           .jump-to-bottom {
