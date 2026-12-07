@@ -206,6 +206,10 @@ noncommercial-organization use is free. Commercial use needs a license from
 weldbuilder. The portions that come from Resonant stay under the Apache License
 2.0 ([LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)); [NOTICE](NOTICE) says which, and
 [LICENSE.md](LICENSE.md) explains how the two fit.
+`packages/phone` (the phone layout) carries code from [Aerie](https://github.com/match-stik/Aerie),
+Copyright 2026 Aerie Systems, so that package is Apache-2.0 too
+([packages/phone/LICENSE](packages/phone/LICENSE)); Sanctum's own work around it stays
+PolyForm Noncommercial. Its fonts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
 
 ## Credits
 

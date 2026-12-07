@@ -47,6 +47,8 @@ export interface Preferences {
   handoff?: { enabled: boolean };
   integrations?: { browser_url?: string };
   command_center?: { enabled?: boolean };
+  /** What shows (`hidden`) and the layout choice; `layout_choice: false` is how a tenant host says the choice is not offered. */
+  ui?: { hidden?: string[]; layout?: string; layout_choice?: boolean };
   auth: { has_password: boolean };
   /** One memory system at a time; the server writes revien.enabled, agent.harness_memory and agent.local_recall together. */
   memory?: MemoryChoice;
@@ -90,6 +92,13 @@ export function PrefsPending({ notSetUp, onSetup }: { notSetUp: boolean; onSetup
       {onSetup && <> <button type="button" className="sp-btn small" onClick={onSetup}>Open setup</button></>}
     </div>
   );
+}
+
+/** What "save" sends: the draft without `ui`. It saves from its own controls (what shows, the layout choice) and is read-only here, so a draft
+ *  read earlier (a second tab) can never put an old layout or hidden list back. */
+export function bodyForSaveAll(draft: Preferences): Omit<Preferences, 'ui'> {
+  const { ui: _ui, ...rest } = draft as Preferences & { ui?: unknown };
+  return rest as Omit<Preferences, 'ui'>;
 }
 
 export function usePreferences(base: string, reloadKey = 0) {
@@ -141,7 +150,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     setSaveStatus('saving');
     setSaveError(null);
     try {
-      const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) });
+      const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bodyForSaveAll(draft)) });
       if (res.ok) { setDirty(false); flash('saved'); announcePrefsSaved(); }
       else {
         const data = await res.json().catch(() => ({})) as { error?: string };
@@ -185,6 +194,9 @@ export const PREFS_CSS = `
 }
 .prefs-radio-opt.sel { border-color: var(--field-border-focus, var(--amber)); background: var(--bg-active); }
 .prefs-radio-opt input { accent-color: var(--amber); margin-top: 0.25rem; width: 1.125rem; height: 1.125rem; flex-shrink: 0; }
+/* Hedgewitch is a light colour scheme on dark plates, so a native unchecked radio is drawn as a bright white disc that reads as selected. Drawn for the dark plate it is clearly empty.
+   Scoped to Hedgewitch alone: no other skin's radio changes. */
+:root[data-material="hedgewitch"] .prefs-radio-opt input, :root:not([data-material]) .prefs-radio-opt input { color-scheme: dark; }
 .prefs-radio-text { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .prefs-radio-label { font-size: 0.9375rem; color: var(--text-primary); }
 .prefs-radio-hint { font-size: 0.8125rem; color: var(--text-secondary); line-height: 1.45; }

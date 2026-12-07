@@ -25,6 +25,7 @@ import {
   ensureDailyThread,
   createMessage,
   getMessages,
+  getMessagesAround,
   markMessagesRead,
   getMessage,
   archiveThread,
@@ -129,7 +130,7 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
-import { knownHidden } from '@sanctum/shared';
+import { cleanLayout, knownHidden } from '@sanctum/shared';
 
 const warnedHidden = new Set<string>();
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
@@ -223,10 +224,11 @@ function companionAvatarPath(): string | null {
   return null;
 }
 
-router.get('/identity', (req, res) => {
+/** What GET /api/identity answers (the phone layout's /api/companions is built from the same names and picture). */
+export function identityPayload() {
   const config = getSanctumConfig();
   const avatar = companionAvatarPath();
-  res.json({
+  return {
     companion_name: config.identity.companion_name,
     user_name: config.identity.user_name,
     timezone: config.identity.timezone,
@@ -235,7 +237,11 @@ router.get('/identity', (req, res) => {
     avatar_url: companionPath(getStoredAvatarUrl() ?? (avatar ? `/api/identity/avatar?v=${Math.floor(ownStat(avatar).mtimeMs)}` : null) ?? ''  ) || null,
     // The room this companion lives in (a skin id such as "ember"); null = never set, the browser's own choice stands.
     skin: getSkin(),
-  });
+  };
+}
+
+router.get('/identity', (req, res) => {
+  res.json(identityPayload());
 });
 
 // Change the companion's picture and room. Body: {avatar_url?, skin?}; either may be null to clear. Person's session only.
@@ -1906,6 +1912,10 @@ router.get('/preferences', (req, res) => {
           if (k.dropped.length && !warnedHidden.has(k.dropped.join())) { warnedHidden.add(k.dropped.join()); console.warn(`[config] ui.hidden: ignoring ${k.dropped.map((d) => JSON.stringify(d)).join(', ')} (not something that can be hidden)`); }
           return k.ids;
         })(),
+        // Which layout the app opens in. Anything but 'phone' is the rooms.
+        // A tenant host has no phone layout: it always reads the rooms, whatever its file says, and the choice is not offered.
+        layout: tenancyEnabled() ? 'rooms' : (cleanLayout(e['ui.layout']) ?? 'rooms'),
+        ...(tenancyEnabled() ? { layout_choice: false } : {}),
       },
       // Which layer each registry key's effective value came from: 'default' | 'yaml' | 'env' | 'db' (| 'mcp_json' for the Mind URL, which the
       // companion's .mcp.json can supply). Keyed by the registry's canonical names (the yaml path where there is one), so the panel can say "from .env".
@@ -2035,7 +2045,7 @@ router.put('/preferences', (req, res) => {
     if (imagegenErr) { res.status(400).json({ error: imagegenErr }); return; }
     const memoryErr = mergeMemory(parsed, updates);
     if (memoryErr) { res.status(400).json({ error: memoryErr }); return; }
-    const uiErr = mergeUi(parsed, updates);
+    const uiErr = mergeUi(parsed, updates, tenancyEnabled());
     if (uiErr) { res.status(400).json({ error: uiErr }); return; }
     if (updates.command_center && typeof updates.command_center.enabled === 'boolean') {
       if (!parsed.command_center) parsed.command_center = {};
@@ -2658,11 +2668,22 @@ router.post('/threads', (req, res) => {
 router.get('/threads/:id/messages', (req, res) => {
   try {
     const { id } = req.params;
-    const { before, limit } = req.query;
+    const { before, limit, around } = req.query;
 
     const thread = getThread(id);
     if (!thread) {
       res.status(404).json({ error: 'Thread not found' });
+      return;
+    }
+
+    // ?around=<message id>: the window of messages centred on it (the phone layout's search jump). Without it, nothing here changes.
+    if (typeof around === 'string' && around) {
+      const window = getMessagesAround(id, around, limit ? parseInt(limit as string, 10) : 50);
+      if (!window) {
+        res.status(404).json({ error: 'Message not found' });
+        return;
+      }
+      res.json({ messages: window });
       return;
     }
 

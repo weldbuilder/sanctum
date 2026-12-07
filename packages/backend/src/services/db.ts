@@ -955,6 +955,24 @@ export function getMessages(params: {
   return messages.reverse(); // Return in chronological order
 }
 
+/** A window of `limit` live messages in a thread centred on `aroundId` (about half before it, the message itself, the rest after), in chronological order.
+ *  Near either end the window takes more from the other side, so it is full whenever the thread is long enough. The anchor may itself be deleted: its place in
+ *  the sequence is what centres the window (it is then not in the answer). null when the message is not in this thread. */
+export function getMessagesAround(threadId: string, aroundId: string, limit = 50): Message[] | null {
+  const anchor = getDb().prepare('SELECT thread_id, sequence FROM messages WHERE id = ?').get(aroundId) as { thread_id: string; sequence: number } | undefined;
+  if (!anchor || anchor.thread_id !== threadId) return null;
+  const size = Math.max(1, Math.min(Math.floor(limit) || 50, 200));
+  const older = getDb().prepare('SELECT * FROM messages WHERE thread_id = ? AND deleted_at IS NULL AND sequence < ? ORDER BY sequence DESC LIMIT ?')
+    .all(threadId, anchor.sequence, size) as unknown as Message[];
+  const newer = getDb().prepare('SELECT * FROM messages WHERE thread_id = ? AND deleted_at IS NULL AND sequence >= ? ORDER BY sequence ASC LIMIT ?')
+    .all(threadId, anchor.sequence, size) as unknown as Message[];
+  let wantOlder = Math.floor((size - 1) / 2);
+  let wantNewer = size - wantOlder; // the anchor's own slot is kept even when it is gone, so a deleted anchor still shows `size` rows around it
+  if (older.length < wantOlder) { wantNewer += wantOlder - older.length; wantOlder = older.length; }
+  if (newer.length < wantNewer) { wantOlder = Math.min(older.length, wantOlder + (wantNewer - newer.length)); wantNewer = newer.length; }
+  return [...older.slice(0, wantOlder).reverse(), ...newer.slice(0, wantNewer)].map(parseMessageMetadata);
+}
+
 /** Live (non-deleted) message count for a thread — cheap COUNT(*), used by the
  *  tone-snapshot cadence in hooks.ts. */
 export function countMessages(threadId: string): number {

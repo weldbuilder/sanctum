@@ -7,7 +7,7 @@ import { createPortal } from 'react-dom';
 import { Btn, Eyebrow, FieldRow, Group, SaveIndicator } from './primitives';
 import { SetupWizard } from '../SetupWizard';
 import { UpdatesBlock } from './UpdatesBlock';
-import { loadTenantInfo, tenantLine, type TenantInfo } from './tenantState';
+import { askForTenantInfo, loadTenantInfo, tenantLine, type TenantInfo } from './tenantState';
 import { PrefsPending, usePreferences } from './prefsShared';
 
 export function InstallBlock({ base }: { base: string }) {
@@ -16,9 +16,10 @@ export function InstallBlock({ base }: { base: string }) {
   // Run setup again: the wizard over the settings, and a reload of what it may have changed when it closes.
   const [setupOpen, setSetupOpen] = useState(false);
 
-  // Tenant mode only: which host and folder serve this tenant (a 404 on a single-user install: no line).
+  // Tenant mode only: which host and folder serve this tenant (a single-user install does not ask: no line).
   const [tenant, setTenant] = useState<TenantInfo | null>(null);
-  useEffect(() => { void loadTenantInfo(base).then(setTenant); }, [base]);
+  const onTenantHost = askForTenantInfo(draft);
+  useEffect(() => { if (onTenantHost) void loadTenantInfo(base).then(setTenant); }, [base, onTenantHost]);
 
   // Raw config editor (advanced — full sanctum.yaml)
   const [rawOpen, setRawOpen] = useState(false);

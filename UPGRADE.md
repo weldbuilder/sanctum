@@ -1,3 +1,12 @@
+# The phone layout
+
+- A second way into Sanctum, beside the painted rooms: the phone layout (a lock screen, a home screen, an app drawer, Messages, Settings and a few games), served at `/p/`. It is the Aerie project's phone front end (Apache-2.0, credited in NOTICE) running against your Sanctum. Choose it in Settings, Look, "Layout"; the phone layout's own Settings has "Use the rooms layout" to come back. The choice is `ui.layout` (`rooms` or `phone`, default `rooms`) in your preferences.
+- Nothing changes for you until you choose Phone. Two deliberate changes for everyone: an `/api/...` address that does not exist now answers `404` with `{"error":"not_found"}` instead of the rooms page with a 200, and the rooms service worker leaves `/p/` alone (its cache name moved to `sanctum-shell-v32`).
+- The phone layout is one companion only: with `tenants:` set (a household or a host per person) the choice is not offered, `ui.layout` always reads `rooms` and cannot be saved there, and `/p/` says so. This first step carries Messages (history, send, streamed replies, reactions, regenerate, delete, search, threads, slash commands), the settings and look-and-feel, and the single-player games. Not yet there: voice notes and calls, the GIF picker (a GIF the companion sends does show), PDFs, statuses, weather, notes, Spotify, the desktop layout, push, export. (Each thread's Model picker is there.) Wallpapers, custom emoji and your own picture stay on each device for now: they are never sent to Sanctum, and a second device cannot change them.
+- Run `npm install` and `npm run build`: there is a new workspace, `packages/phone`, and its build goes to `packages/phone/build`.
+
+Nothing to edit.
+
 # Coming from the first packet
 
 The first version of this starter used a flat home folder: `AGENTS.md`, `IDENTITY.md`

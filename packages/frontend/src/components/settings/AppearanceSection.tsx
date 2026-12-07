@@ -22,6 +22,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Eyebrow, Btn, SaveIndicator, ToggleRow } from './primitives';
 import { WhatShowsSection } from './WhatShowsSection';
+import { LayoutSection } from './LayoutSection';
 import { legacyOverrideCount, legacyOverrideLine } from './legacyOverridesState';
 import { useThemeStore, THEME_TOKENS, FONT_CHOICES, toHexColor, type ThemeToken } from '../../store/theme';
 import { useAppearanceStore } from '../../store/appearance';
@@ -233,6 +234,8 @@ export function AppearanceSection() {
         </Group>
 
         <AvatarChooser />
+
+        <LayoutSection />
 
         <WhatShowsSection />
 

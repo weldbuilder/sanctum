@@ -2,7 +2,7 @@
 // Caches the shell on install; serves it offline.
 // API / WS requests are never cached (network-first by default).
 
-const CACHE_NAME = 'sanctum-shell-v31';
+const CACHE_NAME = 'sanctum-shell-v32'; // v32: the phone layout at /p/ is left alone
 
 // Room artwork (/skins/<room>/<file>-v1.webp ...). File names carry a version suffix, so cache-first is
 // safe: new art ships under a new name. A separate, bounded cache keeps it from growing without limit.
@@ -42,10 +42,12 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Never intercept: API, WS, cross-origin
+  // Never intercept: API, WS, cross-origin, and the phone layout (/p/ is its own app, with no service worker: this one must not answer its pages with the rooms shell)
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/ws') ||
+    url.pathname === '/p' ||
+    url.pathname.startsWith('/p/') ||
     url.origin !== self.location.origin
   ) {
     return;

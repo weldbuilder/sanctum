@@ -7,7 +7,8 @@
   "workspaces": [
     "packages/shared",
     "packages/backend",
-    "packages/frontend"
+    "packages/frontend",
+    "packages/phone"
   ],
   "scripts": {
     "dev": "npm run dev --workspace=packages/backend",

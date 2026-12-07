@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { loadTenantInfo, parseTenant, tenantLine } from './tenantState';
+import { loadTenantInfo, parseTenant, tenantLine, askForTenantInfo } from './tenantState';
 
 describe('tenantLine', () => {
   it('shows nothing for null (a single-user install, or a 404)', () => {
@@ -28,5 +28,14 @@ describe('loadTenantInfo', () => {
     expect(await loadTenantInfo('', answer(404, { error: 'not_found' }))).toBeNull();
     expect(await loadTenantInfo('', answer(200, { nope: true }))).toBeNull();
     expect(await loadTenantInfo('', (async () => { throw new Error('offline'); }) as unknown as typeof fetch)).toBeNull();
+  });
+});
+
+describe('askForTenantInfo', () => {
+  it('asks only where the preferences say this is a tenant host, so a single install never makes the request that would 404', () => {
+    expect(askForTenantInfo({ ui: { hidden: [], layout: 'rooms', layout_choice: false } })).toBe(true);
+    expect(askForTenantInfo({ ui: { hidden: [], layout: 'rooms' } })).toBe(false);
+    expect(askForTenantInfo({})).toBe(false);
+    expect(askForTenantInfo(null)).toBe(false);
   });
 });

@@ -103,7 +103,7 @@ describe('ui.hidden: what the person has hidden', () => {
 
   it('shows nothing hidden by default, and an echo of that writes nothing', async () => {
     const draft = await get('/preferences');
-    expect(draft.ui).toEqual({ hidden: [] });
+    expect(draft.ui).toEqual({ hidden: [], layout: 'rooms' });
     const r = await put({ ui: draft.ui, identity: draft.identity });
     expect(r.written).toEqual([]);
     expect(readFileSync(file(), 'utf8')).toBe(YAML);
@@ -114,7 +114,7 @@ describe('ui.hidden: what the person has hidden', () => {
     expect(r.written).toEqual(['ui.hidden']);
     expect(yaml.load(readFileSync(file(), 'utf8')) as any).toMatchObject({ ui: { hidden: ['chat', 'mind', 'files.generate'] } });
     const again = await get('/preferences');
-    expect(again.ui).toEqual({ hidden: ['chat', 'mind', 'files.generate'] });
+    expect(again.ui).toEqual({ hidden: ['chat', 'mind', 'files.generate'], layout: 'rooms' });
     expect(again.sources['ui.hidden']).toBe('yaml');
     // echoing what was shown is no change
     const echo = await put({ ui: again.ui });
@@ -123,7 +123,7 @@ describe('ui.hidden: what the person has hidden', () => {
 
   it('one unknown id in a hand-edited file is dropped and the rest of the list is kept', async () => {
     writeFileSync(file(), YAML + 'ui:\n  hidden:\n    - mind\n    - nope\n    - files.generate\n');
-    expect((await get('/preferences')).ui).toEqual({ hidden: ['mind', 'files.generate'] });
+    expect((await get('/preferences')).ui).toEqual({ hidden: ['mind', 'files.generate'], layout: 'rooms' });
   });
 
   it('an explicit empty list that differs from the file is written, and persists', async () => {
@@ -131,14 +131,14 @@ describe('ui.hidden: what the person has hidden', () => {
     const r = await put({ ui: { hidden: [] } });
     expect(r.written).toEqual(['ui.hidden']);
     expect((yaml.load(readFileSync(file(), 'utf8')) as any).ui?.hidden ?? []).toEqual([]);
-    expect((await get('/preferences')).ui).toEqual({ hidden: [] });
+    expect((await get('/preferences')).ui).toEqual({ hidden: [], layout: 'rooms' });
   });
 
   it('is reversible: an empty list switches everything back on', async () => {
     await put({ ui: { hidden: ['files'] } });
     const r = await put({ ui: { hidden: [] } });
     expect(r.written).toEqual(['ui.hidden']);
-    expect((await get('/preferences')).ui).toEqual({ hidden: [] });
+    expect((await get('/preferences')).ui).toEqual({ hidden: [], layout: 'rooms' });
   });
 
   it('refuses an id that cannot be hidden (Home and Settings are not on the list), and anything that is not a list', async () => {
@@ -334,5 +334,49 @@ describe('PUT /api/preferences: the memory choice writes the right trio', () => 
     expect(r.written).toEqual([]);
     const bad = await fetch(`${base}/preferences`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ memory: 'own' }) });
     expect(bad.status).toBe(400);
+  });
+});
+
+describe('ui.layout: which layout the app opens in', () => {
+  it('is the rooms by default, and an echo of that writes nothing', async () => {
+    const draft = await get('/preferences');
+    expect(draft.ui.layout).toBe('rooms');
+    expect(draft.sources['ui.layout']).toBe('default');
+    const r = await put({ ui: draft.ui, identity: draft.identity });
+    expect(r.written).toEqual([]);
+    expect(readFileSync(file(), 'utf8')).toBe(YAML);
+  });
+
+  it('round-trips both ways: phone is written to the file and read back, and rooms switches it back', async () => {
+    const r = await put({ ui: { layout: 'phone' } });
+    expect(r.success).toBe(true);
+    expect(r.written).toEqual(['ui.layout']);
+    expect((yaml.load(readFileSync(file(), 'utf8')) as any).ui.layout).toBe('phone');
+    const again = await get('/preferences');
+    expect(again.ui.layout).toBe('phone');
+    expect(again.sources['ui.layout']).toBe('yaml');
+    expect((await put({ ui: again.ui })).written).toEqual([]);   // an echo of what is saved writes nothing
+    const back = await put({ ui: { layout: 'rooms' } });
+    expect(back.written).toEqual(['ui.layout']);
+    expect((await get('/preferences')).ui.layout).toBe('rooms');
+  });
+
+  it('a layout that is not one of the two is a 400 and writes nothing; a hidden list sent beside it is not kept either', async () => {
+    const r = await fetch(`${base}/preferences`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ui: { layout: 'tablet', hidden: ['mind'] } }) });
+    expect(r.status).toBe(400);
+    expect(readFileSync(file(), 'utf8')).toBe(YAML);
+  });
+
+  it('saving the hidden list leaves the layout alone, and saving the layout leaves the hidden list alone', async () => {
+    await put({ ui: { layout: 'phone' } });
+    await put({ ui: { hidden: ['mind'] } });
+    expect((await get('/preferences')).ui).toEqual({ hidden: ['mind'], layout: 'phone' });
+    await put({ ui: { layout: 'rooms' } });
+    expect((await get('/preferences')).ui).toEqual({ hidden: ['mind'], layout: 'rooms' });
+  });
+
+  it('a hand-edited value that is not a layout reads as the rooms', async () => {
+    writeFileSync(file(), YAML + 'ui:\n  layout: tablet\n');
+    expect((await get('/preferences')).ui.layout).toBe('rooms');
   });
 });

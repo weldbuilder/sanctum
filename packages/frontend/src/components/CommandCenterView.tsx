@@ -41,6 +41,7 @@ import { BASE } from '../lib/base';
 import { cronSummary } from './settings/cron';
 import { cronRunsToday } from './dayTimes';
 import { useIdentity } from '../store/identity';
+import { commandCenterOn, rememberedCommandCenter, showFallbackLine } from '../lib/commandCenterOn';
 
 // ─── tolerant readers ─────────────────────────────────────────────────────────
 // Every shape read goes through these so a missing / renamed field degrades to
@@ -160,6 +161,8 @@ function minsLabel(mins: number): string {
 // ─── API helpers ──────────────────────────────────────────────────────────────
 
 async function apiGet(path: string): Promise<unknown | null> {
+  // With the Command Center off its routes are not there; the room shows its failed-read state without asking (no 404 in the console).
+  if (path.startsWith('/api/cc/') && !(await commandCenterOn(BASE))) return null;
   try {
     const res = await fetch(`${BASE}${path}`);
     if (!res.ok) return null;
@@ -2315,6 +2318,10 @@ export function CommandCenterView() {
   // the field may not exist yet; absent = plain tooltip.
   const [companionRoom, setCompanionRoom] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  // Whether the Command Center is on: what this browser last heard until the app's own read of the preferences answers. Only the /api/cc reads wait for the answer; the header does not.
+  const [ccOn, setCcOn] = useState<boolean | null>(() => rememberedCommandCenter(BASE));
+  useEffect(() => { void commandCenterOn(BASE).then(setCcOn); }, []);
+  const fallbackShown = React.useRef(false);
   const [outlook, setOutlook] = useState<Rec | null>(null);
   const auto = useAutomations();
   const reloadAutomations = auto.reload;
@@ -2500,7 +2507,7 @@ export function CommandCenterView() {
           words={words}
           ask={ask}
           dateLine={dateLine}
-          fallback={loaded ? fallback : null}
+          fallback={(() => { const show = showFallbackLine({ loaded, ccOn, alreadyShown: fallbackShown.current }); if (show) fallbackShown.current = true; return show ? fallback : null; })()}
           manage={<ManageSections sections={sections} onToggle={(k, v) => void toggleSection(k, v)} />}
         />
 

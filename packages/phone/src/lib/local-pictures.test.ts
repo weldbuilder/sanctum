@@ -1,0 +1,76 @@
+// Pictures stay on the device that chose them: they are left out of what is sent to the house, and put back when the house's copy is read.
+import { describe, it, expect } from 'vitest';
+import { leaveOutInlinePictures } from '@sanctum/shared';
+import { keepLocalPictures } from './local-pictures';
+import { makeSyncNotifier, SYNC_FAILED_MESSAGE } from './sync-notice';
+
+const picture = (bytes: number, kind = 'jpeg') => `data:image/${kind};base64,${'A'.repeat(bytes)}`;
+
+describe('what stays on the device', () => {
+  it('two devices: B saves with empty lists, and A, reading the house, keeps its own wallpapers, emoji and picture (links in them too)', () => {
+    const a = { theme: { id: 'tokyo', wallpapers: ['data:image/png;base64,AAAA', 'data:image/png;base64,BBBB', '/api/files/x'] }, appSettings: { customEmojis: [{ shortcode: 'x', url: 'data:image/png;base64,CCCC' }], userAvatar: 'data:image/png;base64,DDDD', osName: 'A' } };
+    const b = { theme: { id: 'nord', wallpapers: [] as string[] }, appSettings: { customEmojis: [] as unknown[], userAvatar: undefined, osName: 'B' } };
+    const house = leaveOutInlinePictures(b) as any;       // what B's save leaves at the house
+    const readByA = { theme: keepLocalPictures(house.theme, a.theme, ['theme']), appSettings: keepLocalPictures(house.appSettings, a.appSettings, ['appSettings']) } as any;
+    expect(readByA.theme.id).toBe('nord');               // the rest follows the house
+    expect(readByA.appSettings.osName).toBe('B');
+    expect(readByA.theme.wallpapers).toEqual(a.theme.wallpapers);
+    expect(readByA.appSettings.customEmojis).toEqual(a.appSettings.customEmojis);
+    expect(readByA.appSettings.userAvatar).toBe(a.appSettings.userAvatar);
+  });
+
+  it('a house copy from before (carrying empty lists, or a value) never replaces the device\'s own', () => {
+    const local = { wallpapers: ['/api/files/x'], wallpaper: '/api/files/w' };
+    expect(keepLocalPictures({ wallpapers: [], wallpaper: '', n: 1 }, local, ['theme'])).toEqual({ ...local, n: 1 });
+    expect(keepLocalPictures({ wallpapers: ['/api/files/other'] }, local, ['theme'])).toMatchObject({ wallpapers: ['/api/files/x'] });
+    const own = { customEmojis: [{ shortcode: 'x' }], userAvatar: '/api/files/me' };
+    expect(keepLocalPictures({ customEmojis: [], userAvatar: '' }, own, ['appSettings'])).toEqual(own);
+  });
+
+  it('a per-mode slideshow keeps the device\'s own pictures while its on/off switch follows the house', () => {
+    const local = { modeWallpapers: { dark: { wallpapers: ['/api/files/mine'], slideshowEnabled: false } } };
+    const house = { modeWallpapers: { dark: { slideshowEnabled: true } } };
+    expect(keepLocalPictures(house, local, ['theme'])).toEqual({ modeWallpapers: { dark: { wallpapers: ['/api/files/mine'], slideshowEnabled: true } } });
+  });
+
+  it('a mode the house has no entry for keeps the device\'s own wallpapers (links too)', () => {
+    const local = { modeWallpapers: { dark: { wallpapers: ['/api/files/mine'], slideshowEnabled: true } } };
+    expect(keepLocalPictures({ modeWallpapers: { light: { slideshowEnabled: false } } }, local, ['theme'])).toEqual({ modeWallpapers: { light: { slideshowEnabled: false }, dark: local.modeWallpapers.dark } });
+  });
+
+  it('a device with none of its own leaves the house copy as it is', () => {
+    expect(keepLocalPictures({ wallpapers: ['/api/files/other'] }, {}, ['theme'])).toEqual({ wallpapers: ['/api/files/other'] });
+  });
+});
+
+describe('keepLocalPictures', () => {
+  it("the house's copy has no picture, so this device's own stay", () => {
+    const local = { id: 'tokyo', wallpaper: picture(50), modeWallpapers: { dark: { wallpaper: picture(60) } }, wallpapers: [picture(1), picture(2)] };
+    const server = { id: 'nord', modeWallpapers: { light: { wallpaper: '/api/files/x' } } };
+    const merged = keepLocalPictures(server, local, ['theme']) as any;
+    expect(merged.id).toBe('nord');                    // the house wins for everything else
+    expect(merged.wallpaper).toBe(local.wallpaper);
+    expect(merged.wallpapers).toEqual(local.wallpapers);
+    expect(merged.modeWallpapers.dark).toEqual(local.modeWallpapers.dark);
+  });
+
+  it("a picture the house does hold is not replaced, and a contact only this device has keeps its picture", () => {
+    const merged = keepLocalPictures({ a: { avatar: '/api/files/1' } }, { a: { avatar: picture(5), name: 'Echo' }, b: { avatar: picture(6) } }, ['contacts']) as any;
+    expect(merged.a).toEqual({ avatar: '/api/files/1' });
+    expect(merged.b).toEqual({ avatar: picture(6) });
+  });
+});
+
+describe('telling the person when the house did not take the settings', () => {
+  it('speaks once for a run of failures, plainly, and again after a save has worked', () => {
+    const said: string[] = [];
+    const saved = makeSyncNotifier((m) => said.push(m));
+    saved(false); saved(false); saved(false);
+    expect(said).toEqual([SYNC_FAILED_MESSAGE]);
+    saved(true);
+    saved(false);
+    expect(said).toHaveLength(2);
+    expect(SYNC_FAILED_MESSAGE).toMatch(/this phone/i);
+    expect(SYNC_FAILED_MESSAGE).not.toMatch(/\b4\d\d\b|\b5\d\d\b|error code/i);
+  });
+});

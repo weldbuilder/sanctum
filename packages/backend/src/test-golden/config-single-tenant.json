@@ -179,7 +179,8 @@
       "origins": []
     },
     "ui": {
-      "hidden": []
+      "hidden": [],
+      "layout": "rooms"
     },
     "revien": {
       "enabled": true,
@@ -376,7 +377,8 @@
       "origins": []
     },
     "ui": {
-      "hidden": []
+      "hidden": [],
+      "layout": "rooms"
     },
     "revien": {
       "enabled": true,

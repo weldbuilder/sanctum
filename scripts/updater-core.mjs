@@ -13,7 +13,7 @@
 //                 building    npm run build IN THE STAGE
 //   applyStaged   (the swap, one quick step, run at restart time after the turn fence)
 //                 clean-tree check again (git), `git merge --ff-only` to the staged commit, then rename the stage's node_modules,
-//                 packages/*/dist and packages/frontend/build into place, the previous ones going to <app>/.update-rollback.next/ (moved over
+//                 packages/*/dist, packages/frontend/build and packages/phone/build into place, the previous ones going to <app>/.update-rollback.next/ (moved over
 //                 the previous .update-rollback/ only once the swap has succeeded);
 //                 a downloaded folder also gets its staged tracked files moved over (and the replaced ones copied to the rollback).
 //
@@ -273,13 +273,14 @@ const sha256 = (p) => { try { return createHash('sha256').update(readFileSync(p)
 const safeName = (v) => String(v).replace(/[^A-Za-z0-9._-]/g, '_') || 'unknown';
 const exists = (p) => { try { lstatSync(p); return true; } catch { return false; } };
 
-/** The directories a swap moves, relative to the app: node_modules, packages/<x>/dist, packages/<x>/node_modules and the frontend build,
+/** The directories a swap moves, relative to the app: node_modules, packages/<x>/dist, packages/<x>/node_modules and the frontend and phone builds,
  *  wherever either the live folder or the stage has them. */
 async function swapDirNames(root, stage) {
   const out = new Set();
   for (const base of [root, stage]) {
     if (exists(join(base, 'node_modules'))) out.add('node_modules');
     if (exists(join(base, 'packages', 'frontend', 'build'))) out.add('packages/frontend/build');
+    if (exists(join(base, 'packages', 'phone', 'build'))) out.add('packages/phone/build');
     let pk = [];
     try { pk = await readdir(join(base, 'packages'), { withFileTypes: true }); } catch { /* no packages */ }
     for (const d of pk) {

@@ -69,6 +69,8 @@ import { loadOperatorToken, operatorBypassesResolve, operatorRouter } from './te
 import { mountTenantRefusals, tenantMutationScan } from './tenancy/guard.js';
 import { tenantInfoRouter } from './tenancy/info.js';
 import { companionsRouter } from './tenancy/companions.js';
+import { phoneCompatRouter } from './routes/phone-compat.js';
+import { phoneMount } from './services/phone-mount.js';
 import { announceHouseSetupCode, houseSetupRouter } from './tenancy/house-setup.js';
 import { closeHouse, houseDataDir, householdMode } from './tenancy/house.js';
 import type { TenantRuntime } from './tenancy/context.js';
@@ -234,6 +236,9 @@ if (TENANT_MODE && householdMode()) app.use('/api/companions', companionsRouter)
 // The house's update routes (/api/house/update): unprefixed only, a session plus the password typed again; 404 under a companion's prefix.
 app.use('/api/house/update', houseUpdateRoutes);
 
+// The phone layout's own routes (single mode only; each needs a session). Ahead of the main router, which has no answer for them.
+if (!TENANT_MODE) app.use('/api', phoneCompatRouter);
+
 // All API routes — auth middleware is applied selectively inside the router
 app.use('/api', apiRoutes);
 app.use('/api', authPreferencesRoutes);
@@ -298,6 +303,12 @@ const frontendBuildPath = frontendPaths.find(p => existsSync(p));
   };
   console.log(`Frontend build id: ${buildId}`);
 }
+
+// An /api request nothing above answered is not a page: JSON 404, never the rooms app's index.html with a 200.
+app.use('/api', (_req, res) => { res.status(404).json({ error: 'not_found' }); });
+
+// The phone layout, served at /p/ ahead of the rooms catch-all. (Single mode; household mode answers one line.)
+app.use('/p', phoneMount({ buildPaths: [join(__dirname, '../../phone/build'), join(__dirname, '../../../packages/phone/build')], tenantMode: TENANT_MODE }));
 
 if (frontendBuildPath) {
   console.log(`Serving frontend from: ${frontendBuildPath}`);

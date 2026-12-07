@@ -1,6 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, configDefaults } from 'vitest/config';
 export default defineConfig({
+  resolve: {
+    // The carried phone tests (packages/phone, from Aerie) are written for node:test and import the shared types by package name; vitest runs them as they are.
+    alias: { 'node:test': fileURLToPath(new URL('./vitest.node-test.mjs', import.meta.url)), '@aerie/shared': fileURLToPath(new URL('./packages/phone/src/aerie-shared/index.ts', import.meta.url)) },
+  },
   test: {
     // CI runners get starved when two PRs test at once: a test that takes 200 ms alone has hit vitest's 5 s default there. The budget is for the runner, not the test.
     testTimeout: 20_000,

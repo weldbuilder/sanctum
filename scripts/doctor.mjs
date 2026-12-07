@@ -464,6 +464,8 @@ function checkProcess(r, root, ctx, nodeVersion) {
   else if (stampText) r.ok('build stamp', `${stamp} holds a build id of ${stampText.length} characters.`);
   else if (ctx.env.BUILD_ID) r.ok('build stamp', `${stamp} is ${existsSync(stamp) ? 'empty' : 'missing'}; BUILD_ID in the environment is the build id (${String(ctx.env.BUILD_ID).length} characters).`);
   else r.warn('build stamp', `${stamp} is ${existsSync(stamp) ? 'empty' : 'missing'}: the app serves the UI but reports its build id as "dev", so a stale tab is never told to reload (npm run build writes it).`);
+  // The phone layout (served at /p/) is optional: a missing build is only worth a line, never a warning.
+  if (!existsSync(join(root, 'packages', 'phone', 'build', 'index.html'))) r.info('phone layout', `${join(root, 'packages', 'phone', 'build')} is missing: /p/ (the phone layout) shows a line saying so (npm run build makes it).`);
   const dbPath = processDbPath(root, ctx);
   const w = writableOrCreatable(dbPath);
   if (w.ok) r.ok('database', w.exists ? `${dbPath} is writable.` : `${dbPath} does not exist yet and ${w.at} can be written.`);
