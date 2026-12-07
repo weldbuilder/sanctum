@@ -83,3 +83,6 @@ scripts/__fixtures__/setup/.sbx-*
 
 # hard-link test homes made inside the repo (same device as the app files)
 .tmp-*/
+
+# unlazy working ledger
+GATES.md
