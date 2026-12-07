@@ -6,11 +6,11 @@
 import React from 'react';
 import { Eyebrow, Group, TextField, ToggleRow } from './primitives';
 import { HearthSelect } from '../hearth';
-import { PREFS_CSS, PrefsSaveBar, usePreferences } from './prefsShared';
+import { PREFS_CSS, PrefsPending, PrefsSaveBar, usePreferences } from './prefsShared';
 
 export function AccessBlock({ base }: { base: string }) {
-  const { draft, patchDraft, saveAll, saveStatus, saveError, dirty } = usePreferences(base);
-  if (!draft) return null;
+  const { draft, patchDraft, saveAll, saveStatus, saveError, dirty, notSetUp } = usePreferences(base);
+  if (!draft) return notSetUp ? <PrefsPending notSetUp /> : null;
   const extraPaths = draft.hooks?.extra_write_paths?.join(', ') ?? '';
   return (
     <div className="prefs-section">

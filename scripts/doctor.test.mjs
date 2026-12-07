@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { AUTH_KEY_IGNORED_LINE } from './setup-lib.mjs';
-import { CONSENT_CAPABILITIES, consentSummary, referenceCounts, IMAGEGEN_KEY_ENV, SHIPPED_PATHS, SMALL_TIER, formatReport, frameResolution, nodeInRange, parseArgs, runDoctor, runHeadless } from './doctor.mjs';
+import { identityBlanksIn, CONSENT_CAPABILITIES, consentSummary, referenceCounts, IMAGEGEN_KEY_ENV, SHIPPED_PATHS, SMALL_TIER, formatReport, frameResolution, nodeInRange, parseArgs, runDoctor, runHeadless } from './doctor.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const posix = process.platform !== 'win32';
@@ -83,6 +83,22 @@ describe('doctor: a healthy layout', () => {
       expect(names.some((n) => n.startsWith('tenant ada: '))).toBe(false);
       expect(names).toContain('duplicate hosts');
       expect(go(root, { tenant: 'zed' }).exitCode).toBe(1);
+    } finally { cleanup(root); }
+  });
+});
+
+describe('doctor: identity blanks', () => {
+  it('a starter identity is a WARN naming the blanks, a filled one is not, and a comment block is not read', () => {
+    const root = app();
+    try {
+      put(path.join(root, 'home', 'identity', 'profile.md'), '<!--\n  Replace every << >> with your words.\n-->\n- Companion: << their name >>\n', 0o644);
+      expect(identityBlanksIn(path.join(root, 'home'))).toEqual([{ name: 'profile.md', text: 'their name' }]);
+      const warn = lines(go(root), 'WARN').find((c) => c.check === 'identity');
+      expect(warn?.message).toContain('still has 1 blank');
+      expect(warn?.message).toContain('"their name" in profile.md');
+      put(path.join(root, 'home', 'identity', 'profile.md'), 'Use `<< name >>` as the mark.\n```\n<< fenced >>\n```\n- Companion: Echo\n', 0o644);
+      expect(lines(go(root), 'WARN').find((c) => c.check === 'identity')).toBeUndefined();
+      expect(identityBlanksIn(path.join(root, 'nowhere'))).toBeNull();
     } finally { cleanup(root); }
   });
 });

@@ -8,11 +8,11 @@ import { Btn, Eyebrow, FieldRow, Group, SaveIndicator } from './primitives';
 import { SetupWizard } from '../SetupWizard';
 import { UpdatesBlock } from './UpdatesBlock';
 import { loadTenantInfo, tenantLine, type TenantInfo } from './tenantState';
-import { usePreferences } from './prefsShared';
+import { PrefsPending, usePreferences } from './prefsShared';
 
 export function InstallBlock({ base }: { base: string }) {
   const [reloadTick, setReloadTick] = useState(0);
-  const { draft } = usePreferences(base, reloadTick);
+  const { draft, notSetUp } = usePreferences(base, reloadTick);
   // Run setup again: the wizard over the settings, and a reload of what it may have changed when it closes.
   const [setupOpen, setSetupOpen] = useState(false);
 
@@ -69,7 +69,14 @@ export function InstallBlock({ base }: { base: string }) {
   }, [base, rawDraft]);
 
 
-  if (!draft) return <div className="prefs-loading"><span className="sp-empty-text">Loading…</span></div>;
+  if (!draft) {
+    return (
+      <>
+        <PrefsPending notSetUp={notSetUp} onSetup={() => setSetupOpen(true)} />
+        {setupOpen && createPortal(<SetupWizard mode="rerun" onClose={() => { setSetupOpen(false); setReloadTick((t) => t + 1); }} />, document.body)}
+      </>
+    );
+  }
 
   return (
     <div className="prefs-section">

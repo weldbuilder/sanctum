@@ -761,6 +761,27 @@ Saving a `mind.*` setting while a check is running queues exactly one more check
 
 (`care_categories`, `hooks.context_injection` and `google.enabled` were removed: nothing read them. A yaml that still carries one is told so at startup and the value is ignored. Care categories are kept in the database, edited in the Command Center.)
 
+### `ui` — what shows
+
+| Key | Default | Meaning |
+|---|---|---|
+| `hidden` | `[]` | Rooms and features you have hidden, by id. Nothing hides on its own: every room shows until you switch it off. |
+
+You rarely edit this by hand: Settings, Look, "What shows" has one switch per item and writes this list for you (so it follows you across devices). The ids are `chat`, `notes`, `files`, `browser`, `command`, `mind`, `observatory`, and inside Files `files.generated`, `files.stickers`, `files.references` and `files.generate` (the Generate button). Home and Settings cannot be hidden. An id that is not on this list is refused when saved. A hidden room leaves the menu, its address goes to Home with a one-line note, and it shows no setup marker.
+
+### Setup markers: `GET /api/setup-status`
+
+The app asks one route what is set up. It answers `{ items: [{ id, label, state, hint, settings_tab }] }` for pictures, voice, stickers, references, memory, the Mind, the browser seat, Discord, Telegram, Google, push, the summarizer, the fallback brain, the identity files and the password. `state` is one of:
+
+- `ready`: nothing to show.
+- `needs_setup`: you have not finished it. The room (or the Settings tab that fixes it) carries a small ring, and opening the room says in one line what it needs, with a link to that tab.
+- `degraded`: it is set up but not working right now (Revien not answering, the Mind refusing its key, a channel not connected). It carries a small filled dot instead of a ring.
+- `off`: switched off, or an optional extra nobody has begun (voice, Discord, Telegram, Google, push, the fallback brain). Never a marker.
+
+Memory asks Revien's address with a short request, remembered for 30 seconds. The `identity` item stays `needs_setup` while the files in `identity/` still have `<< ... >>` blanks; `npm run doctor` prints the same as a WARN. Setup still records the starter files as ratified: the blanks do not stop the app, and what is ratified does not change. A comment block (`<!-- ... -->`) in an identity file is left out of what your companion reads, but it is still part of the file, so it is part of the ratified digest.
+
+When there is no `sanctum.yaml` at all, `GET /api/preferences` answers 404 `{ "error": "no_config", "message": "Run setup first" }` and the Settings tabs say "Sanctum is not set up yet. Run setup, then come back."
+
 ### `plugins` — who manages plugins, and which are on
 
 | Key | Default | Meaning |
@@ -1279,8 +1300,8 @@ app. Everything comes home exactly as it was.
 
 `npm run doctor` reads your `sanctum.yaml`, `.env`, `data/` and (with a `tenants:` block) every tenant folder, and prints one line per check: OK, WARN or
 FAIL, each with a sentence saying why. It checks that the config parses, that the companion home, the shipped prompts, the wake prompts and the `CLAUDE.md` and `.mcp.json` paths exist, which Claude frame the app will use, that the
-secret files (`.env`, `data/.internal-token`) are not readable by anyone but you, that the build stamp is there, that your node version is in range
-and that the database folder is writable; for tenants it adds the clash and inheritance checks in `MULTI-TENANT.md`. It never prints a key, a token or
+secret files (`.env`, `data/.internal-token`) are not readable by anyone but you, that the build stamp is there, that your node version is in range,
+that the database folder is writable and whether the identity files still have `<< ... >>` blanks (a WARN); for tenants it adds the clash and inheritance checks in `MULTI-TENANT.md`. It never prints a key, a token or
 a password. It exits 1 when any line is a FAIL, so it can gate a restart; `npm run doctor -- --json` prints the same as JSON and
 `npm run doctor -- --tenant <id>` reports one tenant. `npm run doctor -- --headless` adds a Service section for a cloud box (the systemd unit, the port, what puts HTTPS in front, the origin your phone uses, disk, the home folder, who owns `.env`; see [HOSTING.md](HOSTING.md)). A WARN means the app runs but something is not as recommended; a FAIL means boot would skip or refuse it, or a secret is exposed. Exit code 2 means a command line it could not read.
 

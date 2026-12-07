@@ -31,8 +31,8 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('registry', () => {
-  it('lists the 39 keys PUT /api/preferences writes, the imagegen keys and every key family of the precedence map', () => {
-    expect(PREFERENCE_KEYS).toHaveLength(39);
+  it('lists the 40 keys PUT /api/preferences writes, the imagegen keys and every key family of the precedence map', () => {
+    expect(PREFERENCE_KEYS).toHaveLength(40);
     for (const k of PREFERENCE_KEYS) expect(lookupKey(k), k).not.toBeNull();
     for (const k of ['imagegen.provider', 'imagegen.model', 'imagegen.reference_model', 'imagegen.size', 'imagegen.safety_checker', 'imagegen.timeout_ms', 'imagegen.runware_api_key', 'imagegen.replicate_api_token',
       'discord.enabled', 'telegram.enabled', 'handoff.enabled', 'failsafe.enabled', 'failsafe.gentle', 'pulse.enabled', 'pulse.frequency', 'cron.morning.schedule', 'cron.morning.enabled', 'cron.morning.model', 'cron.morning.target',
