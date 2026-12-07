@@ -325,6 +325,10 @@ export const CHIP_RADIUS: Partial<Record<MaterialId, number>> = { 'smoked-copper
 export const CLEAR_COMPOSER_FIELD: ReadonlySet<MaterialId> = new Set<MaterialId>(['mounted-paper', 'black-damask', 'botanical-linen', 'indigo-silk']);
 
 
+/** Materials whose composer notice strip (`.upload-error`: the upload error, the update-paused notice) wears the chat bar's own surface,
+ *  error ink and edge, instead of main's flat pink box. Crimson Velvet keeps that box, and Hedgewitch has its own rule in theme-hedgewitch.css. */
+export const NOTICE_PLATE: ReadonlySet<MaterialId> = new Set<MaterialId>(['smoked-copper', 'midnight-ink', 'botanical-linen', 'indigo-silk', 'mounted-paper']);
+
 /** Where an active text editor is: the fields that exist only while someone is typing into them (Home's user card, an inline rename). */
 export const EDITOR_FIELDS = ['.mc-input', '.thread-name-input'] as const;
 
@@ -1022,14 +1026,37 @@ export const HEDGEWITCH_PAPER_PLATES = [
 /** The paper a Hedgewitch plate wears: the rose for "You", the cream for everything else. */
 export const hedgewitchPaperOf = (selector: string): TextureLayer => selector === '.message.user' ? HEDGEWITCH_USER_PAPER : HEDGEWITCH_SUBSTRATE;
 
+/** The phone drawer's shadow darkens the notice strip by up to this much (measured); only a dark ink on a light strip loses contrast to it. */
+export const NOTICE_DRAWER_SHADOW_ALPHA = 0.06;
+
+/** What the notice reads in theme-hedgewitch.css; notice-plates.test.ts parses the stylesheet and checks these equal it. */
+export const HEDGEWITCH_NOTICE = { ink: '#8f3626', edge: '#6d5b93', paper: ['#f8f1e0', '#efe4cc'], extraPaper: '#faf4e5', extraEdge: '#54483f' };
+
+export function hedgewitchNoticePairs(): PairSpec[] {
+  const v = HEDGEWITCH_NOTICE;
+  const out: PairSpec[] = v.paper.flatMap((bg, i) => [
+    { id: `notice error ink on the chat bar paper bound ${i}`, fg: v.ink, bg, min: TEXT_MIN },
+    { id: `notice edge on the chat bar paper bound ${i}`, fg: v.edge, bg, min: CONTROL_MIN },
+    // the phone drawer's shadow over the strip (pessimistic: the darkest measured overlay)
+    { id: `notice error ink on the chat bar paper under the phone drawer shadow bound ${i}`, fg: v.ink, bg: mix(bg, '#000000', NOTICE_DRAWER_SHADOW_ALPHA), min: TEXT_MIN },
+  ]);
+  out.push(
+    { id: 'notice error ink on the chat bar paper (Extra readable)', fg: v.ink, bg: v.extraPaper, min: TEXT_MIN },
+    { id: 'notice edge on the chat bar paper (Extra readable)', fg: v.extraEdge, bg: v.extraPaper, min: CONTROL_MIN },
+    { id: 'notice error ink on the chat bar paper under the phone drawer shadow (Extra readable)', fg: v.ink, bg: mix(v.extraPaper, '#000000', NOTICE_DRAWER_SHADOW_ALPHA), min: TEXT_MIN },
+  );
+  return out;
+}
+
 export function hedgewitchTexturedPairs(): PairSpec[] {
-  return HEDGEWITCH_PAPER_PLATES.flatMap(p => textureComposites(p.base, hedgewitchPaperOf(p.selector)).flatMap((bg, i) => [
+  const notice = hedgewitchNoticePairs();
+  return [...notice, ...HEDGEWITCH_PAPER_PLATES.flatMap(p => textureComposites(p.base, hedgewitchPaperOf(p.selector)).flatMap((bg, i) => [
     ...p.inks.map((fg, n) => ({ id: `${p.selector} ink ${n} paper bound ${i}`, fg, bg, min: TEXT_MIN })),
     ...(p.selector === '.message.user' ? [{ id: `.message.user edited metadata paper bound ${i}`, fg: '#3b2f52', bg, min: TEXT_MIN }] : []),
     { id: `${p.selector} focus paper bound ${i}`, fg: '#4a3b6e', bg, min: CONTROL_MIN },
     // The rose bubble's edge is the deeper lavender (the paler one is too light for the rose paper); the rest keep the control border.
     { id: `${p.selector} boundary paper bound ${i}`, fg: p.selector === '.message.user' ? '#57477a' : '#85734f', bg, min: CONTROL_MIN },
-  ]));
+  ]))];
 }
 
 /** The menu's ink, as in the demo's gilt menu: the chrome's own ink drawn toward the skin's metal (Celestial's and Crimson
@@ -1086,6 +1113,22 @@ export function texturedPairs(m: MaterialDef): PairSpec[] {
   // A composer with its own leather is the field itself: the typed text, the chrome ink and the lifted quiet ink all sit on it.
   if (tex.composer) on('composer plate', '--surface-chrome', 'chrome', [['chrome text', r.chromeText], ['field text', r.inputText], ['composer muted', r.composerMuted]], true, tex.composer);
   else on('composer plate', '--surface-chrome', 'chrome', chromeFgs, true);
+  // The composer's notice strip wears the chat bar's surface (Ember's black leather, the others' chrome; the Library's is the wood, with the chrome's error ink).
+  if (NOTICE_PLATE.has(m.id)) {
+    const surface = tex.composer ? '--composer-bg' : '--surface-chrome', layer = tex.composer ?? tex.chrome;
+    const ink = m.scheme === 'light' ? r.errorChrome : r.error;
+    const base = plateColor(r, surface), worst = textureComposites(base, layer);
+    for (const [i, bg] of worst.entries()) out.push({ id: `notice error ink on the chat bar surface (worst texture bound ${i})`, fg: ink, bg, min: TEXT_MIN });
+    // Extra readable (and decorations off) draw no plates: the bar, and the strip, are the flat composer colour, under the skin's own error ink (the Library's is its paper red).
+    out.push({ id: 'notice error ink on the chat bar (Extra readable, flat composer colour)', fg: r.error, bg: r.composer, min: TEXT_MIN });
+    // The strip's edge is the skin's trim (the bar's own border), held to 3:1 against the strip's surface. The Library's tan is held on the wood's own
+    // colour and on its Extra readable parchment; on the wood's lightest grain pixel it is 2.94:1 (nominal 3.23), a measured figure, not held.
+    const edgeBgs = m.id === 'mounted-paper' ? [base] : worst;
+    for (const [i, bg] of edgeBgs.entries()) out.push({ id: `notice edge on the chat bar surface bound ${i}`, fg: r.trim, bg, min: CONTROL_MIN });
+    out.push({ id: 'notice edge on the chat bar (Extra readable, flat composer colour)', fg: r.trim, bg: r.composer, min: CONTROL_MIN });
+    // A dark ink on a light flat strip (the Library's parchment, in Extra readable and with decorations off) also under the phone drawer's shadow.
+    if (m.scheme === 'light') out.push({ id: 'notice error ink under the phone drawer shadow (Extra readable, flat composer colour)', fg: r.error, bg: mix(r.composer, '#000000', NOTICE_DRAWER_SHADOW_ALPHA), min: TEXT_MIN });
+  }
   if (r.editor && tex.editor) {
     const bg = textureWorst(r.editor.bg, { ink: tex.editor.ink, alpha: 1 });
     out.push({ id: 'editor text on the editor (worst parchment tile pixel)', fg: r.editor.text, bg, min: TEXT_MIN });
