@@ -201,6 +201,10 @@ export interface SanctumConfig {
   cors: {
     origins: string[];
   };
+  // What the person has hidden from the app (Settings, Look, "What shows"): ids from @sanctum/shared HIDEABLE_ITEMS. Nothing hides on its own.
+  ui: {
+    hidden: string[];
+  };
   // Revien: local memory daemon. Recalled memories ride into each Codex turn; each finished turn is ingested.
   revien: {
     enabled: boolean;
@@ -596,6 +600,9 @@ const DEFAULTS: SanctumConfig = {
   },
   cors: {
     origins: [],
+  },
+  ui: {
+    hidden: [],
   },
   revien: {
     enabled: true,

@@ -7,7 +7,7 @@ describe('image generation helpers', () => {
     expect(statusReason(null)).toBeNull();
     expect(statusReason({ configured: true, offered: true })).toBeNull();
     expect(statusReason({ configured: false, offered: false, reason: 'not_configured' }))
-      .toBe("Image generation isn't set up yet. Ask your companion or see docs/CONFIGURATION.md → imagegen.");
+      .toBe('Picture making needs a provider and its key.');
     expect(statusReason({ configured: true, offered: false, reason: 'app_write_off' }))
       .toBe('Companion app writes are off in Settings → permissions');
   });
@@ -25,7 +25,7 @@ describe('image generation helpers', () => {
     expect(generateError(504, null)).toBe('The provider took too long');
     expect(generateError(400, { error: 'prompt_required' })).toBe('Write a prompt first');
     expect(generateError(403, null)).toContain('Companion app writes are off');
-    expect(generateError(409, null)).toContain("isn't set up");
+    expect(generateError(409, null)).toBe('Picture making needs a provider and its key.');
     expect(generateError(500, null)).toBe('Generation failed');
   });
 

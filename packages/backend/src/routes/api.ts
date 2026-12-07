@@ -112,6 +112,8 @@ import { planAskGrant } from './consent.js';
 import { imagesRouter, imageGenerateHandler } from './imagegen.js';
 import { stickersRouter } from './stickers.js';
 import { referencesRouter } from './references.js';
+import { setupStatusRouter } from './setup-status.js';
+import { clientErrorsRouter } from './client-errors.js';
 import { imagegenOffered, imagegenStatusReason } from '../services/imagegen/index.js';
 import { handleTool as ccHandleTool, CC_TOOL_NAMES } from './cc-mcp.js';
 import { fullToolHelp, topicHelp } from '../services/tool-help.js';
@@ -125,8 +127,11 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
+import { knownHidden } from '@sanctum/shared';
+
+const warnedHidden = new Set<string>();
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
-import { memoryChoiceOf, memoryIsMixed, mergeImagegen, mergeMemory, mergeSummarizer } from '../services/preferences-merge-extra.js';
+import { memoryChoiceOf, memoryIsMixed, mergeImagegen, mergeMemory, mergeSummarizer, mergeUi } from '../services/preferences-merge-extra.js';
 import { resolveAll, resolveSetting } from '../services/settings/index.js';
 import { overlay } from '../../../../scripts/setup-inherit.mjs';
 import { getUsageSummary } from '../services/usage-log.js';
@@ -1733,6 +1738,9 @@ router.use('/images', imagesRouter);
 router.use('/stickers', stickersRouter);
 // The reference library for pictures (GET/POST /references, PATCH/DELETE /references/:id).
 router.use('/references', referencesRouter);
+router.use('/setup-status', setupStatusRouter);
+// A screen that hit a problem tells the log which one (one line, no stack beyond 20 lines).
+router.use('/client-errors', clientErrorsRouter);
 
 // --- Command Center (mounted via initCcRoutes after config loads) ---
 
@@ -1762,7 +1770,8 @@ router.get('/preferences', (req, res) => {
   try {
     const configPath = findConfigPath();
     if (!configPath) {
-      res.json({ error: 'No config file found' });
+      // 404, so a panel can tell "setup has not run" from a page that is still loading (it used to be a 200 that no panel recognised).
+      res.status(404).json({ error: 'no_config', message: 'Run setup first' });
       return;
     }
     const raw = readConfigText(configPath);
@@ -1886,6 +1895,15 @@ router.get('/preferences', (req, res) => {
       },
       command_center: {
         enabled: e['command_center.enabled'],
+      },
+      // What the person has hidden from the app (ids; nothing hides on its own). Kept in the list's own order, so a save that echoes it writes nothing.
+      ui: {
+        hidden: (() => {
+          // One unknown id in a hand-edited file must not drop the rest of the list: it is dropped, with one line in the log.
+          const k = knownHidden(e['ui.hidden']);
+          if (k.dropped.length && !warnedHidden.has(k.dropped.join())) { warnedHidden.add(k.dropped.join()); console.warn(`[config] ui.hidden: ignoring ${k.dropped.map((d) => JSON.stringify(d)).join(', ')} (not something that can be hidden)`); }
+          return k.ids;
+        })(),
       },
       // Which layer each registry key's effective value came from: 'default' | 'yaml' | 'env' | 'db' (| 'mcp_json' for the Mind URL, which the
       // companion's .mcp.json can supply). Keyed by the registry's canonical names (the yaml path where there is one), so the panel can say "from .env".
@@ -2015,6 +2033,8 @@ router.put('/preferences', (req, res) => {
     if (imagegenErr) { res.status(400).json({ error: imagegenErr }); return; }
     const memoryErr = mergeMemory(parsed, updates);
     if (memoryErr) { res.status(400).json({ error: memoryErr }); return; }
+    const uiErr = mergeUi(parsed, updates);
+    if (uiErr) { res.status(400).json({ error: uiErr }); return; }
     if (updates.command_center && typeof updates.command_center.enabled === 'boolean') {
       if (!parsed.command_center) parsed.command_center = {};
       parsed.command_center.enabled = updates.command_center.enabled;

@@ -17,6 +17,13 @@ import { useThemeStore } from './store/theme';
 import { ConfirmProvider } from './components/ConfirmDialog';
 import { COMPANION_PREFIX } from './lib/base';
 import { Hallway } from './components/Hallway';
+import { RouteErrorBoundary } from './components/RouteErrorBoundary';
+import { HiddenNote, SETUP_CSS, SetupDot, SetupNotice } from './components/SetupDot';
+import { useSetupStatus } from './store/setupStatus';
+import { useHidden } from './store/hidden';
+import { markerLabel, roomMarker } from './lib/setupStatus';
+import { navShown, routeGate } from './lib/hidden';
+import { PREFS_SAVED_EVENT } from './lib/prefsEvents';
 import { UpdateDialog } from './components/UpdateBar';
 import { canSelfUpdate, selfUpdateWhy, showVersionPill, useUpdateStore } from './store/update';
 
@@ -153,9 +160,7 @@ const NAV_ITEMS = [
   { to: '/files', label: 'Files', Icon: FilesIcon, orb: false },
   { to: '/browser', label: 'Browser', Icon: BrowserIcon, orb: false },
   { to: '/command', label: 'Command', Icon: CommandIcon, orb: false },
-  // /mind sits beside /command but only exists when the mind surface is
-  // enabled — filtered in NavLinks (MIND-SURFACE-SPEC: clean absence, the
-  // house simply doesn't have that window when the toggle is off).
+  // /mind sits beside /command and always shows; until it is set up it carries a marker and its room says what it needs.
   { to: '/mind', label: 'Mind', Icon: MindIcon, orb: false },
   { to: '/settings', label: 'Settings', Icon: SettingsIcon, orb: false },
 ];
@@ -172,22 +177,24 @@ const PRESENCE_COLOR: Record<string, string> = {
 function NavLinks({ variant, onNavigate }: { variant: 'rail' | 'drawer'; onNavigate?: () => void }) {
   const presence = useChatStore(s => s.presence);
   const dotColor = PRESENCE_COLOR[presence] ?? '#3a3830';
-  // /mind is present only when the mind surface is enabled (strictly true —
-  // an unknown gate stays closed; no entry flickers in before the answer).
-  const mindEnabled = useMindStore(s => s.enabled);
-  const items = NAV_ITEMS.filter(item => item.to !== '/mind' || mindEnabled === true);
+  // Every room shows by default (the person hides one from Settings, Look); Mind carries a marker until it is set up.
+  const hidden = useHidden(st => st.ids);
+  const items = NAV_ITEMS.filter(item => navShown(item.to, hidden));
+  const status = useSetupStatus(st => st.items);
 
   return (
     <>
-      {items.map(({ to, label, Icon, orb }) => (
+      {items.map(({ to, label, Icon, orb }) => {
+        const marker = roomMarker(status, to, hidden);
+        return (
         <React.Fragment key={to}>
           {/* The rail sets Settings apart from the rooms with a rule in the skin's metal. */}
           {variant === 'rail' && to === '/settings' && <span className="nav-divider" aria-hidden="true" />}
           <NavLink
             to={to}
             className={({ isActive }) => `navlink navlink-${variant}${isActive ? ' active' : ''}`}
-            aria-label={label}
-            title={label}
+            aria-label={marker ? markerLabel(label, marker.state) : label}
+            title={marker ? markerLabel(label, marker.state) : label}
             onClick={onNavigate}
           >
             <span className="navlink-icon">
@@ -195,11 +202,13 @@ function NavLinks({ variant, onNavigate }: { variant: 'rail' | 'drawer'; onNavig
                 <span className="nav-orb-dot" style={{ background: dotColor }} aria-hidden="true" />
               )}
               <Icon />
+              {marker && <SetupDot state={marker.state} decorative />}
             </span>
             <span className="navlink-label">{label}</span>
           </NavLink>
         </React.Fragment>
-      ))}
+        );
+      })}
     </>
   );
 }
@@ -545,6 +554,17 @@ function PillStyles() {
   );
 }
 
+/** A routed screen inside its own error boundary: it resets when the route changes, so leaving a broken screen brings the app back. */
+function Guarded({ children }: { children: React.ReactNode }) {
+  const { pathname } = useLocation();
+  const hidden = useHidden(s => s.ids);
+  // A room shows at once. One the person hid goes to Home with one line saying so, as soon as the list says it (only once the server has confirmed the list; the saved hint shapes the menu alone).
+  const confirmed = useHidden(s => s.confirmed);
+  const gate = routeGate(pathname, hidden, confirmed);
+  if (gate.kind === 'redirect') return <Navigate to="/home" replace state={{ hiddenNote: gate.note, hiddenId: gate.id }} />;
+  return <RouteErrorBoundary key={pathname} route={pathname}><SetupNotice route={pathname} />{children}</RouteErrorBoundary>;
+}
+
 // ─── App shell — only mounts when authenticated ────────────────────────────────
 
 function AppShell() {
@@ -627,6 +647,25 @@ function AppShell() {
     void useMindStore.getState().fetchSurface();
   }, []);
 
+  // What is set up and what the person hid: read once when the app opens, again when the window comes back to the front (after a short stale time),
+  // after any preferences save, and on leaving Settings. Never on every move between screens.
+  useEffect(() => {
+    const refresh = (force: boolean) => { void useSetupStatus.getState().refresh(force); void useHidden.getState().refresh(force); };
+    refresh(true);
+    const onFocus = () => { if (document.visibilityState === 'visible') refresh(false); };
+    const onSaved = () => refresh(true);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener(PREFS_SAVED_EVENT, onSaved);
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener(PREFS_SAVED_EVENT, onSaved); };
+  }, []);
+  const wasInSettings = React.useRef(false);
+  useEffect(() => {
+    const inSettings = location.pathname.startsWith('/settings');
+    if (wasInSettings.current && !inSettings) { void useSetupStatus.getState().refresh(true); void useHidden.getState().refresh(true); }
+    wasInSettings.current = inSettings;
+  }, [location.pathname]);
+
   // Reconcile the theme with the server's saved overrides — main.tsx already
   // applied whatever was cached in localStorage synchronously at load, this
   // just confirms/corrects it now that the session is authenticated.
@@ -669,6 +708,7 @@ function AppShell() {
       {!isChat && <MobileTopBar onMenu={() => setDrawerOpen(true)} />}
       <MobileDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} isChat={isChat} />
       <ApprovalCard />
+      <HiddenNote />
       {updateBuildId && <UpdatePill onDismiss={dismissUpdate} />}
       <UpdateDialog />
       {newVersion && showVersionPill({ updateBuildId, onBarRoute, unavailable: updateUnavailable, hasNewVersion: true }) && <NewVersionPill status={newVersion} onDismiss={dismissNewVersion} />}
@@ -677,20 +717,21 @@ function AppShell() {
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="/" element={<Navigate to="/home" replace />} />
-            <Route path="/home" element={<HomeView />} />
-            <Route path="/command" element={<CommandCenterView />} />
-            <Route path="/mind" element={<MindView />} />
-            <Route path="/mind/observatory" element={<ObservatoryView />} />
-            <Route path="/chat" element={<ChatView embedded />} />
-            <Route path="/canvas" element={<CanvasView />} />
-            <Route path="/files" element={<FilesView />} />
-            <Route path="/browser" element={<BrowserView />} />
-            <Route path="/settings" element={<SettingsView />} />
+            <Route path="/home" element={<Guarded><HomeView /></Guarded>} />
+            <Route path="/command" element={<Guarded><CommandCenterView /></Guarded>} />
+            <Route path="/mind" element={<Guarded><MindView /></Guarded>} />
+            <Route path="/mind/observatory" element={<Guarded><ObservatoryView /></Guarded>} />
+            <Route path="/chat" element={<Guarded><ChatView embedded /></Guarded>} />
+            <Route path="/canvas" element={<Guarded><CanvasView /></Guarded>} />
+            <Route path="/files" element={<Guarded><FilesView /></Guarded>} />
+            <Route path="/browser" element={<Guarded><BrowserView /></Guarded>} />
+            <Route path="/settings" element={<Guarded><SettingsView /></Guarded>} />
             <Route path="*" element={<Navigate to="/home" replace />} />
           </Routes>
         </Suspense>
       </div>
 
+      <style>{SETUP_CSS}</style>
       <style>{`
         .app-shell {
           display: flex;
