@@ -45,6 +45,8 @@ export interface Message {
   // Already appended to `content`; kept separately so the voice splitter can
   // re-attach them when it rebuilds per-voice content from segments.
   attachmentTail?: string;
+  // The addresses of the voice notes the message carries; each is played by the bubble's own player.
+  voiceNotes?: string[];
   // The part of attachmentTail whose attachments name the companion they
   // belong to, keyed by slug; the splitter hangs each under that voice.
   voiceTails?: Record<string, string>;

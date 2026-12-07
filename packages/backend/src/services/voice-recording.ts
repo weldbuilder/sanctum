@@ -34,6 +34,17 @@ export const VOICE_FRAMES_PER_MIN = 600;
  */
 export const SOCKET_AUDIO_BUDGET_BYTES = 2 * MAX_RECORDING_BYTES;
 
+/**
+ * What a recording is for. `dictation`: the transcript goes back to the socket that recorded it and nothing else happens (it is not sent to the
+ * companion and not stored). No mode: the transcript is posted to the companion as a message, as it always was.
+ */
+export type VoiceMode = 'dictation';
+
+/** The mode a client may name on `voice_start`: only `dictation` is known, anything else means the old behaviour. */
+export function voiceModeOf(given: unknown): VoiceMode | undefined {
+  return given === 'dictation' ? 'dictation' : undefined;
+}
+
 /** The ids a client may give a recording: short, plain, no spaces. One definition, used for start, audio and stop. */
 export function validRecordingId(id: unknown): id is string {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(id);
@@ -75,6 +86,10 @@ export const voiceLedger = new VoiceLedger();
 export class VoiceRecording {
   open = false;
   id: string | undefined;
+  /** What the open recording is for (see VoiceMode). */
+  mode: VoiceMode | undefined;
+  /** The audio type the client said it recorded (kept with the recording, not with the socket). */
+  mime: string | undefined;
   chunks: Buffer[] = [];
   /** Bytes held in `chunks`. */
   bytes = 0;
@@ -87,7 +102,9 @@ export class VoiceRecording {
   /** Bytes of finished recordings waiting for or in transcription. */
   pendingBytes = 0;
   private inFlight = false;
-  private waiting: { run: () => Promise<void>; bytes: number } | null = null;
+  private waiting: { run: () => Promise<void>; bytes: number; id?: string } | null = null;
+  /** Dictation transcriptions in flight or waiting their turn, by recording id: what a cancel from the person calls to stop them. */
+  private aborts = new Map<string, () => void>();
   private disposed = false;
   /** Ids this socket has started (recent ones), and ids already answered with 'lost'. Both bounded. */
   private known: string[] = [];
@@ -114,11 +131,13 @@ export class VoiceRecording {
   }
 
   /** Begin a new recording, dropping whatever the last one held. False (and nothing changes) when the id is malformed. */
-  start(id: unknown): boolean {
+  start(id: unknown, mode?: VoiceMode, mime?: string): boolean {
     if (id !== undefined && !validRecordingId(id)) return false;
     this.reset();
     this.open = true;
     this.id = id;
+    this.mode = mode;
+    this.mime = mime;
     if (id !== undefined) { this.known.push(id); if (this.known.length > 32) this.known.shift(); }
     this.startedAt = Date.now();
     this.armIdle();
@@ -166,6 +185,17 @@ export class VoiceRecording {
   }
 
   /**
+   * The client throws the open recording away (it was cancelled, or the person left). Everything held is freed and nothing is said back: the
+   * client asked for it, and a notice now would reach a screen that has moved on. False, and nothing changes, when the cancel does not name
+   * the open recording (a late one for a recording already replaced) or nothing is open.
+   */
+  cancel(id: unknown): boolean {
+    if (!this.namesOpen(id)) return false;
+    this.reset();
+    return true;
+  }
+
+  /**
    * An audio frame for this socket was refused for rate. With a recording open, a few such frames are dropped and the recording goes on
    * (a small gap in the audio, nothing stored); past VOICE_REFUSED_FRAMES_TOLERATED in 60 s the recording is ended, with the truthful reason,
    * rather than left to go quiet and be reported as idle. 'none': nothing is open.
@@ -189,7 +219,7 @@ export class VoiceRecording {
    * `stop` has already refused anything beyond that. Its audio counts in `pendingBytes` until its turn is over. A job may return a
    * function to run after that, outside the slot.
    */
-  inTurn(bytes: number, job: () => Promise<void | (() => Promise<void>)>): void {
+  inTurn(bytes: number, job: () => Promise<void | (() => Promise<void>)>, id?: string): void {
     this.pendingBytes += bytes;
     const run = async () => {
       this.ledger.running++;
@@ -206,7 +236,7 @@ export class VoiceRecording {
       if (after) { try { await after(); } catch { /* it reports its own failures */ } }
     };
     if (!this.inFlight) { this.inFlight = true; void run(); }
-    else this.waiting = { run, bytes };
+    else this.waiting = { run, bytes, id };
   }
 
   private armIdle(): void {
@@ -222,9 +252,29 @@ export class VoiceRecording {
     this.onEnded(reason, id);
   }
 
+  /** Remember how to stop the transcription of a finished dictation (queued or running). Returns the function that forgets it. */
+  trackTranscription(id: string, abort: () => void): () => void {
+    this.aborts.set(id, abort);
+    return () => { if (this.aborts.get(id) === abort) this.aborts.delete(id); };
+  }
+
+  /** The person left or cancelled while their words were being turned into text: stop that transcription (true when one was there to stop). */
+  abortTranscription(id: unknown): boolean {
+    if (typeof id !== 'string') return false;
+    const abort = this.aborts.get(id);
+    if (!abort) return false;
+    this.aborts.delete(id);
+    abort();
+    // A dictation still waiting its turn is taken out of the queue now, with its audio, so the slot is free at once (not when the one in flight ends).
+    if (this.waiting?.id === id) { this.pendingBytes -= this.waiting.bytes; this.ledger.held -= this.waiting.bytes; this.waiting = null; }
+    return true;
+  }
+
   /** The socket is gone: free everything it held, including a recording waiting for its turn, and stop the timer. */
   dispose(): void {
     this.disposed = true;
+    for (const abort of [...this.aborts.values()]) { try { abort(); } catch { /* it was already over */ } }
+    this.aborts.clear();
     if (this.waiting) { this.pendingBytes -= this.waiting.bytes; this.ledger.held -= this.waiting.bytes; this.waiting = null; }
     this.reset();
   }
@@ -234,6 +284,8 @@ export class VoiceRecording {
     if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = null; }
     this.open = false;
     this.id = undefined;
+    this.mode = undefined;
+    this.mime = undefined;
     this.refusals = [];
     this.chunks = [];
     this.bytes = 0;

@@ -1,7 +1,7 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: no voice, rerun, Discord pictures.
+// Modified for Sanctum, 2026: read aloud, voice notes.
 import { GLYPH_CELL, TEXT_CELL, extraRoomFor, reactionCellKind } from '../lib/reaction-cell';
-import React, { useState, useRef, useLayoutEffect } from 'react';
+import React, { useState, useRef, useLayoutEffect, useMemo, useSyncExternalStore } from 'react';
 import { DEFAULT_LOOK, actionColor, nameColor, type BubbleLook } from '../lib/bubble-look';
 import { createPortal } from 'react-dom';
 import { format } from 'date-fns';
@@ -17,6 +17,10 @@ import { isStickerOnly } from '../lib/sticker-lines';
 import remarkGfm from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
 import { CodeBlock } from './CodeBlock';
+import { watchResize } from '../lib/resize-watch';
+import { VoiceNotePlayer } from './VoiceNotePlayer';
+import { readAloud, readMessage } from '../lib/read-aloud-player';
+import { speakableTextOrEmpty } from '../lib/read-aloud';
 import { Check, CheckCheck, Star, Heart, Smile, ThumbsUp, MoreHorizontal, Trash2, Play, Square, Loader2, Mic, FileText, Download, Pencil, RefreshCw, Copy, Reply, X, Volume2, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageSegments } from './MessageSegments';
@@ -113,10 +117,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
     if (!el) { setReactionRoom(0); return; }
     const measure = () => setReactionRoom(extraRoomFor(el.offsetHeight));
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const watcher = new ResizeObserver(measure);
-    watcher.observe(el);
-    return () => watcher.disconnect();
+    return watchResize(el, measure);
   });
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState('');
@@ -134,6 +135,11 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
   };
 
   const isUser = message.direction === 'inbound';
+  // Read aloud: what this message would say, and whether it is the one being read now. A throw anywhere in the cleaning means no read aloud for this
+  // message and nothing else (the thread keeps drawing).
+  const speakable = useMemo(() => (message.direction === 'inbound' ? '' : speakableTextOrEmpty(message.content || '')), [message.direction, message.content]);
+  const reading = useSyncExternalStore(readAloud.subscribe, readAloud.get, readAloud.get);
+  const readingThis = reading.messageId === message.id && (reading.phase === 'loading' || reading.phase === 'playing');
   // Which side of the room the bubble sits on: theirs, or one of ours mirrored.
   const onRight = isUser || (mirror && !centered);
   const segments = !isUser ? message.segments : undefined;
@@ -626,6 +632,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
               </div>
             )}
             {!isEditing && (<>
+            {message.voiceNotes?.map((voiceUrl, i) => <VoiceNotePlayer key={`${message.id}-vn-${i}`} url={voiceUrl} />)}
             <div style={{ display: 'contents' }}>
             {hasSegments ? (
               <MessageSegments
@@ -998,6 +1005,18 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                     <Pencil size={16} />
                   </button>
                 )}
+                {!isUser && (
+                  <button
+                    onClick={(e) => { e.stopPropagation(); readMessage(readAloud, message); }}
+                    disabled={!speakable}
+                    className={cn("p-1 transition-colors opacity-60 hover:opacity-100 disabled:opacity-30", colors.textMuted)}
+                    style={readingThis ? { color: colors.accent } : undefined}
+                    aria-label={readingThis ? 'Stop reading aloud' : speakable ? 'Read aloud' : 'Nothing here to read aloud'}
+                    title={readingThis ? 'Stop reading aloud' : speakable ? 'Read aloud' : 'Nothing here to read aloud'}
+                  >
+                    {readingThis ? <Square size={14} fill="currentColor" /> : <Volume2 size={16} />}
+                  </button>
+                )}
                 {!isUser && onReroll && (
                   <button
                     onClick={(e) => { e.stopPropagation(); setShowRerollConfirm(true); }}
@@ -1196,7 +1215,7 @@ export function MessageBubble({ message, onReact, onBookmark, onDelete, onEdit, 
                 const cell = GLYPH_CELL;
                 // Used by more than one person: once, with how many beside it.
                 const withCount = (key: number, n: number, glyph: React.ReactNode) => (
-                  <span key={key} className="inline-flex items-center gap-[2px]">
+                  <span key={key} className="inline-flex min-w-0 max-w-full items-center gap-[2px]">
                     {glyph}
                     {n > 1 && <span className={cn("text-[10px] leading-none tabular-nums font-semibold mr-[3px]", colors.textMuted)}>{n}</span>}
                   </span>

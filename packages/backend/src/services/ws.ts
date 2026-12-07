@@ -38,7 +38,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
-import { bindVoiceRecording, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
+import { bindVoiceRecording, voiceModeOf, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -96,7 +96,6 @@ interface ExtendedWebSocket extends WebSocket {
   userId: string;
   voiceModeEnabled: boolean;
   voice: VoiceRecording;
-  audioMimeType: string;
   deviceType: 'mobile' | 'desktop' | 'unknown';
   userAgent: string;
   tabVisible: boolean;
@@ -537,7 +536,6 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     if (rt) extWs.tenant = rt;
     extWs.voiceModeEnabled = false;
     extWs.voice = bindVoiceRecording(extWs); // ends and frees itself on close and error
-    extWs.audioMimeType = 'audio/webm';
     extWs.userAgent = request.headers['user-agent'] || '';
     extWs.deviceType = parseDeviceType(extWs.userAgent);
     extWs.tabVisible = true;
@@ -602,6 +600,19 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           // Not JSON: counted like any other frame (a flood of them is limited), and answered at most once a second.
           if (!countGeneral()) refuseFrame(extWs, 'rate_limited', 'Too many messages');
           else refuseFrame(extWs, 'invalid_message', 'Invalid JSON');
+          return;
+        }
+
+        // A cancel is answered before any limiter, and never refused: it frees memory and it is a privacy action, so a cancel that names the open
+        // recording is always honoured, however busy the socket has been. Any other cancel (a flood of them, a late one) is ignored in
+        // silence: no reply per frame, so it costs the server one small parse and nothing else.
+        if (msgType === 'voice_cancel') {
+          if (data.length <= MAX_TEXT_MESSAGE_SIZE) {
+            const m = JSON.parse(rawMessage) as Extract<ClientMessage, { type: 'voice_cancel' }>;
+            // The open recording is thrown away; failing that, a dictation of theirs still being turned into text is stopped (nobody will read it,
+            // so it is not sent to the speech service or paid for). Anything else is ignored in silence.
+            if (!extWs.voice.cancel(m.recordingId)) extWs.voice.abortTranscription(m.recordingId);
+          }
           return;
         }
 
@@ -1120,9 +1131,16 @@ function handleVoiceStart(
   ws: ExtendedWebSocket,
   msg: Extract<ClientMessage, { type: 'voice_start' }>
 ): void {
-  // A malformed recording id is refused: nothing starts.
-  ws.voice.start(msg.recordingId);
-  // The mimeType will be inferred from the first audio chunk or set by client
+  // A malformed recording id is refused: nothing starts. `mode: 'dictation'` marks a recording whose words go back to this socket only.
+  // The client says what its recorder produced (a phone's Safari records mp4, not webm); only a plain audio type is taken, else webm as before.
+  // It belongs to THIS recording, kept with it, so a recording that waits its turn is not sent as the type of one that started after it.
+  ws.voice.start(msg.recordingId, voiceModeOf((msg as { mode?: unknown }).mode), audioMimeOf((msg as { mimeType?: unknown }).mimeType));
+}
+
+const AUDIO_MIME = /^audio\/(webm|mp4|mpeg|ogg|wav)(;[A-Za-z0-9=., -]{0,40})?$/;
+/** The audio type a client named, if it is one the transcriber knows; webm otherwise. */
+export function audioMimeOf(given: unknown): string {
+  return typeof given === 'string' && given.length <= 64 && AUDIO_MIME.test(given) ? given : 'audio/webm';
 }
 
 function handleVoiceAudio(
@@ -1137,30 +1155,36 @@ async function handleVoiceStop(
   agentService: AgentService,
   msg: Extract<ClientMessage, { type: 'voice_stop' }>
 ): Promise<void> {
+  // What the open recording is for, and its id, are read before the stop frees them.
+  const dictation = ws.voice.mode === 'dictation';
+  const recordingId = ws.voice.id;
+  const mime = ws.voice.mime ?? 'audio/webm';
   // A stop that does not name the open recording (a late one from an abandoned recording) changes nothing.
   const chunks = ws.voice.stop(msg.recordingId);
   if (!chunks) return;
 
+  // Every status frame names the recording it is about (when the client gave an id) and, when it is an error, a machine-readable reason.
+  const tell = (frame: Record<string, unknown>) => {
+    const out: ServerMessage = { type: 'transcription_status', ...frame, ...(recordingId !== undefined && { recordingId }), ...(dictation && { mode: 'dictation' }) } as ServerMessage;
+    try { ws.send(JSON.stringify(out)); } catch { /* the socket closed meanwhile */ }
+  };
+
   if (chunks.length === 0) {
-    const statusMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'error',
-      error: 'No audio data received',
-    };
-    ws.send(JSON.stringify(statusMsg));
+    tell({ status: 'error', error: 'No audio data received', reason: 'no_audio' });
     return;
   }
 
   // One transcription at a time per socket: a recording finished while another is being transcribed waits its turn (room for one).
-  // Its audio counts against the socket's budget until its turn is over. The audio is joined only when its turn comes.
+  // Its audio counts against the socket's budget until its turn is over, dictation included. The audio is joined only when its turn comes.
   const total = chunks.reduce((n, c) => n + c.length, 0);
+  // A dictation can be called off while it waits or runs (the person left, or cancelled): then it is stopped, nothing is said back, and the audio is
+  // not sent to the speech service (or its request is closed if it already was). A rooms recording is not: the message is the point of it.
+  const give = new AbortController();
+  let calledOff = false;
+  const forget = dictation && recordingId !== undefined ? ws.voice.trackTranscription(recordingId, () => { calledOff = true; give.abort(); }) : () => {};
   ws.voice.inTurn(total, async () => {
-    // Notify client that transcription is processing
-    const processingMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'processing',
-    };
-    ws.send(JSON.stringify(processingMsg));
+    if (calledOff) { forget(); chunks.length = 0; return; }
+    tell({ status: 'processing' });
 
     // Concatenate all chunks
     const audioBuffer = Buffer.concat(chunks);
@@ -1168,101 +1192,92 @@ async function handleVoiceStop(
 
     const voiceServiceInstance = voiceInstance();
     if (!voiceServiceInstance?.canTranscribe) {
-      const errorMsg: ServerMessage = {
-        type: 'transcription_status',
-        status: 'error',
-        error: 'Transcription not configured — set GROQ_API_KEY in .env',
-      };
-      ws.send(JSON.stringify(errorMsg));
+      forget();
+      tell({ status: 'error', error: 'Transcription not configured — set GROQ_API_KEY in .env', reason: 'not_configured' });
       return;
     }
 
-    try {
-      // Abort any previous prosody analysis and create new controller
-      if (ws.prosodyAbort) ws.prosodyAbort.abort();
-      const prosodyAbort = new AbortController();
-      ws.prosodyAbort = prosodyAbort;
-
-      // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then both requests are cancelled by signal and this job lets go of the audio.
-      const give = new AbortController();
-      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
-      let transcript: string;
-      let prosody: Record<string, number> | null;
-      try {
-        [transcript, prosody] = await Promise.all([
-          voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType, give.signal),
-          voiceServiceInstance.canAnalyzeProsody
-            ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
-                if (err?.name === 'AbortError') return null;
-                console.warn('[Voice] Prosody analysis failed (continuing):', err);
-                return null;
-              })
-            : Promise.resolve(null),
-        ]);
-      } finally {
-        clearTimeout(timer);
-        prosodyAbort.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
-      }
-
-      ws.prosodyAbort = null;
-
-      if (!transcript.trim()) {
-        const emptyMsg: ServerMessage = {
-          type: 'transcription_status',
-          status: 'error',
-          error: 'No speech detected',
-        };
-        ws.send(JSON.stringify(emptyMsg));
-        return;
-      }
-
-      if (prosody) {
-        console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
-      }
-
-      const completeMsg: ServerMessage = {
-        type: 'transcription_status',
-        status: 'complete',
-        text: transcript,
-        ...(prosody && { prosody }),
-      };
-      ws.send(JSON.stringify(completeMsg));
-
-      // Route the transcript into the agent as a normal user message.
-      // Reuses handleMessageSend so the transcript is stored, broadcast, and
-      // (in voice mode) auto-TTS'd back — identical to a typed message.
-      // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
-      // the user's voice is STT-only by design — the recording is NOT embedded as audio.
-      const voiceMetadata: Record<string, unknown> = { source: 'voice' };
-      if (prosody) voiceMetadata.prosody = prosody;
-
-      const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
-        type: 'message',
-        threadId: '', // empty → handleMessageSend resolves today's thread
-        content: transcript,
-        contentType: 'text',
-        metadata: voiceMetadata,
-      };
-      // The transcription is done and its audio is no longer held: posting the text (and the agent's whole turn) runs outside the slot.
-      return async () => {
-        try {
-          await handleMessageSend(voiceMessage, ws, agentService);
-        } catch (error) {
-          reportVoiceError(ws, error);
-        }
-      };
-    } catch (error) {
-      reportVoiceError(ws, error);
+    // One timed transcription. The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS; then its request is cancelled by signal and this job lets go of the audio.
+    // A dictation is also cancelled through `give` when it is called off. Prosody is enrichment, not critical path, and is asked for only on a
+    // recording posted to the companion: a dictation hands the words back to this socket and stops (nothing sent to the companion, nothing stored).
+    let prosodyAbort: AbortController | undefined;
+    if (!dictation) {
+      if (ws.prosodyAbort) ws.prosodyAbort.abort(); // abort any previous prosody analysis
+      prosodyAbort = ws.prosodyAbort = new AbortController();
     }
-  });
+    const timer = setTimeout(() => { give.abort(); prosodyAbort?.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
+    let transcript: string;
+    let prosody: Record<string, number> | null = null;
+    try {
+      [transcript, prosody] = await Promise.all([
+        voiceServiceInstance.transcribe(audioBuffer, mime, give.signal),
+        prosodyAbort && voiceServiceInstance.canAnalyzeProsody
+          ? voiceServiceInstance.analyzeProsody(audioBuffer, mime, prosodyAbort.signal).catch(err => {
+              if (err?.name === 'AbortError') return null;
+              console.warn('[Voice] Prosody analysis failed (continuing):', err);
+              return null;
+            })
+          : Promise.resolve(null),
+      ]);
+      if (typeof transcript !== 'string') throw new Error('The speech provider answered with something that is not text');
+    } catch (error) {
+      if (!calledOff) reportVoiceError(error, tell); // a dictation called off: the person is not there to be told
+      return;
+    } finally {
+      clearTimeout(timer);
+      prosodyAbort?.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
+      forget();
+    }
+
+    if (calledOff) return;
+    if (prosodyAbort) ws.prosodyAbort = null;
+
+    if (!transcript.trim()) {
+      tell({ status: 'error', error: 'No speech detected', reason: 'no_speech' });
+      return;
+    }
+
+    if (dictation) {
+      tell({ status: 'complete', text: transcript });
+      return;
+    }
+
+    if (prosody) {
+      console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
+    }
+
+    tell({ status: 'complete', text: transcript, ...(prosody && { prosody }) });
+
+    // Route the transcript into the agent as a normal user message.
+    // Reuses handleMessageSend so the transcript is stored, broadcast, and
+    // (in voice mode) auto-TTS'd back — identical to a typed message.
+    // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
+    // the user's voice is STT-only by design — the recording is NOT embedded as audio.
+    const voiceMetadata: Record<string, unknown> = { source: 'voice' };
+    if (prosody) voiceMetadata.prosody = prosody;
+
+    const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
+      type: 'message',
+      threadId: '', // empty → handleMessageSend resolves today's thread
+      content: transcript,
+      contentType: 'text',
+      metadata: voiceMetadata,
+    };
+    // The transcription is done and its audio is no longer held: posting the text (and the agent's whole turn) runs outside the slot.
+    return async () => {
+      try {
+        await handleMessageSend(voiceMessage, ws, agentService);
+      } catch (error) {
+        reportVoiceError(error, tell);
+      }
+    };
+  }, dictation ? recordingId : undefined);
 }
 
-function reportVoiceError(ws: ExtendedWebSocket, error: unknown): void {
+function reportVoiceError(error: unknown, tell: (frame: Record<string, unknown>) => void): void {
   // The detail stays in the server log. The client gets a reason it has a sentence for, never the provider's words.
   console.error('[Voice] Transcription error:', error);
-  const errorMsg: ServerMessage = { type: 'transcription_status', status: 'error', error: 'Transcription failed', reason: 'failed' };
-  try { ws.send(JSON.stringify(errorMsg)); } catch { /* the socket closed meanwhile */ }
+  tell({ status: 'error', error: 'Transcription failed', reason: 'failed' });
 }
 
 function handleVoiceMode(

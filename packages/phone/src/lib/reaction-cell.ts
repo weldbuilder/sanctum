@@ -7,7 +7,8 @@ export function reactionCellKind(reaction: string): 'glyph' | 'text' {
 }
 
 export const GLYPH_CELL = 'inline-flex h-4 w-4 items-center justify-center shrink-0';
-export const TEXT_CELL = 'inline-flex h-4 items-center justify-center shrink-0 px-0.5 text-[10px] leading-none whitespace-nowrap';
+// A name too long for the row ends in an ellipsis (its full name is the title): a block (not a flex box, where the ellipsis does not apply) with max-w-full keeps it inside the row, and the row is capped to the screen.
+export const TEXT_CELL = 'inline-block h-4 min-w-0 max-w-full px-0.5 text-center align-middle text-[10px] leading-4 whitespace-nowrap overflow-hidden text-ellipsis';
 
 /** The height of a one-line reaction row (an emoji square, its padding and its border). */
 export const ONE_ROW_HEIGHT = 22;

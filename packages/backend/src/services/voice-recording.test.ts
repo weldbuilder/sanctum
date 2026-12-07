@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { VOICE_REFUSED_FRAMES_TOLERATED, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, validRecordingId } from './voice-recording.js';
+import { voiceModeOf, VOICE_REFUSED_FRAMES_TOLERATED, MAX_TRANSCRIPTIONS_IN_FLIGHT, PROCESS_AUDIO_BUDGET_BYTES, VoiceLedger, bindVoiceRecording, SOCKET_AUDIO_BUDGET_BYTES, MAX_RECORDING_BYTES, MAX_RECORDING_CHUNKS, VOICE_FRAMES_PER_MIN, VOICE_IDLE_MS, VOICE_MAX_MS, VoiceRecording, validRecordingId } from './voice-recording.js';
 
 const chunk = (n: number) => Buffer.alloc(n, 1);
 // Each recording gets its own process ledger, so a job a test leaves running does not count against the next test.
@@ -643,5 +643,92 @@ describe('frames refused for rate', () => {
     const ended: string[] = [];
     expect(newRec((why) => ended.push(why)).refusedForRate()).toBe('none');
     expect(ended).toEqual([]);
+  });
+});
+
+describe('dictation mode and cancel', () => {
+  it('remembers the mode of the open recording and forgets it when the recording ends', () => {
+    const r = new VoiceRecording();
+    r.start('a', 'dictation');
+    expect(r.mode).toBe('dictation');
+    r.stop('a');
+    expect(r.mode).toBeUndefined();
+    r.start('b');
+    expect(r.mode).toBeUndefined();
+  });
+  it('only dictation is a known mode', () => {
+    expect(voiceModeOf('dictation')).toBe('dictation');
+    for (const other of ['conversation', 'DICTATION', '', 7, null, undefined, {}]) expect(voiceModeOf(other), String(other)).toBeUndefined();
+  });
+  it('cancel frees what was held and says nothing; one for another recording, or with nothing open, changes nothing', () => {
+    const ended: string[] = [];
+    const r = new VoiceRecording((why) => ended.push(why));
+    expect(r.cancel('x')).toBe(false);
+    r.start('x', 'dictation');
+    r.audio('x', chunk(40));
+    expect(r.cancel('other')).toBe(false);
+    expect(r.cancel('bad id')).toBe(false);
+    expect(r.open).toBe(true);
+    expect(r.cancel('x')).toBe(true);
+    expect(r.open).toBe(false);
+    expect(r.chunks).toHaveLength(0);
+    expect(r.stop('x')).toBeNull();
+    expect(ended).toEqual([]);
+  });
+  it('a cancelled recording is never reported idle later', () => {
+    vi.useFakeTimers();
+    try {
+      const ended: string[] = [];
+      const r = new VoiceRecording((why) => ended.push(why));
+      r.start('x');
+      r.cancel('x');
+      vi.advanceTimersByTime(VOICE_IDLE_MS * 2);
+      expect(ended).toEqual([]);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+
+describe('a dictation called off while it waits its turn', () => {
+  const rec = () => { const ledger = new VoiceLedger(); const r = new VoiceRecording(undefined, ledger); return { r, ledger }; };
+  const finished = (r: VoiceRecording, id: string, bytes: number) => { r.start(id, 'dictation'); r.audio(id, chunk(bytes)); r.stop(id); };
+
+  it('leaves the queue at once with its audio: the socket and process counts are given back, and the slot is free', () => {
+    const { r, ledger } = rec();
+    let release!: () => void; let ranSecond = false;
+    r.start('a', 'dictation'); r.audio('a', chunk(100)); r.stop('a');
+    r.inTurn(100, () => new Promise<void>((ok) => { release = ok; }), 'a');
+    r.start('b', 'dictation'); r.audio('b', chunk(300)); r.stop('b');
+    r.inTurn(300, async () => { ranSecond = true; }, 'b');
+    const pending = r.pendingBytes; const held = ledger.held;
+    r.trackTranscription('b', () => {});
+    expect(r.abortTranscription('b')).toBe(true);
+    expect(r.pendingBytes).toBe(pending - 300); // the waiting one's audio is no longer held, by this socket
+    expect(ledger.held).toBe(held - 300); // nor by the process
+    release();
+    return Promise.resolve().then(() => Promise.resolve()).then(() => { expect(ranSecond).toBe(false); });
+  });
+  it('only the waiting recording with THAT id is taken out: another id, or the one in flight, leaves the queue as it was', () => {
+    const { r, ledger } = rec();
+    r.inTurn(100, () => new Promise<void>(() => {}), 'a'); // in flight
+    r.inTurn(300, async () => {}, 'b'); // waiting
+    const pending = r.pendingBytes; const held = ledger.held;
+    r.trackTranscription('a', () => {}); r.trackTranscription('c', () => {});
+    expect(r.abortTranscription('c')).toBe(true); // tracked, but not the waiting one
+    expect(r.pendingBytes).toBe(pending);
+    expect(ledger.held).toBe(held);
+    expect(r.abortTranscription('a')).toBe(true); // in flight: aborted, the queue untouched
+    expect(r.pendingBytes).toBe(pending);
+    expect(r.abortTranscription('nothing')).toBe(false);
+    expect(r.abortTranscription(7)).toBe(false);
+  });
+  it('a recording queued without an id (an older client) is never removed by an id', () => {
+    const { r } = rec();
+    r.inTurn(100, () => new Promise<void>(() => {}));
+    r.inTurn(300, async () => {});
+    const pending = r.pendingBytes;
+    r.trackTranscription('x', () => {});
+    r.abortTranscription('x');
+    expect(r.pendingBytes).toBe(pending);
   });
 });

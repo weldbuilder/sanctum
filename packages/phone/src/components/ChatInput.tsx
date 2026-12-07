@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: no voice, GIF or PDF.
+// Modified for Sanctum, 2026: dictation, no GIF or PDF.
 import { createPortal } from 'react-dom';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { Sticker, Camera, ImagePlus, Square, X, FileText, Smile, Loader2, ChevronDown, RotateCw } from 'lucide-react';
@@ -9,6 +9,8 @@ import { StickerPicker } from './StickerPicker';
 import { CommandPalette } from './CommandPalette';
 import { ShortcodePalette, type ShortcodeMatch } from './ShortcodePalette';
 import { ModelPalette, type ModelOption } from './ModelPalette';
+import { DictationMic } from './DictationMic';
+import { ReadAloudBar } from './ReadAloudBar';
 import { loadStickers, getStickerPacks, subscribeStickers } from '../aerie/stickers';
 import { matchShortcodeToken, applyShortcode } from '../lib/shortcodes';
 import { matchModelArgToken, applyModelArg } from '../lib/model-arg';
@@ -126,10 +128,12 @@ interface ChatInputProps {
   onJumpToLatest?: () => void;
   generating?: boolean;
   onStopGeneration?: () => void;
+  /** Messages is the screen in front. When it stops being, a recording is cancelled and the mic is let go. */
+  active?: boolean;
 }
 
 
-export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, customEmojis, emojiPacks, replyTo, onCancelReply, threadId, sendIconId, isAtBottom = true, onJumpToLatest, generating = false, onStopGeneration }: ChatInputProps) {
+export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, customEmojis, emojiPacks, replyTo, onCancelReply, threadId, sendIconId, isAtBottom = true, onJumpToLatest, generating = false, onStopGeneration, active = true }: ChatInputProps) {
   // Resolve once per render; falls back to the paper plane.
   const SendIcon = getSendIcon(sendIconId);
   const [content, setContent] = useState('');
@@ -762,6 +766,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
       {!isAtBottom && onJumpToLatest && (
         <button
           type="button"
+          data-float-above=""
           onClick={onJumpToLatest}
           className={cn(
             'absolute bottom-full right-4 mb-2 z-40 flex h-9 w-9 items-center justify-center rounded-full border shadow-md',
@@ -775,6 +780,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
       {generating && onStopGeneration && (
         <button
           type="button"
+          data-float-above=""
           onClick={onStopGeneration}
           className={cn(
             'absolute bottom-full left-1/2 -translate-x-1/2 mb-2 z-50 flex items-center gap-1.5 whitespace-nowrap rounded-[var(--shape-control)] border px-4 py-2 text-xs font-semibold backdrop-blur-md shadow-lg',
@@ -913,6 +919,7 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
             themeMode={themeMode}
           />
         )}
+        <ReadAloudBar colors={colors} />
         {replyTo && (
           <div
             className={cn(
@@ -1004,6 +1011,16 @@ export function ChatInput({ onSend, onError, disabled, themeConfig, themeMode, c
             <Camera size={18} strokeWidth={1.5} />
           </button>
 
+          <DictationMic
+            active={active}
+            disabled={disabled}
+            generating={generating}
+            colors={colors}
+            onWords={(words) => {
+              setContent((prev) => (prev ? `${prev} ${words}` : words));
+              setTimeout(() => textareaRef.current?.focus(), 0);
+            }}
+          />
         </div>
 
         {(images.length > 0 || documents.length > 0) && (

@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: no toys or voice.
+// Modified for Sanctum, 2026: no toys, dictation only.
 // Aerie WebSocket client.
 // Owns the single socket, heartbeat, reconnect, and the server-message handler.
 // Reactive state lives in store.ts; connection internals are module-local here.
@@ -10,6 +10,9 @@ import type { ClientMessage, ServerMessage, Message, ThreadSummary } from './pro
 import { withMissedReadMarks } from './read-marks';
 import { messagePreviewText } from '@aerie/shared';
 import { getState, setState } from './store';
+import { isRecordingInProgress, ownsRecording, serverEndedRecording } from './voice-recorder';
+import { isVoiceEndReason } from '@sanctum/shared';
+import { isVoiceReason } from '../lib/voice-lines';
 import { buildStreamingSegments } from './hooks';
 import { apiFetch } from './api';
 import { previewText } from '../lib/thread-list';
@@ -20,8 +23,7 @@ let ws: WebSocket | null = null;
 let enabled = false; // true between connect() and disconnect() — gates auto-reconnect
 let reconnectAttempt = 0;
 let reconnectTimeout: ReturnType<typeof setTimeout> | null = null;
-let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
-let heartbeatTimeout: ReturnType<typeof setTimeout> | null = null;
+let heartbeat: { stop: () => void } | null = null;
 let compactionTimeout: ReturnType<typeof setTimeout> | null = null;
 let rateLimitTimeout: ReturnType<typeof setTimeout> | null = null;
 // The thread a reply is being written in. A turn can end with
@@ -162,21 +164,67 @@ function getReconnectDelay(): number {
 function clearTimers(): void {
   if (connectTimeout) { clearTimeout(connectTimeout); connectTimeout = null; }
   if (reconnectTimeout) { clearTimeout(reconnectTimeout); reconnectTimeout = null; }
-  if (heartbeatInterval) { clearInterval(heartbeatInterval); heartbeatInterval = null; }
-  if (heartbeatTimeout) { clearTimeout(heartbeatTimeout); heartbeatTimeout = null; }
+  heartbeat?.stop(); heartbeat = null;
 }
 
 
+/**
+ * How a dead line is told from a slow one. A probe is a ping; it is answered if ANY frame comes back within `waitMs`.
+ * 8 s: a round trip of 6 s (a poor mobile link, a relayed path) is answered with room to spare. The line is given up on only after `failsToDie` probes
+ * in a row go unanswered, probes follow one another at once and the first starts at most `everyMs` after the last answer, so while recording a silent
+ * death is noticed within everyMs + 2 x waitMs = 21 s. The browser saying it is offline is a hint to probe now and then one unanswered probe is enough. Nothing is
+ * shown while a probe is outstanding: the only notice there is comes when the line is given up on.
+ */
+export const LIVENESS_PROBE = { everyMs: 5000, waitMs: 8000, failsToDie: 2 } as const;
+/** The same watch for the connection at rest: a ping every 30 s, and one unanswered is enough. */
+const HEARTBEAT_PROBE = { everyMs: 30_000, waitMs: LIVENESS_PROBE.waitMs, failsToDie: 1 };
+
+/**
+ * Watch the line, by default while something that cannot be redone is using it (a recording). `onDead` runs once when the line is given up on, after the
+ * connection state has left 'connected' and the socket has been told to close. `hint()` says the browser reports offline: probe now, and a single
+ * unanswered probe is then enough. Returns `stop`. `lastAlive` says when the line last proved itself: any frame by default, and for the heartbeat only a pong (a line that still carries the
+ * house's pushes but loses the phone's frames must be replaced).
+ */
+export function watchLiveness(onDead: () => void, limits: { everyMs: number; waitMs: number; failsToDie: number } = LIVENESS_PROBE, lastAlive: () => number = () => lastInboundAt): { stop: () => void; hint: () => void } {
+  let stopped = false;
+  let fails = 0;
+  let hinted = false;
+  let idle: ReturnType<typeof setTimeout> | null = null;
+  let waiting: ReturnType<typeof setTimeout> | null = null;
+
+  const dead = () => {
+    stopped = true;
+    setState({ connectionState: 'reconnecting' });
+    try { ws?.close(); } catch { /* already going */ }
+    onDead();
+  };
+  const probe = () => {
+    idle = null;
+    if (stopped) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) { schedule(); return; } // not open: the connection state already says so
+    const sentAt = Date.now();
+    try { ws.send(JSON.stringify({ type: 'ping' })); } catch { dead(); return; }
+    // An answer ends the wait at once (so the next probe is a few seconds after it, not after the whole 8 s); no answer for `waitMs` is a failed probe.
+    const check = () => {
+      waiting = null;
+      if (stopped) return;
+      if (lastAlive() >= sentAt) { fails = 0; hinted = false; schedule(); return; }
+      if (Date.now() - sentAt < limits.waitMs) { waiting = setTimeout(check, 250); return; }
+      fails++;
+      if (fails >= (hinted ? 1 : limits.failsToDie)) dead(); else probe();
+    };
+    waiting = setTimeout(check, 250);
+  };
+  const schedule = () => { if (!stopped) idle = setTimeout(probe, limits.everyMs); };
+  schedule();
+  return {
+    stop: () => { stopped = true; if (idle) clearTimeout(idle); if (waiting) clearTimeout(waiting); },
+    hint: () => { if (stopped) return; hinted = true; if (idle) { clearTimeout(idle); probe(); } },
+  };
+}
+
 function startHeartbeat(): void {
-  heartbeatInterval = setInterval(() => {
-    if (ws?.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ping' }));
-      heartbeatTimeout = setTimeout(() => {
-        console.warn('Heartbeat timeout — no pong received');
-        ws?.close();
-      }, 5000);
-    }
-  }, 30000);
+  heartbeat = watchLiveness(() => {}, HEARTBEAT_PROBE, () => lastPongAt);
 }
 
 // Track when we last received streaming activity
@@ -220,7 +268,11 @@ function showLocalNotification(title: string, body: string): void {
   note.onclick = () => { window.focus(); note.close(); };
 }
 
+/** When the house last said anything at all (any frame, a pong included): proof the line is alive. */
+let lastInboundAt = Date.now();
+
 function handleMessage(event: MessageEvent): void {
+  lastInboundAt = Date.now();
   let msg: ServerMessage;
   try {
     msg = JSON.parse(event.data);
@@ -234,7 +286,6 @@ function handleMessage(event: MessageEvent): void {
   switch (msg.type) {
     case 'pong':
       lastPongAt = Date.now();
-      if (heartbeatTimeout) { clearTimeout(heartbeatTimeout); heartbeatTimeout = null; }
       break;
 
     case 'connected': {
@@ -694,7 +745,30 @@ function handleMessage(event: MessageEvent): void {
       setState({ systemStatus: msg.status });
       break;
 
-    // Everything else the server says (approvals, canvas, voice and so on) is ignored here.
+    // The words of a dictation, or why there are none. A notice about a recording that is not the one on screen (cancelled, replaced, left
+    // behind) is not shown. A recording the server ended (idle, too long) stops the recorder and lets the mic go; the rest fill the store.
+    case 'transcription_status': {
+      if (!ownsRecording(msg.recordingId)) break;
+      // Any error frame that names the recording being made ends it here, whatever its reason: a recording the server has answered with an error is over, and
+      // its microphone must not stay live under a hidden control. (A well-behaved server only sends the end reasons below while a recording is open.)
+      // A frame that says processing or complete while a recording is still being made cannot be about it: it must not take the recording's place in the
+      // store (the control would hide over a live microphone), so it is ignored.
+      if (msg.status !== 'error' && isRecordingInProgress(msg.recordingId)) break;
+      if (msg.status === 'error' && isRecordingInProgress(msg.recordingId)) { serverEndedRecording(msg.recordingId, isVoiceReason(msg.reason) ? msg.reason : 'failed'); break; }
+      if (msg.status === 'error' && isVoiceEndReason(msg.reason) && msg.reason !== 'failed') { serverEndedRecording(msg.recordingId, msg.reason); break; }
+      setState({
+        transcription: {
+          status: msg.status,
+          text: msg.text,
+          error: msg.error,
+          reason: isVoiceReason(msg.reason) ? msg.reason : undefined,
+          recordingId: msg.recordingId,
+        },
+      });
+      break;
+    }
+
+    // Everything else the server says (approvals, canvas and so on) is ignored here.
     default:
       break;
   }
@@ -726,6 +800,7 @@ export function connect(): void {
       setState({ connectionState: 'connected', lastError: null });
       reconnectAttempt = 0;
       lastPongAt = Date.now();
+      lastInboundAt = Date.now(); // a socket that has just opened has just proved itself
       startHeartbeat();
 
       send({ type: 'visibility', visible: !document.hidden });
@@ -776,6 +851,7 @@ export function connect(): void {
     ws.onmessage = handleMessage;
 
     ws.onclose = () => {
+      if (ws !== opening) return; // a replaced socket finishing its close must not take the live one's heartbeat and state
       setState({ connectionState: 'disconnected' });
       clearTimers();
       if (!enabled) return; // intentional disconnect — do not reconnect

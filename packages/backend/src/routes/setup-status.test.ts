@@ -39,7 +39,7 @@ describe('GET /api/setup-status', () => {
   });
   it('answers { items } with the five fields on each, and a fresh install shows its needs, not its extras', async () => {
     const body = await (await fetch(base)).json() as { items: Array<Record<string, unknown>> };
-    expect(Object.keys(body)).toEqual(['items']);
+    expect(Object.keys(body)).toEqual(['items', 'voice_typing']); // voice_typing is additional: what dictation needs
     for (const i of body.items) expect(Object.keys(i).sort()).toEqual(['hint', 'id', 'label', 'settings_tab', 'state']);
     const st = Object.fromEntries(body.items.map((i) => [i.id, i.state]));
     expect(st).toMatchObject({ pictures: 'needs_setup', mind: 'needs_setup', browser: 'needs_setup', voice: 'off', discord: 'off', telegram: 'off', google: 'off', push: 'off', password: 'ready' });

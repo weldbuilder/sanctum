@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: dictation reasons.
 // Aerie client store — a framework-agnostic singleton mirroring the Svelte
 // websocket.svelte.ts store, exposed to React via useSyncExternalStore.
 //
@@ -6,6 +7,7 @@
 // slice is unchanged (select one slice per call; compose in hooks).
 
 import { useSyncExternalStore } from 'react';
+import type { VoiceReason } from '../lib/voice-lines';
 import type { Message, ThreadSummary, PresenceStatus, CommandRegistryEntry, SystemStatus } from './protocol';
 
 export type ConnectionState = 'connected' | 'disconnecting' | 'disconnected' | 'reconnecting';
@@ -69,6 +71,8 @@ export interface AerieState {
     status: 'idle' | 'recording' | 'processing' | 'complete' | 'error';
     text?: string;
     error?: string;
+    /** Why it ended, when it did: the server's reason, or one the phone gives itself (lib/voice-lines.ts). The screen words its own sentence from it. */
+    reason?: VoiceReason;
     recordingId?: string;
   };
   // True when viewing a search-jump window (loadThreadAround) rather than
@@ -124,6 +128,9 @@ function subscribe(listener: () => void): () => void {
     listeners.delete(listener);
   };
 }
+
+/** Listen to every change of the store from outside a component (the voice status watches sign-in this way). Returns the stop function. */
+export const subscribeStore = subscribe;
 
 export function useAerie<T>(selector: (s: AerieState) => T): T {
   const snapshot = () => selector(state);

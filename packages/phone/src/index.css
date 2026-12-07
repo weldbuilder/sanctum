@@ -1268,6 +1268,25 @@ select:not([class*="rounded"]):focus-visible {
   }
 }
 
+/* The dot beside the recording timer: the text colour (the accent was too faint in four themes). It pulses by SIZE, never by fading: a fade to a floor
+   of 0.45 left it about 1.7 to 1 against a light bar, and a dot that is always at full strength keeps the text colour's own contrast the whole time.
+   Still under reduced motion. */
+.aerie-rec-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: aerie-rec-pulse 1.4s ease-in-out infinite;
+}
+@keyframes aerie-rec-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(0.7); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aerie-rec-dot { animation: none; }
+}
+
 /* Theme-aware scrollbars */
 :root {
   --scrollbar-thumb: #7c3aed;

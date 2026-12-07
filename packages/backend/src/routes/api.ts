@@ -1,7 +1,6 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { discordRouter } from './discord.js';
 import { deriveCanvasTitle } from '../services/canvas-title.js';
-import { replaceMarkdownLinks } from '../services/markdown-links.js';
 import type { DiscordService } from '../services/discord/index.js';
 import type { AgentService } from '../services/agent.js';
 import { getActiveMessageId } from '../services/agent.js';
@@ -16,6 +15,7 @@ import { checkForUpdate } from '../services/update-check.js';
 import { updateBlocking, UPDATE_BLOCK_NOTICE } from '../services/update-block.js';
 import { logMeal, undoMeal } from '../services/meal.js';
 import yaml from 'js-yaml';
+import { findConfigPath, readConfigText } from '../services/config-file.js';
 import { mindIdProblem, mindKeyInfo, mindUrlInfo, keyFingerprint, mindRootFrom, redactUrls } from '../services/mind-client.js';
 import { getMindWatchdog, type MindDraft } from '../services/mind-watchdog.js';
 import {
@@ -130,7 +130,7 @@ import { FrameRefused, fsRootOf, protectedFrameSet, readFrame, samePath, underFo
 import { registry } from '../services/ws.js';
 import { getSanctumConfig, PROJECT_ROOT, CONFIG_FILE_NAMES, browserFrameOrigin, checkBrowserUrl, resolveBrowserUrlUpdate } from '../config.js';
 import { browserToolsConfigured } from '../services/browser-gate.js';
-import { cleanLayout, knownHidden } from '@sanctum/shared';
+import { cleanForSpeech, cleanLayout, knownHidden, limitForSpeech } from '@sanctum/shared';
 
 const warnedHidden = new Set<string>();
 import { mergeProviderAndDsh } from '../services/preferences-merge.js';
@@ -1754,26 +1754,6 @@ router.use('/client-errors', clientErrorsRouter);
 
 // --- Preferences (sanctum.yaml) ---
 
-function findConfigPath(): string | null {
-  // Tenant mode: the tenant's own tenant.yaml, never the process's sanctum.yaml.
-  // The file is optional for a tenant (defaults plus .env boot it), so the path is returned
-  // whether or not it exists yet; readConfigText treats a missing file as empty, and a PUT creates it.
-  const tenant = tenantOrNull('findConfigPath');
-  if (tenant) return join(tenant.dir, 'tenant.yaml');
-  // Resolve against PROJECT_ROOT (repo root), not process.cwd() — npm workspace
-  // scripts run with cwd = packages/backend, where no sanctum.yaml exists.
-  for (const name of CONFIG_FILE_NAMES) {
-    const p = resolve(PROJECT_ROOT, name);
-    if (existsSync(p)) return p;
-  }
-  return null;
-}
-
-/** The config file's text, or '' when a tenant has not created its tenant.yaml yet. */
-function readConfigText(configPath: string): string {
-  return existsSync(configPath) ? readOwnText(configPath) : '';
-}
-
 router.get('/preferences', (req, res) => {
   try {
     const configPath = findConfigPath();
@@ -2359,15 +2339,8 @@ router.post('/tts', async (req, res) => {
       return;
     }
 
-    // Strip markdown for cleaner speech
-    const cleanText = replaceMarkdownLinks(text // links → text, by a scan: a regex froze the server on a long run of "["
-      .replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1')  // bold/italic
-      .replace(/`[^`]+`/g, '')                     // inline code
-      .replace(/```[\s\S]*?```/g, ''))             // code blocks
-      .replace(/^#+\s*/gm, '')                     // headings
-      .replace(/^[-*]\s+/gm, '')                   // list markers
-      .replace(/\n{2,}/g, '\n')                    // excess newlines
-      .trim();
+    // Markup out, words kept; the input is bounded first (packages/shared/src/speech-text.ts)
+    const cleanText = cleanForSpeech(limitForSpeech(text));
 
     if (!cleanText) {
       res.status(400).json({ error: 'No speakable text after stripping markup' });

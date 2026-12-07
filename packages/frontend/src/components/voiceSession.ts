@@ -8,7 +8,7 @@
  *   - The microphone is released when the recording ends for any reason.
  *   - Every frame carries the recording's id, so the server can tell a late frame of an abandoned recording from the open one.
  */
-import { VOICE_END_NOTICES, type ClientMessage, type VoiceEndReason } from '@sanctum/shared';
+import { isVoiceEndReason, VOICE_END_NOTICES, type ClientMessage, type VoiceEndReason } from '@sanctum/shared';
 
 export const CHUNK_READ_MS = 3000;
 export const STOP_WAIT_MS = 3000;
@@ -177,11 +177,6 @@ export async function withMic<S extends { getTracks: () => { stop: () => void }[
 /** The sentence for a reason; the server's own wording and any provider text are never shown. */
 export function voiceEndedNotice(reason: VoiceEndReason | null | undefined): string | null {
   return isVoiceEndReason(reason) ? VOICE_END_NOTICES[reason] : null;
-}
-
-/** A string that is one of the table's own keys (not 'toString' and the like, and not a non-string whose text looks like one). */
-function isVoiceEndReason(x: unknown): x is VoiceEndReason {
-  return typeof x === 'string' && Object.prototype.hasOwnProperty.call(VOICE_END_NOTICES, x);
 }
 
 export interface TranscriptionView {

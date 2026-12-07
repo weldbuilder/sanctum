@@ -9,8 +9,11 @@ describe('reactionCellKind', () => {
   });
   it('the text cell has no fixed width, so it fits its text; the glyph cell is the square', () => {
     expect(GLYPH_CELL).toContain('w-4');
-    expect(TEXT_CELL).not.toMatch(/\bw-\d/);
+    expect(TEXT_CELL).not.toMatch(/(^|\s)w-\d/);
     expect(TEXT_CELL).toContain('whitespace-nowrap');
+    // A very long name may shrink inside the row (inline-block, overflow-hidden and text-ellipsis are held by message-tray.test.tsx).
+    for (const cls of ['max-w-full', 'min-w-0']) expect(TEXT_CELL.split(' ')).toContain(cls);
+    expect(TEXT_CELL.split(' ')).not.toContain('shrink-0');
   });
 });
 

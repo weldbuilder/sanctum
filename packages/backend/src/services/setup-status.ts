@@ -17,17 +17,21 @@ import { getMindWatchdog } from './mind-watchdog.js';
 import { memoryChoiceOf, type MemoryChoice } from './preferences-merge-extra.js';
 import { resolveSetting } from './settings/index.js';
 import { hasBotToken } from './bot-token.js';
+import { currentYamlLayer } from './config-file.js';
 import { getStatus as googleStatus } from './google-auth.js';
 import { checkSummarizerConfig } from './summarizer/config.js';
 import { fallbackReady } from './providers/router.js';
 import { reachable } from './reachable.js';
 import { identityBlanksNow } from './identity/blanks.js';
 
+/** `switch`: 'off' only when voice.enabled was set to false by someone (sanctum.yaml, or the Settings page, which writes it); never set is 'unset'. There is no .env name for it. */
+export interface VoiceTypingFacts { switch: 'off' | 'on' | 'unset'; speechKey: boolean }
+
 export interface ChannelFacts { enabled: boolean; token: boolean; service: boolean; connected: boolean }
 
 export interface SetupFacts {
   pictures: 'offered' | 'not_configured' | 'app_write_off';
-  voice: { enabled: boolean; keys: boolean };
+  voice: { enabled: boolean; keys: boolean; /** What voice TYPING (dictation) needs: whether the switch was set at all, and whether the speech-to-text key is there. */ typing: VoiceTypingFacts };
   stickers: number;
   references: number;
   /** Which memory the person chose, and whether Revien answered (null when the choice is not Revien). */
@@ -205,6 +209,15 @@ export async function gatherFacts(src: SetupSources): Promise<SetupFacts> {
     voice: {
       enabled: safe(() => resolveSetting('voice.enabled').value === true, false),
       keys: !!env.ELEVENLABS_API_KEY && !!(env.ELEVENLABS_VOICE_ID || cfg.voice?.elevenlabs_voice_id),
+      typing: {
+        switch: safe((): VoiceTypingFacts['switch'] => {
+          // From the file as Settings left it, so a save shows at once (the rest of the server does not act on this switch: nothing needs a restart).
+          const layer = currentYamlLayer();
+          const r = layer ? resolveSetting('voice.enabled', { yaml: layer }) : resolveSetting('voice.enabled');
+          return r.value === true ? 'on' : r.value === false && r.source !== 'default' ? 'off' : 'unset';
+        }, 'unset'),
+        speechKey: !!env.GROQ_API_KEY,
+      },
     },
     stickers: safe(() => countStickers(), 0),
     references: safe(() => countReferences(), 0),
@@ -223,8 +236,11 @@ export async function gatherFacts(src: SetupSources): Promise<SetupFacts> {
 }
 
 /** The list for the running app. */
-export async function currentSetupStatus(src: SetupSources): Promise<{ items: SetupItem[] }> {
-  return { items: setupItems(await gatherFacts(src)) };
+export async function currentSetupStatus(src: SetupSources): Promise<{ items: SetupItem[]; voice_typing: VoiceTypingFacts }> {
+  const facts = await gatherFacts(src);
+  // `voice_typing` is additional: the `voice` item above keeps its meaning for the rooms (the companion's voice, which needs the switch and the
+  // ElevenLabs key). Dictation needs only the speech key, and an explicit "off" is the only thing that switches it off.
+  return { items: setupItems(facts), voice_typing: facts.voice.typing };
 }
 
 /** The real sources, from the Express app's services. */

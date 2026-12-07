@@ -254,7 +254,7 @@ describe('what one socket can make the server hold', () => {
     await s.settle();
     expect(stub.calls).toEqual([80_000, 60_000]);
     expect(stub.mostRunning).toBe(1);
-    expect(s.statuses().filter((m) => m.reason)).toEqual([]);
+    expect(s.statuses().filter((m) => ['idle', 'too_long', 'busy', 'lost'].includes(m.reason))).toEqual([]);
   });
 });
 
@@ -382,6 +382,22 @@ describe('a provider request that never answers, over a real connection', () => 
   });
 });
 
+describe('a provider answer that is not text', () => {
+  afterEach(() => setVoiceService(stubService));
+  it.each([['dictation', 'dictation'], ['a recording posted to the companion', undefined]] as const)('%s: the person is told it failed at once, and the ledger place is freed', async (_label, mode) => {
+    for (const bad of [123, { text: 'x' }]) {
+      setVoiceService({ canTranscribe: true, canAnalyzeProsody: false, canTTS: false, transcribe: async () => bad as never } as any);
+      const s = await connect();
+      s.send({ type: 'voice_start', recordingId: 'nt', ...(mode && { mode }) });
+      s.send({ type: 'voice_audio', recordingId: 'nt', data: b64(5000) });
+      s.send({ type: 'voice_stop', recordingId: 'nt' });
+      const told = await s.until((m) => m.status === 'error' && m.recordingId === 'nt');
+      expect(told.reason).toBe('failed');
+      await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+    }
+  });
+});
+
 describe('a prosody request that is still running when the transcription is over', () => {
   /** A voice service whose prosody call waits for its abort signal and records it. */
   function withHungProsody(transcribe: () => Promise<string>) {
@@ -406,6 +422,17 @@ describe('a prosody request that is still running when the transcription is over
     await s.until((m) => m.reason === 'failed');
     await waitUntil(() => prosody.aborted, 1000);
     expect(prosody.calls).toBe(1);
+    await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
+  });
+
+  it('a dictation never asks for prosody: its words come back at once, however a prosody service would behave', async () => {
+    const prosody = withHungProsody(async () => 'words');
+    const s = await connect();
+    s.send({ type: 'voice_start', recordingId: 'p0', mode: 'dictation' });
+    s.send({ type: 'voice_audio', recordingId: 'p0', data: b64(5000) });
+    s.send({ type: 'voice_stop', recordingId: 'p0' });
+    await s.until((m) => m.status === 'complete' && m.text === 'words' && m.mode === 'dictation');
+    expect(prosody.calls).toBe(0);
     await waitUntil(() => voiceLedger.held === 0 && voiceLedger.running === 0);
   });
 

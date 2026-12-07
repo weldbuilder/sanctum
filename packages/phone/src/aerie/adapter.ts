@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: single-companion speaker, gifs.
+// Modified for Sanctum, 2026: single-companion speaker, gifs, voice notes.
 // Bridges the Aerie message model to the phone's Message shape.
 // Phase 2: synthesize the phone's inline content sentinels so the existing
 // MessageBubble renders unchanged. A structured-segment refactor comes later.
@@ -47,10 +47,26 @@ function sentinelFor(a: unknown): string {
   if (!a || typeof a !== 'object') return '';
   const att = a as { url?: string; filename?: string; contentType?: string; mimeType?: string };
   if (!att.url) return '';
+  // A voice note is played by its own player (voiceNotesOf), not drawn as a file.
+  if (isAudioAttachment(att)) return '';
   // A film is stored as a plain 'file', so it is told apart by its mime.
   if (att.mimeType?.startsWith('video/')) return ` [VIDEO]:${att.url}`;
   if (att.contentType === 'image') return ` [IMG]:${att.url}`;
   return ` [FILE:${att.filename || 'file'}]:${att.url}`;
+}
+
+function isAudioAttachment(att: { contentType?: string; mimeType?: string }): boolean {
+  return att.contentType === 'audio' || (typeof att.mimeType === 'string' && att.mimeType.startsWith('audio/'));
+}
+
+/** The addresses of the voice notes a message carries (a companion's voice note stores its clip as an audio attachment). */
+export function voiceNotesOf(metadata: Record<string, unknown> | null): string[] {
+  const out: string[] = [];
+  for (const a of attachmentList(metadata)) {
+    const att = a as { url?: unknown; contentType?: string; mimeType?: string } | null;
+    if (att && typeof att.url === 'string' && att.url && isAudioAttachment(att)) out.push(att.url);
+  }
+  return out;
 }
 
 function attachmentList(metadata: Record<string, unknown> | null): unknown[] {
@@ -131,12 +147,14 @@ export function toPhoneMessage(km: AerieMessage): PhoneMessage {
   const discordUsername = discordMeta?.discordDisplayName || discordMeta?.discordUsername;
   noteGuestAvatar(discordMeta?.discordUserId, discordMeta?.discordAvatarUrl, km.created_at);
   const attachmentTail = attachmentSentinels(km.metadata).trim();
+  const voiceNotes = voiceNotesOf(km.metadata);
   return {
     id: km.id,
     timestamp: km.created_at,
     direction,
     content: `${synthesizeContent(km)} ${attachmentTail}`.trim(),
     attachmentTail: attachmentTail || undefined,
+    voiceNotes: voiceNotes.length > 0 ? voiceNotes : undefined,
     voiceTails: voiceTailsFor(km.metadata),
     read: km.read_at ? 1 : 0,
     // A timer's reminder is the house speaking, not a companion, so it sits in
