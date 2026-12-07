@@ -1047,6 +1047,15 @@ but the individual pieces only actually work if their key is present. No
 ElevenLabs key means no speech-out even with voice enabled; no Groq key means no
 transcription. Set the keys for the pieces you want.
 
+**Limits on a voice recording.** These are fixed in the app, not settings. When one ends a recording the composer shows one short sentence and releases the mic; the server's own wording, and the speech provider's, are never shown.
+
+- **One recording:** dropped after 60 seconds with no audio, and ended at 24 MB, 10,000 chunks or 30 minutes. The audio of a recording ended this way is thrown away, not transcribed, because posting the start of a longer message as if it were the whole would say something the person did not finish saying.
+- **One connection:** 600 voice frames a minute, counted over any 60 seconds (starting again does not reset it); a recording arriving faster than that is ended with its own notice, after up to 5 refused frames in 60 seconds are first dropped silently (a small gap in the audio). A start, and a stop that does not name the open recording, also count against the general 120 messages a minute; audio frames and the stop of the open recording do not. At most 48 MB of audio held at once, and one recording turned into text at a time: a second waits its turn, a third is refused with a short notice.
+- **The whole app:** at most 3 transcriptions at once and 72 MB of audio held for them, sized for a household rather than a service. A recording over either is refused with its own notice and its audio dropped.
+- **Not a promise about total memory:** each open recording holds up to 24 MB on top of the figures above, and the number of connections is not capped, so these bound each connection and transcription, not the app's whole memory.
+- **The speech provider:** 300 seconds per recording; then the request is cancelled and the person told the recording could not be turned into text.
+- **A dropped connection:** a recording in progress ends at once with a notice that it was lost. A transcription already running finishes and is posted, so a person who stops and loses signal for a second still gets their message; one still waiting its turn is dropped.
+
 ---
 
 ## 7. Theming — the Appearance tab

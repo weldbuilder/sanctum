@@ -61,12 +61,15 @@ export class VoiceService {
     return !!this.humeApiKey;
   }
 
+  /** Where transcription requests go. Only tests change it (to a local stub server). */
+  whisperUrl = GROQ_WHISPER_URL;
+
   /**
    * Transcribe audio buffer using Groq-hosted Whisper API.
    * Same OpenAI-compatible format, free tier.
    * Returns the transcript text.
    */
-  async transcribe(audioBuffer: Buffer, mimeType: string): Promise<string> {
+  async transcribe(audioBuffer: Buffer, mimeType: string, signal?: AbortSignal): Promise<string> {
     if (!this.groqKey) {
       throw new Error('GROQ_API_KEY not configured — cannot transcribe');
     }
@@ -110,20 +113,31 @@ export class VoiceService {
       '',
     ].join('\r\n');
 
-    const body = Buffer.concat([
-      Buffer.from(preamble),
-      audioBuffer,
-      Buffer.from(model),
-    ]);
+    // One copy of the audio only: the body is sent as a stream of its three parts (the audio part is the caller's own buffer, not copied
+    // into a bigger one), with the length stated up front. Joining them first held the audio twice more while the upload ran.
+    const parts = [Buffer.from(preamble), audioBuffer, Buffer.from(model)];
+    const length = parts.reduce((n, p) => n + p.length, 0);
+    let next = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const p = parts[next++];
+        controller.enqueue(new Uint8Array(p.buffer, p.byteOffset, p.length));
+        if (next >= parts.length) controller.close();
+      },
+    });
 
-    const response = await fetch(GROQ_WHISPER_URL, {
+    const response = await fetch(this.whisperUrl, {
       method: 'POST',
       headers: {
         'Authorization': `Bearer ${this.groqKey}`,
         'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': String(length),
       },
       body,
-    });
+      // Node's fetch needs this to send a stream body.
+      duplex: 'half',
+      signal,
+    } as RequestInit & { duplex: 'half' });
 
     if (!response.ok) {
       const errText = await response.text();
