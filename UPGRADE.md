@@ -355,3 +355,20 @@ Every room still shows by default, including the Mind (it used to appear only on
 - `ui.hidden` is not inherited by tenants: each tenant starts with nothing hidden.
 
 Nothing to run or edit: the first start after updating needs no change.
+
+---
+
+# Voice recordings have limits
+
+A voice recording is now bounded on the server, so a stuck or runaway recording cannot hold the app's memory.
+
+- **Limits.** A recording that goes quiet, runs too long or too big is ended and its audio dropped; each connection and the whole app have a cap on audio held and on transcriptions at once; the speech provider gets 300 seconds. The room shows a short sentence saying why and releases the microphone. Nothing to set: the numbers are in "Limits on a voice recording" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- **Prosody that hangs.** If the prosody provider (Hume) is still working when the 300 seconds are up, the words are now posted without prosody, instead of the dictation being held for as long as the provider took.
+- **A dropped connection.** A recording interrupted by the connection dropping ends at once with a notice that it was lost, instead of silently vanishing. A transcription already running when a connection closes finishes and is posted.
+- **A dictation is posted once.** The rooms composer used to post the words a second time after the server had; it no longer does.
+
+---
+
+# Very long messages in the rooms thread
+
+A line that stacks more than 24 list or quote markers is now drawn with the extra markers as plain text, and a message the display library cannot parse is shown as plain text instead of crashing the rooms thread; every other message draws as before. The library is still slow on some inputs and this release does not change that: long runs of emphasis marks that never close (about 15 KB freezes the thread for two seconds) and some tangles of links and brackets (about 12 KB). The cure is drawing messages off the main thread with a time limit, which is not in this release.

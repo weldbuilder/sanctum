@@ -6,7 +6,7 @@
 # The full image carries the toolchain better-sqlite3, sharp and onnxruntime-node fall back to when a prebuilt binary is missing.
 FROM node:22-bookworm AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json .npmrc ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/backend/package.json packages/backend/
 COPY packages/frontend/package.json packages/frontend/

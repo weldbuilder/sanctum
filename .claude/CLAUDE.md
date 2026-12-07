@@ -12,3 +12,11 @@ surface colours), load the `skin-design` skill (`.claude/skills/skin-design/`). 
   the owner's exception: its Home cards and Command panels share the navy, told apart from the menu by their gold frame.
 - No outer app-shell frame on desktop or phone (unless `data-outer-frame=on`); header and page plates keep their frames on every page of every skin (see `skin-design`). Shared changes must not move an approved skin. Screenshot every skin a change reaches.
 - No personal names in the repository, commit messages or PR text; demo content uses Echo and Sam.
+
+## Code
+
+A clean, small codebase that is easy to work on later comes first. Two skills from the owner's account hold the rules; load them when the session has them, and follow this summary when it does not.
+
+- `ponytail` for every coding and review task. Stop at the first rung that holds: does it need to exist, is it already in this codebase, does the standard library or the platform do it, does an installed dependency do it, is it one line; only then the minimum code that works. No options, abstractions or "for later" code nobody asked for. Deletion beats addition. Never at the cost of correctness, security or a test that earns its keep.
+- `unlazy` for long or multi-part work. Write the acceptance gates (`GATES.md`, one observable outcome each, with the command that decides it) before the work, run every gate again before reporting, and never report done while one is unmet. `GATES.md` is working paper: it is not committed.
+- Before a branch is called finished it gets a `ponytail` review as well as its correctness check. Rounds of fix-then-verify leave layers (guards a later fix made redundant, tests that repeat each other, tests that match source text, fields nothing reads); cut them before the branch is offered for merge.

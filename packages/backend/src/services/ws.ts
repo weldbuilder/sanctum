@@ -37,6 +37,7 @@ import {
 import { AgentService, getActiveMessageId } from './agent.js';
 import { Orchestrator } from './orchestrator.js';
 import type { VoiceService } from './voice.js';
+import { bindVoiceRecording, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
 import { getSanctumConfig, boundOrigin } from '../config.js';
@@ -78,8 +79,7 @@ interface ExtendedWebSocket extends WebSocket {
   isAlive: boolean;
   userId: string;
   voiceModeEnabled: boolean;
-  audioChunks: Buffer[];
-  isRecording: boolean;
+  voice: VoiceRecording;
   audioMimeType: string;
   deviceType: 'mobile' | 'desktop' | 'unknown';
   userAgent: string;
@@ -402,8 +402,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     if (rt) extWs.tenant = rt;
     extWs.userId = 'user';
     extWs.voiceModeEnabled = false;
-    extWs.audioChunks = [];
-    extWs.isRecording = false;
+    extWs.voice = bindVoiceRecording(extWs); // ends and frees itself on close and error
     extWs.audioMimeType = 'audio/webm';
     extWs.userAgent = request.headers['user-agent'] || '';
     extWs.deviceType = parseDeviceType(extWs.userAgent);
@@ -446,16 +445,33 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         // Peek at message type for size limit selection
         const rawMessage = data.toString();
         let msgType: string | undefined;
+        let peekId: unknown;
         try {
           const peek = JSON.parse(rawMessage);
           msgType = peek?.type;
+          peekId = peek?.recordingId;
         } catch {
           sendError(extWs, 'invalid_message', 'Invalid JSON');
           return;
         }
 
+        // Voice frames have their own per-socket allowance, which a new voice_start does not reset. Audio counts only here; start counts
+        // here and in the general limit below; a stop never counts here (it frees memory and ends the flow, so it is never refused).
+        if (msgType === 'voice_start' || msgType === 'voice_audio') {
+          if (!extWs.voice.allowFrame()) {
+            // The open recording is missing frames now: a few are dropped, past that it ends with the true reason. Either way that is
+            // the whole answer for an audio frame (no second 'rate_limited' on top).
+            if (msgType === 'voice_audio' && extWs.voice.refusedForRate() !== 'none') return;
+            sendError(extWs, 'rate_limited', 'Too many messages');
+            return;
+          }
+        }
+
+        // A stop for the recording that is open is always taken, by either limit: it only ends work and frees memory. Any other stop is counted.
+        const stopsOpenRecording = msgType === 'voice_stop' && extWs.voice.namesOpen(peekId);
+
         // Rate limit (120 msgs/min, exempt system messages)
-        if (msgType !== 'pong' && msgType !== 'visibility') {
+        if (msgType !== 'pong' && msgType !== 'visibility' && msgType !== 'voice_audio' && !stopsOpenRecording) {
           const now = Date.now();
           if (now - extWs.messageWindowStart > 60000) {
             extWs.messageCount = 0;
@@ -475,6 +491,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         }
 
         const clientMsg = JSON.parse(rawMessage) as ClientMessage;
+        if (!clientMsg || typeof clientMsg !== 'object') { sendError(extWs, 'invalid_message', 'Invalid message'); return; }
 
         switch (clientMsg.type) {
           case 'ping':
@@ -517,7 +534,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           case 'voice_stop':
             registry.touchUserActivity();
             registry.touchUserWebActivity();
-            await handleVoiceStop(extWs, agent);
+            await handleVoiceStop(extWs, agent, clientMsg);
             break;
           case 'voice_mode':
             handleVoiceMode(extWs, clientMsg);
@@ -958,10 +975,10 @@ async function handleRequestStatus(
 
 function handleVoiceStart(
   ws: ExtendedWebSocket,
-  _msg: Extract<ClientMessage, { type: 'voice_start' }>
+  msg: Extract<ClientMessage, { type: 'voice_start' }>
 ): void {
-  ws.audioChunks = [];
-  ws.isRecording = true;
+  // A malformed recording id is refused: nothing starts.
+  ws.voice.start(msg.recordingId);
   // The mimeType will be inferred from the first audio chunk or set by client
 }
 
@@ -969,15 +986,19 @@ function handleVoiceAudio(
   ws: ExtendedWebSocket,
   msg: Extract<ClientMessage, { type: 'voice_audio' }>
 ): void {
-  if (!ws.isRecording) return;
-  const chunk = Buffer.from(msg.data, 'base64');
-  ws.audioChunks.push(chunk);
+  ws.voice.audio(msg.recordingId, Buffer.from(typeof msg.data === 'string' ? msg.data : '', 'base64'));
 }
 
-async function handleVoiceStop(ws: ExtendedWebSocket, agentService: AgentService): Promise<void> {
-  ws.isRecording = false;
+async function handleVoiceStop(
+  ws: ExtendedWebSocket,
+  agentService: AgentService,
+  msg: Extract<ClientMessage, { type: 'voice_stop' }>
+): Promise<void> {
+  // A stop that does not name the open recording (a late one from an abandoned recording) changes nothing.
+  const chunks = ws.voice.stop(msg.recordingId);
+  if (!chunks) return;
 
-  if (ws.audioChunks.length === 0) {
+  if (chunks.length === 0) {
     const statusMsg: ServerMessage = {
       type: 'transcription_status',
       status: 'error',
@@ -987,95 +1008,118 @@ async function handleVoiceStop(ws: ExtendedWebSocket, agentService: AgentService
     return;
   }
 
-  // Notify client that transcription is processing
-  const processingMsg: ServerMessage = {
-    type: 'transcription_status',
-    status: 'processing',
-  };
-  ws.send(JSON.stringify(processingMsg));
-
-  // Concatenate all chunks
-  const audioBuffer = Buffer.concat(ws.audioChunks);
-  ws.audioChunks = []; // Free memory
-
-  const voiceServiceInstance = voiceInstance();
-  if (!voiceServiceInstance?.canTranscribe) {
-    const errorMsg: ServerMessage = {
+  // One transcription at a time per socket: a recording finished while another is being transcribed waits its turn (room for one).
+  // Its audio counts against the socket's budget until its turn is over. The audio is joined only when its turn comes.
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  ws.voice.inTurn(total, async () => {
+    // Notify client that transcription is processing
+    const processingMsg: ServerMessage = {
       type: 'transcription_status',
-      status: 'error',
-      error: 'Transcription not configured — set GROQ_API_KEY in .env',
+      status: 'processing',
     };
-    ws.send(JSON.stringify(errorMsg));
-    return;
-  }
+    ws.send(JSON.stringify(processingMsg));
 
-  try {
-    // Abort any previous prosody analysis and create new controller
-    if (ws.prosodyAbort) ws.prosodyAbort.abort();
-    const prosodyAbort = new AbortController();
-    ws.prosodyAbort = prosodyAbort;
+    // Concatenate all chunks
+    const audioBuffer = Buffer.concat(chunks);
+    chunks.length = 0;
 
-    // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
-    const [transcript, prosody] = await Promise.all([
-      voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType),
-      voiceServiceInstance.canAnalyzeProsody
-        ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
-            if (err?.name === 'AbortError') return null;
-            console.warn('[Voice] Prosody analysis failed (continuing):', err);
-            return null;
-          })
-        : Promise.resolve(null),
-    ]);
-
-    ws.prosodyAbort = null;
-
-    if (!transcript.trim()) {
-      const emptyMsg: ServerMessage = {
+    const voiceServiceInstance = voiceInstance();
+    if (!voiceServiceInstance?.canTranscribe) {
+      const errorMsg: ServerMessage = {
         type: 'transcription_status',
         status: 'error',
-        error: 'No speech detected',
+        error: 'Transcription not configured — set GROQ_API_KEY in .env',
       };
-      ws.send(JSON.stringify(emptyMsg));
+      ws.send(JSON.stringify(errorMsg));
       return;
     }
 
-    if (prosody) {
-      console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
+    try {
+      // Abort any previous prosody analysis and create new controller
+      if (ws.prosodyAbort) ws.prosodyAbort.abort();
+      const prosodyAbort = new AbortController();
+      ws.prosodyAbort = prosodyAbort;
+
+      // Fire Whisper + Hume in parallel — prosody is enrichment, not critical path
+      // The provider gets VOICE_TRANSCRIBE_TIMEOUT_MS. Then both requests are cancelled by signal and this job lets go of the audio.
+      const give = new AbortController();
+      const timer = setTimeout(() => { give.abort(); prosodyAbort.abort(); }, VOICE_TRANSCRIBE_TIMEOUT_MS);
+      let transcript: string;
+      let prosody: Record<string, number> | null;
+      try {
+        [transcript, prosody] = await Promise.all([
+          voiceServiceInstance.transcribe(audioBuffer, ws.audioMimeType, give.signal),
+          voiceServiceInstance.canAnalyzeProsody
+            ? voiceServiceInstance.analyzeProsody(audioBuffer, ws.audioMimeType, prosodyAbort.signal).catch(err => {
+                if (err?.name === 'AbortError') return null;
+                console.warn('[Voice] Prosody analysis failed (continuing):', err);
+                return null;
+              })
+            : Promise.resolve(null),
+        ]);
+      } finally {
+        clearTimeout(timer);
+        prosodyAbort.abort(); // a transcription that failed early must not leave the prosody request (and its copy of the audio) running
+      }
+
+      ws.prosodyAbort = null;
+
+      if (!transcript.trim()) {
+        const emptyMsg: ServerMessage = {
+          type: 'transcription_status',
+          status: 'error',
+          error: 'No speech detected',
+        };
+        ws.send(JSON.stringify(emptyMsg));
+        return;
+      }
+
+      if (prosody) {
+        console.log(`[Voice] Prosody detected: ${JSON.stringify(prosody)}`);
+      }
+
+      const completeMsg: ServerMessage = {
+        type: 'transcription_status',
+        status: 'complete',
+        text: transcript,
+        ...(prosody && { prosody }),
+      };
+      ws.send(JSON.stringify(completeMsg));
+
+      // Route the transcript into the agent as a normal user message.
+      // Reuses handleMessageSend so the transcript is stored, broadcast, and
+      // (in voice mode) auto-TTS'd back — identical to a typed message.
+      // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
+      // the user's voice is STT-only by design — the recording is NOT embedded as audio.
+      const voiceMetadata: Record<string, unknown> = { source: 'voice' };
+      if (prosody) voiceMetadata.prosody = prosody;
+
+      const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
+        type: 'message',
+        threadId: '', // empty → handleMessageSend resolves today's thread
+        content: transcript,
+        contentType: 'text',
+        metadata: voiceMetadata,
+      };
+      // The transcription is done and its audio is no longer held: posting the text (and the agent's whole turn) runs outside the slot.
+      return async () => {
+        try {
+          await handleMessageSend(voiceMessage, ws, agentService);
+        } catch (error) {
+          reportVoiceError(ws, error);
+        }
+      };
+    } catch (error) {
+      reportVoiceError(ws, error);
     }
+  });
+}
 
-    const completeMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'complete',
-      text: transcript,
-      ...(prosody && { prosody }),
-    };
-    ws.send(JSON.stringify(completeMsg));
-
-    // Route the transcript into the agent as a normal user message.
-    // Reuses handleMessageSend so the transcript is stored, broadcast, and
-    // (in voice mode) auto-TTS'd back — identical to a typed message.
-    // Prosody rides in metadata so the voice-tone prepend in handleMessageSend fires.
-    // the user's voice is STT-only by design — the recording is NOT embedded as audio.
-    const voiceMetadata: Record<string, unknown> = { source: 'voice' };
-    if (prosody) voiceMetadata.prosody = prosody;
-
-    const voiceMessage: Extract<ClientMessage, { type: 'message' }> = {
-      type: 'message',
-      threadId: '', // empty → handleMessageSend resolves today's thread
-      content: transcript,
-      contentType: 'text',
-      metadata: voiceMetadata,
-    };
-    await handleMessageSend(voiceMessage, ws, agentService);
-  } catch (error) {
-    console.error('[Voice] Transcription error:', error);
-    const errorMsg: ServerMessage = {
-      type: 'transcription_status',
-      status: 'error',
-      error: error instanceof Error ? error.message : 'Transcription failed',
-    };
-    ws.send(JSON.stringify(errorMsg));
-  }
+function reportVoiceError(ws: ExtendedWebSocket, error: unknown): void {
+  // The detail stays in the server log. The client gets a reason it has a sentence for, never the provider's words.
+  console.error('[Voice] Transcription error:', error);
+  const errorMsg: ServerMessage = { type: 'transcription_status', status: 'error', error: 'Transcription failed', reason: 'failed' };
+  try { ws.send(JSON.stringify(errorMsg)); } catch { /* the socket closed meanwhile */ }
 }
 
 function handleVoiceMode(

@@ -1,5 +1,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { discordRouter } from './discord.js';
+import { deriveCanvasTitle } from '../services/canvas-title.js';
+import { replaceMarkdownLinks } from '../services/markdown-links.js';
 import type { DiscordService } from '../services/discord/index.js';
 import type { AgentService } from '../services/agent.js';
 import { getActiveMessageId } from '../services/agent.js';
@@ -2358,11 +2360,10 @@ router.post('/tts', async (req, res) => {
     }
 
     // Strip markdown for cleaner speech
-    const cleanText = text
+    const cleanText = replaceMarkdownLinks(text // links → text, by a scan: a regex froze the server on a long run of "["
       .replace(/\*{1,3}([^*]+)\*{1,3}/g, '$1')  // bold/italic
       .replace(/`[^`]+`/g, '')                     // inline code
-      .replace(/```[\s\S]*?```/g, '')              // code blocks
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')     // links
+      .replace(/```[\s\S]*?```/g, ''))             // code blocks
       .replace(/^#+\s*/gm, '')                     // headings
       .replace(/^[-*]\s+/gm, '')                   // list markers
       .replace(/\n{2,}/g, '\n')                    // excess newlines
@@ -2787,25 +2788,6 @@ router.delete('/messages/:id', (req, res) => {
 //   - message_id = the source message so the inline artifact card links to it.
 //   - Broadcasts canvas_created (full canvas) → panel auto-opens + card drops
 //     under the message. Returns { canvas }.
-function deriveCanvasTitle(content: string): string {
-  const firstLine = content
-    .split('\n')
-    .map((l) => l.trim())
-    .find((l) => l.length > 0) || '';
-  const cleaned = firstLine
-    .replace(/^#{1,6}\s*/, '')        // heading markers
-    .replace(/^>\s*/, '')             // blockquote marker
-    .replace(/^[-*+]\s+/, '')         // list marker
-    .replace(/^\d+\.\s+/, '')         // ordered list marker
-    .replace(/\*\*([^*]+)\*\*/g, '$1')// bold
-    .replace(/\*([^*]+)\*/g, '$1')    // italic
-    .replace(/`([^`]+)`/g, '$1')      // inline code
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // links → text
-    .trim();
-  if (!cleaned) return 'Saved note';
-  return cleaned.length > 60 ? cleaned.slice(0, 60).trimEnd() + '…' : cleaned;
-}
-
 router.post('/messages/:id/save-to-canvas', (req, res) => {
   try {
     const { id } = req.params;
