@@ -59,6 +59,7 @@ function makeConfig(overrides: Partial<SanctumConfig> = {}): SanctumConfig {
       currency_symbol: '$',
     },
     cors: { origins: [] },
+    ui: { hidden: [] },
     revien: { enabled: false, url: 'http://127.0.0.1:7437', recall_limit: 6, timeout_ms: 2500 },
     updates: { check: false, repo: '', branch: 'main' },
   };
@@ -93,7 +94,9 @@ describe('identity rendering', () => {
     const prompt = renderIdentityPrompt(identity);
     expect(prompt).toContain('# Companion Identity');
     expect(prompt).toContain('## Companion Narrative');
-    expect(prompt).toContain(readFileSync(join(STARTER, 'companion.md'), 'utf-8').trim().split('\n')[0]);
+    // The starter's instruction comment is for the person filling it in: it is not sent to the companion; the first line after it is.
+    expect(prompt).not.toContain('<!--');
+    expect(prompt).toContain(readFileSync(join(STARTER, 'companion.md'), 'utf-8').replace(/<!--[\s\S]*?-->/g, '').trim().split('\n')[0]);
     expect(describeIdentitySource(identity)).toContain('profile.md');
   });
 

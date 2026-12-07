@@ -7,14 +7,14 @@ import { Eyebrow, Group, TextField, ToggleRow } from './primitives';
 import { HearthSelect } from '../hearth';
 import { MindSection } from './MindSection';
 import { SystemPromptBlock } from './SystemPromptBlock';
-import { DSH_EMPTY, PREFS_CSS, PrefsSaveBar, usePreferences, type MemoryChoice } from './prefsShared';
+import { DSH_EMPTY, PREFS_CSS, PrefsPending, PrefsSaveBar, usePreferences, type MemoryChoice } from './prefsShared';
 import { SUMMARIZER_DEFAULT_KEY_ENV, imagegenKeyFor, keyMarker, keyEnvTyped, keyText, KEY_ENV_HINT, memoryMixedNote, memoryOptions, shownMemory, summarizerWho, type KeyState } from './mindState';
 
 const SUMMARIZER = { provider: '', model: '', base_url: '', api_key_env: SUMMARIZER_DEFAULT_KEY_ENV };
 const IMAGEGEN = { provider: 'none' as 'none' | 'runware' | 'replicate', model: '', reference_model: '', size: '1024x1024', safety_checker: false };
 
 export function MindTab({ base }: { base: string }) {
-  const { draft, patchDraft, saveAll, saveStatus, saveError, dirty } = usePreferences(base);
+  const { draft, patchDraft, saveAll, saveStatus, saveError, dirty, notSetUp } = usePreferences(base);
   const [effective, setEffective] = useState<Record<string, unknown> | undefined>(undefined);
 
   useEffect(() => {
@@ -30,9 +30,7 @@ export function MindTab({ base }: { base: string }) {
     return () => { alive = false; };
   }, [base]);
 
-  if (!draft) {
-    return <div className="prefs-loading"><span className="sp-empty-text">Loading…</span></div>;
-  }
+  if (!draft) return <PrefsPending notSetUp={notSetUp} />;
 
   const provider = draft.agent.provider ?? 'claude';
   const summ = { ...SUMMARIZER, ...draft.agent.summarizer };

@@ -333,6 +333,22 @@ read, so check Settings too.
 
 ---
 
+# Setup markers and "What shows"
+
+Every room still shows by default, including the Mind (it used to appear only once it was switched on). What changed:
+
+- A feature that is not set up now carries a small ring (needs setup) or a filled dot (set up, but not working right now): on its menu entry, on the Settings tab that fixes it, and beside the Generate button. Opening the room says in one line what it needs and links to that tab.
+- Settings, Look has a "What shows" list: one switch per room and per Files feature. It is saved as `ui.hidden` in your preferences, so it follows you across devices. Nothing is hidden until you switch it off.
+- The starter identity files still have `<< ... >>` blanks until you fill them in. Settings, You & them and `npm run doctor` now say so. Nothing is blocked and what you ratified does not change.
+- With no `sanctum.yaml`, the Settings tabs say "Sanctum is not set up yet" instead of loading forever (`GET /api/preferences` answers 404 `no_config`).
+
+- HTML comment blocks (`<!-- ... -->`) in the identity files are no longer sent to your companion; the starter files use one for instructions to you. If you wrote something inside a comment meant for your companion to read, move it out of the comment. The ratified copy is unchanged: the comment is still part of the file.
+- `ui.hidden` is not inherited by tenants: each tenant starts with nothing hidden.
+
+Nothing to run or edit: the first start after updating needs no change.
+
+---
+
 # Voice recordings have limits
 
 A voice recording is now bounded on the server, so a stuck or runaway recording cannot hold the app's memory.

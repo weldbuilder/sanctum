@@ -10,7 +10,7 @@
  * the viewport's own orientation — and never preloads the rest.
  */
 import { CORNER_CSS_PX, MOBILE_BREAKPOINT_PX, ROOM_LIST, ROOMS, flippedCornerDataUri, type RoomDef, type SceneAsset } from './rooms';
-import { BORDERED_PILLS, CHIPS, NAV_SURFACES, ROUTE_BARE, ROUTE_PANELS, FRAMED_ROUTE_PANELS, EDITOR_FIELDS, MATERIAL_LIST, MOUNT_BACKING_PX, MOUNT_PLATES, PLATES, CLEAR_COMPOSER_FIELD, ORNAMENT_SLOTS, ICON_INK, ROUTE_PANEL_SUBSTRATE, materialVars, ornamentVariants, skinVars, HEDGEWITCH_SUBSTRATE, HEDGEWITCH_PAPER_PLATES, HEDGEWITCH_PAPER_OVERLAYS, hedgewitchPaperOf, type MaterialDef, type PlateDef } from './materials';
+import { BORDERED_PILLS, CHIPS, NAV_SURFACES, ROUTE_BARE, ROUTE_PANELS, FRAMED_ROUTE_PANELS, EDITOR_FIELDS, MATERIAL_LIST, MOUNT_BACKING_PX, NOTICE_PLATE, CHIP_RADIUS, MOUNT_PLATES, PLATES, CLEAR_COMPOSER_FIELD, ORNAMENT_SLOTS, ICON_INK, ROUTE_PANEL_SUBSTRATE, materialVars, ornamentVariants, skinVars, HEDGEWITCH_SUBSTRATE, HEDGEWITCH_PAPER_PLATES, HEDGEWITCH_PAPER_OVERLAYS, hedgewitchPaperOf, type MaterialDef, type PlateDef } from './materials';
 import type { Orientation } from './types';
 
 const q = (u: string) => `url("${u}")`;
@@ -87,6 +87,7 @@ export function buildSkinsCss(): string {
   out.push(...flatCss());
   out.push(...restoredMaterialsCss());
   out.push(...hedgewitchPaperCss());
+  out.push(...noticePlateCss());
   out.push(...crispCss());
   out.push(...chipRadiusCss());
   out.push(...routePanelsCss());
@@ -480,6 +481,26 @@ function flatCss(): string[] {
   return out;
 }
 
+
+/** The composer's notice strip (`.upload-error`) wears the chat bar's own surface, error ink and edge in NOTICE_PLATE's materials (flat composer colour without plates). */
+function noticePlateCss(): string[] {
+  const out: string[] = [];
+  for (const m of MATERIAL_LIST.filter(m => m.roles && NOTICE_PLATE.has(m.id))) {
+    const mat = `:root[data-material="${m.id}"]`;
+    const on = `${mat}[data-surface-decor="on"]:not([data-readability="extra"])`;
+    const light = m.scheme === 'light';
+    const radius = m.flat?.soft?.radius ?? CHIP_RADIUS[m.id] ?? PLATES.find(p => p.selector === '.composer-inner')!.radius;
+    out.push(`/* ── ${m.id}: the composer notice wears the chat bar's surface, the skin's error ink and the bar's edge ── */`);
+    out.push(`${mat} .upload-error { background-color: var(--composer-bg); border-color: var(--skin-trim); border-radius: ${radius}px; }`);
+    // Decorations on: the bar's own plate colour and texture (Ember's black leather; the others' chrome, the Library's wood with the chrome's error ink).
+    const own = !!m.texture?.composer;
+    const kind = own ? 'composer' : 'chrome', surface = own ? '--composer-bg' : '--surface-chrome';
+    const blend = own ? '' : ' background-blend-mode: normal, var(--skin-tex-chrome-blend, normal);';
+    out.push(`${on} .upload-error { background-color: var(${surface}); background-image: linear-gradient(color-mix(in srgb, var(${surface}) var(--skin-veil-${kind}), transparent), color-mix(in srgb, var(${surface}) var(--skin-veil-${kind}), transparent)), var(--skin-tex-${kind}); background-size: auto, var(--skin-tex-${kind}-size); background-repeat: no-repeat, repeat;${blend}${light ? ' color: var(--status-error-chrome);' : ''} }`);
+  }
+  out.push('');
+  return out;
+}
 
 /** Fine paper on the existing warm legacy plates. Plants use the existing Home hook; no DOM/padding changes. */
 function hedgewitchPaperCss(): string[] {
