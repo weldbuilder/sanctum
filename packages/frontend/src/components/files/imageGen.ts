@@ -3,6 +3,8 @@
  * and the reading of GET /api/files?source=image-gen. No React, no fetch; ImageGenPanel and FilesView call these.
  */
 
+import { PICTURES_NEEDS_SETUP } from '@sanctum/shared';
+
 export const PROMPT_MAX = 2000;
 
 export interface ImageStatus {
@@ -22,7 +24,7 @@ export interface ImageStatus {
 export function statusReason(s: ImageStatus | null): string | null {
   if (!s || s.offered) return null;
   if (s.reason === 'app_write_off') return 'Companion app writes are off in Settings → permissions';
-  return "Image generation isn't set up yet. Ask your companion or see docs/CONFIGURATION.md → imagegen.";
+  return PICTURES_NEEDS_SETUP;
 }
 
 export type ProviderDetail = 'auth' | 'rate_limit' | 'content_blocked' | 'billing' | 'bad_request' | 'server' | 'network' | 'timeout';

@@ -3,9 +3,10 @@
  *
  * The Observatory comes home: the companion's inner weather made domestic. Six
  * sections, top to bottom — weather · drives · last night's dream · risen
- * from the deep · startles · what's moving beneath. Every section renders
- * NOTHING when its block is absent (graceful absence), and carries its
- * data's age when present (>2h = it says so — the hooks.ts idiom).
+ * from the deep · startles · what's moving beneath. A section whose block
+ * is absent says "Not connected yet" with a way to Settings (nothing is made
+ * up to fill it), and carries its data's age when present (>2h = it says so
+ * — the hooks.ts idiom).
  *
  * DOCTRINE (spec §Phase-1.3, load-bearing):
  *   - This room renders the COMPANION's interior only. Never the user's state —
@@ -18,7 +19,8 @@
  * structure obvious and the surfaces plain so it's a room worth furnishing.
  */
 import React, { useEffect } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useHidden } from '../store/hidden';
 import {
   useMindStore,
   type MindWeather,
@@ -27,6 +29,7 @@ import {
   type DrivesGauge,
   type QuietWant,
   type RisenMemory,
+  type MindSurfaceResponse,
 } from '../store/mind';
 
 const REFRESH_MS = 5 * 60 * 1000; // the backend cache refreshes every ~10m
@@ -87,6 +90,15 @@ function Section({
   );
 }
 
+/** One plain line where a section has no data: what is missing, and the way to the Settings tab that connects it. No data is invented. */
+export function NotConnected() {
+  return (
+    <div className="mv-quiet-note mv-not-connected">
+      Not connected yet. <Link className="mv-observatory-link" to="/settings?tab=mind">Open settings</Link>
+    </div>
+  );
+}
+
 // ─── 1. The weather ─────────────────────────────────────────────────────────
 
 function signed(n: number): string {
@@ -94,7 +106,7 @@ function signed(n: number): string {
 }
 
 function WeatherSection({ weather }: { weather: MindWeather | null }) {
-  if (!weather) return null;
+  if (!weather) return <Section label="the weather" age={null}><NotConnected /></Section>;
   const texture = weather.texture || weather.dominant;
   const hasReading = !!texture
     || typeof weather.valence === 'number'
@@ -134,9 +146,9 @@ function DrivesSection({
   gauge: DrivesGauge | undefined;
   wants: QuietWant[] | undefined;
 }) {
-  // Absent gauge (pass never ran) → nothing at all. A gauge with a note
+  // Absent gauge (pass never ran) → "Not connected yet". A gauge with a note
   // (migrated but unseeded) is HONEST, not absent — render the note.
-  if (!gauge) return null;
+  if (!gauge) return <Section label="the drives" age={null}><NotConnected /></Section>;
 
   const openWants = typeof gauge.open_wants === 'number' ? gauge.open_wants : 0;
 
@@ -189,6 +201,7 @@ function DrivesSection({
 function DreamSection({ night }: { night: MindNight | null }) {
   const dream = night?.dream ?? null;
   const body = (dream?.content || '').trim();
+  if (!night) return <Section label="last night's dream" age={null}><NotConnected /></Section>;
   if (!dream || !body) return null;
 
   const recurrence = dream.recurrence_count ?? 0;
@@ -213,7 +226,8 @@ function DreamSection({ night }: { night: MindNight | null }) {
 
 // ─── 4. Risen from the deep ─────────────────────────────────────────────────
 
-function RisenSection({ risen, at }: { risen: RisenMemory[]; at: string | undefined }) {
+function RisenSection({ risen, at, connected }: { risen: RisenMemory[]; at: string | undefined; connected: boolean }) {
+  if (!connected) return <Section label="risen from the deep" age={null}><NotConnected /></Section>;
   if (risen.length === 0) return null;
   return (
     <Section label="risen from the deep" age={ageOf(at)}>
@@ -237,7 +251,8 @@ function RisenSection({ risen, at }: { risen: RisenMemory[]; at: string | undefi
 // is deliberately NO acknowledge button here (spec §Phase-1.2.5 — no
 // fabricated actions). Acknowledgment happens at the companion's next wake, mind-side.
 
-function StartlesSection({ count, at }: { count: number; at: string | undefined }) {
+function StartlesSection({ count, at, connected }: { count: number; at: string | undefined; connected: boolean }) {
+  if (!connected) return <Section label="startles" age={null}><NotConnected /></Section>;
   if (count <= 0) return null;
   return (
     <Section label="startles" age={ageOf(at)}>
@@ -262,7 +277,7 @@ function BeneathSection({
   observatoryUrl: string | undefined;
 }) {
   const ls = surface?.living_surface ?? null;
-  if (!ls) return null;
+  if (!ls) return <Section label="what's moving beneath" age={null}><NotConnected /></Section>;
 
   const parts: string[] = [];
   if (typeof ls.pending_proposals === 'number') {
@@ -309,6 +324,7 @@ export function MindView() {
   const enabled = useMindStore(s => s.enabled);
   const data = useMindStore(s => s.data);
   const fetchSurface = useMindStore(s => s.fetchSurface);
+  const observatoryHidden = useHidden(s => s.ids).includes('observatory');
 
   useEffect(() => {
     void fetchSurface();
@@ -316,10 +332,8 @@ export function MindView() {
     return () => clearInterval(t);
   }, [fetchSurface]);
 
-  // Defensive gate — the sidebar is already hidden when disabled; a direct
-  // URL hit goes home. (enabled === null = first fetch in flight: hold quiet.)
-  if (enabled === false) return <Navigate to="/home" replace />;
-
+  // The room always shows (nothing hides on its own); when the Mind is not switched on it says so below.
+  // (enabled === null = first fetch in flight: hold quiet.)
   if (enabled === null) {
     return (
       <div className="mv-loading">
@@ -340,6 +354,11 @@ export function MindView() {
     );
   }
 
+  return <MindRoom data={data} enabled={enabled} observatoryHidden={observatoryHidden} />;
+}
+
+/** The room itself, from what the store holds. A section with no data says "Not connected yet"; nothing is invented to fill it. */
+export function MindRoom({ enabled, data, observatoryHidden = false }: { enabled: boolean; data: MindSurfaceResponse | null; observatoryHidden?: boolean }) {
   const weather = data?.weather ?? data?.surface?.mood ?? null;
   const night = data?.night ?? null;
   const surface = data?.surface ?? null;
@@ -360,7 +379,8 @@ export function MindView() {
     ? (surface?.at ?? surface?.processed_at)
     : weather?.at;
 
-  const nothingYet = !weather && !night?.dream && risen.length === 0 && !ls;
+  // No cache has landed (or the Mind is off): one line for the whole room, not six.
+  const nothingYet = enabled === false || (!weather && !night && !surface);
 
   return (
     <div className="mind-view">
@@ -372,25 +392,25 @@ export function MindView() {
           </header>
 
           {nothingYet ? (
-            // Honest emptiness — enabled but no cache has landed yet.
-            <div className="mv-quiet-note mv-empty">
-              not available in this version — nothing fills this room yet.
-            </div>
+            // Honest emptiness — the Mind is off, or no cache has landed yet.
+            <div className="mv-quiet-note mv-empty"><NotConnected /></div>
           ) : (
             <>
               <WeatherSection weather={weather} />
               <DrivesSection gauge={ls?.drives} wants={surface?.quiet_wants} />
               <DreamSection night={night} />
-              <RisenSection risen={risen} at={risenAt} />
-              <StartlesSection count={startleCount} at={startleAt} />
+              <RisenSection risen={risen} at={risenAt} connected={!!night || !!ls} />
+              <StartlesSection count={startleCount} at={startleAt} connected={!!ls || !!weather} />
               <BeneathSection surface={surface} observatoryUrl={data?.url || undefined} />
             </>
           )}
 
           {/* The doorway to the deep wing — quiet, at the bottom of the room. */}
-          <div className="mv-doorway">
-            <Link to="/mind/observatory" className="mv-doorway-link">the Observatory →</Link>
-          </div>
+          {!observatoryHidden && (
+            <div className="mv-doorway">
+              <Link to="/mind/observatory" className="mv-doorway-link">the Observatory →</Link>
+            </div>
+          )}
         </div>
       </div>
 

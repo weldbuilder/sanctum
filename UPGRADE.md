@@ -330,3 +330,36 @@ Its `imagegen` line is OK with a provider and its key, a WARN naming the variabl
 INFO line when pictures are off. Its `summarizer` lines warn when `openai-compat` lacks its model, base URL or key, and when the model
 looks small-tier (haiku, mini, small, lite, nano, or 8b and under). It reads `sanctum.yaml` and `.env`; a value saved in Settings is not
 read, so check Settings too.
+
+---
+
+# Setup markers and "What shows"
+
+Every room still shows by default, including the Mind (it used to appear only once it was switched on). What changed:
+
+- A feature that is not set up now carries a small ring (needs setup) or a filled dot (set up, but not working right now): on its menu entry, on the Settings tab that fixes it, and beside the Generate button. Opening the room says in one line what it needs and links to that tab.
+- Settings, Look has a "What shows" list: one switch per room and per Files feature. It is saved as `ui.hidden` in your preferences, so it follows you across devices. Nothing is hidden until you switch it off.
+- The starter identity files still have `<< ... >>` blanks until you fill them in. Settings, You & them and `npm run doctor` now say so. Nothing is blocked and what you ratified does not change.
+- With no `sanctum.yaml`, the Settings tabs say "Sanctum is not set up yet" instead of loading forever (`GET /api/preferences` answers 404 `no_config`).
+
+- HTML comment blocks (`<!-- ... -->`) in the identity files are no longer sent to your companion; the starter files use one for instructions to you. If you wrote something inside a comment meant for your companion to read, move it out of the comment. The ratified copy is unchanged: the comment is still part of the file.
+- `ui.hidden` is not inherited by tenants: each tenant starts with nothing hidden.
+
+Nothing to run or edit: the first start after updating needs no change.
+
+---
+
+# Voice recordings have limits
+
+A voice recording is now bounded on the server, so a stuck or runaway recording cannot hold the app's memory.
+
+- **Limits.** A recording that goes quiet, runs too long or too big is ended and its audio dropped; each connection and the whole app have a cap on audio held and on transcriptions at once; the speech provider gets 300 seconds. The room shows a short sentence saying why and releases the microphone. Nothing to set: the numbers are in "Limits on a voice recording" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- **Prosody that hangs.** If the prosody provider (Hume) is still working when the 300 seconds are up, the words are now posted without prosody, instead of the dictation being held for as long as the provider took.
+- **A dropped connection.** A recording interrupted by the connection dropping ends at once with a notice that it was lost, instead of silently vanishing. A transcription already running when a connection closes finishes and is posted.
+- **A dictation is posted once.** The rooms composer used to post the words a second time after the server had; it no longer does.
+
+---
+
+# Very long messages in the rooms thread
+
+A line that stacks more than 24 list or quote markers is now drawn with the extra markers as plain text, and a message the display library cannot parse is shown as plain text instead of crashing the rooms thread; every other message draws as before. The library is still slow on some inputs and this release does not change that: long runs of emphasis marks that never close (about 15 KB freezes the thread for two seconds) and some tangles of links and brackets (about 12 KB). The cure is drawing messages off the main thread with a time limit, which is not in this release.

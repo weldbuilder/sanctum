@@ -24,6 +24,10 @@ import { ImageGenPanel } from './files/ImageGenPanel';
 import { StickerLibrary } from './files/StickerLibrary';
 import { ReferenceLibrary } from './files/ReferenceLibrary';
 import { FILTER_CHIPS, type Filter } from './files/filters';
+import { SetupDot } from './SetupDot';
+import { useSetupStatus } from '../store/setupStatus';
+import { useHidden } from '../store/hidden';
+import { MARKER_WORDS, picturesMarker } from '../lib/setupStatus';
 import { NO_CHAT_TITLE, clipPrompt, readGenerated, shareError, type GeneratedItem } from './files/imageGen';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -245,6 +249,11 @@ export function FilesView() {
   const [dropping, setDropping] = useState(false);
   const [tick, setTick] = useState(0);
   const [genOpen, setGenOpen] = useState(false);
+  const hiddenIds = useHidden(s => s.ids);
+  const pictures = picturesMarker(useSetupStatus(s => s.items), hiddenIds);
+  // What the person hid from the Show chips (files.generated, files.stickers, files.references) and the Generate button (files.generate).
+  const chips = FILTER_CHIPS.filter(c => c.id === 'all' || !hiddenIds.includes(`files.${c.id}`));
+  const generateShown = !hiddenIds.includes('files.generate');
   const [filter, setFilter] = useState<Filter>('all');
   const [generated, setGenerated] = useState<GeneratedItem[]>([]);
   const [genListing, setGenListing] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -452,7 +461,8 @@ export function FilesView() {
   }, [threadId, generated]);
 
   const generatedDone = useCallback(() => {
-    setFilter('generated');
+    // The Generated chip may be one the person hid: the picture is still saved, only the list is not opened.
+    if (!useHidden.getState().ids.includes('files.generated')) setFilter('generated');
     setGenListing('loading');
     setGenTick(t => t + 1);
     setNotice({ text: 'Picture generated', error: false });
@@ -577,15 +587,18 @@ export function FilesView() {
               <Icon name="upload" size={16} />
               Upload
             </button>
-            <button
-              type="button"
-              className="fl-upload hearth-press"
-              aria-expanded={genOpen}
-              onClick={() => setGenOpen(o => !o)}
-            >
-              <Icon name="image" size={16} />
-              Generate
-            </button>
+            {generateShown && (
+              <button
+                type="button"
+                className="fl-upload hearth-press"
+                aria-expanded={genOpen}
+                onClick={() => setGenOpen(o => !o)}
+              >
+                <Icon name="image" size={16} />
+                Generate
+                {pictures && <SetupDot state={pictures.state} label={`Generate, ${MARKER_WORDS[pictures.state]}: ${pictures.item.hint}`} />}
+              </button>
+            )}
             <input
               ref={fileInput}
               type="file"
@@ -603,7 +616,7 @@ export function FilesView() {
           </div>
         )}
 
-        {genOpen && <ImageGenPanel onClose={() => setGenOpen(false)} onGenerated={generatedDone} />}
+        {genOpen && generateShown && <ImageGenPanel onClose={() => setGenOpen(false)} onGenerated={generatedDone} />}
 
         {placesError && !places && <p className="fl-quiet">Could not reach the file service. Is the server running?</p>}
 
@@ -682,11 +695,11 @@ export function FilesView() {
                 ))}
               </nav>
               <div className="fl-panel-tools">
-                <span className="fl-toggle fl-toggle-text" role="group" aria-label="Show">
-                  {FILTER_CHIPS.map(c => (
+                {chips.length > 1 && <span className="fl-toggle fl-toggle-text" role="group" aria-label="Show">
+                  {chips.map(c => (
                     <button key={c.id} type="button" aria-pressed={filter === c.id} onClick={() => { if (c.id === 'generated') setGenListing('loading'); setFilter(c.id); }}>{c.label}</button>
                   ))}
-                </span>
+                </span>}
                 {filter === 'all' && inShelf(dir) && (
                   <button type="button" className="fl-btn hearth-press" onClick={() => setNewFolder(n => (n == null ? '' : null))} aria-expanded={newFolder != null}>
                     <Icon name="newfolder" size={16} />

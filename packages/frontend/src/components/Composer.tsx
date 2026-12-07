@@ -1,5 +1,7 @@
 import React, { useRef, useCallback, useEffect, useState, useMemo } from 'react';
 import { VoiceRecorder } from './VoiceRecorder';
+import { landTranscript } from './dictation-box';
+import { VoiceEndedNotice } from './VoiceEndedNotice';
 import { useChatStore } from '../store/chat';
 import { UPDATE_REFUSED_NOTICE, mergeRefused, messagesPaused, useUpdateStore } from '../store/update';
 import { useIdentity } from '../store/identity';
@@ -304,6 +306,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const commands = useChatStore(s => s.commands);
   const activeThreadId = useChatStore(s => s.activeThreadId);
   const send = useChatStore(s => s.send);
+  const voiceEndedReason = useChatStore(s => s.transcription.reason);
 
   // ─── Draft persistence ────────────────────────────────────────────────────
   // Track previous thread so we know when to save/restore
@@ -591,13 +594,12 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const handleTranscript = useCallback((text: string) => {
     const el = textareaRef.current;
     if (!el) return;
-    el.value = text;
-    autoResize();
-    setHasText(text.trim().length > 0);
-    setTimeout(() => {
-      if (el.value.trim() || attachments.length > 0) submit();
-    }, 120);
-  }, [attachments]);
+    landTranscript({
+      getValue: () => el.value,
+      setValue: (value) => { el.value = value; autoResize(); setHasText(value.trim().length > 0); },
+      after: (fn, ms) => { setTimeout(fn, ms); },
+    }, text);
+  }, []);
 
   // ─── Upload logic ─────────────────────────────────────────────────────────
 
@@ -745,6 +747,9 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
       {pausedNotice && (
         <div className="upload-error" role="status" data-testid="update-paused-notice">{pausedNotice}</div>
       )}
+
+      {/* The server ended a voice recording */}
+      <VoiceEndedNotice reason={voiceEndedReason} />
 
       {/* Upload error toast */}
       {uploadError && (

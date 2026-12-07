@@ -112,11 +112,16 @@ export function identityRoles(home: string, overrides: { profile_path?: string; 
   return roles;
 }
 
+/** An HTML comment block: instructions to the person (the starter files carry one), never part of the companion's identity text. */
+const HTML_COMMENT = /<!--[\s\S]*?-->/g;
+const uncommented = (text: string): string => text.replace(HTML_COMMENT, '');
+
 const fold = (s: string) => s.toLowerCase();
 const isYaml = (n: string) => /\.ya?ml$/i.test(n);
 
 /** The text block every harness injects, from the identity files: the structured profile (a .yaml), the profile
- *  (profile.md), the narrative (companion.md), then any other file as a section named for it. Names are matched case-folded. */
+ *  (profile.md), the narrative (companion.md), then any other file as a section named for it. Names are matched case-folded.
+ *  `<!-- -->` blocks are left out of the text; the digest of what is ratified is over the file bytes (ledger.ts), never over this. */
 export function renderIdentity(files: IdentityFile[], roles: IdentityRoles = {}): string {
   const byFold = new Map(files.map((f) => [fold(f.name), f]));
   const used = new Set<string>();
@@ -141,11 +146,15 @@ export function renderIdentity(files: IdentityFile[], roles: IdentityRoles = {})
       if (s.trim()) sections.push(s);
     } else if (yamlFile.text.trim()) sections.push(`## ${yamlFile.name}\n\n${yamlFile.text.trim()}`);
   }
-  if (profileMd?.text.trim()) sections.push(`${yamlFile ? '## Profile' : '# Companion Identity'}\n\n${profileMd.text.trim()}`);
-  if (narrative?.text.trim()) sections.push(`## Companion Narrative\n\n${narrative.text.trim()}`);
+  const profileText = profileMd ? uncommented(profileMd.text).trim() : '';
+  if (profileText) sections.push(`${yamlFile ? '## Profile' : '# Companion Identity'}\n\n${profileText}`);
+  const narrativeText = narrative ? uncommented(narrative.text).trim() : '';
+  if (narrativeText) sections.push(`## Companion Narrative\n\n${narrativeText}`);
   for (const f of files) {
-    if (used.has(f.name) || !f.text.trim()) continue;
-    sections.push(`## ${f.name}\n\n${f.text.trim()}`);
+    if (used.has(f.name)) continue;
+    const text = isYaml(f.name) ? f.text.trim() : uncommented(f.text).trim();
+    if (!text) continue;
+    sections.push(`## ${f.name}\n\n${text}`);
   }
   return sections.join('\n\n').trim();
 }

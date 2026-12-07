@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { SaveIndicator } from './primitives';
+import { announcePrefsSaved } from '../../lib/prefsEvents';
 
 /** agent.dsh as saved in yaml; '' = unset. api_key_env is a variable NAME, never a key. */
 export interface DshPrefs {
@@ -69,20 +70,44 @@ export function deepMerge(target: any, source: any): any {
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
+/** What GET /api/preferences said: the preferences, "setup has not run" (404 no_config), or nothing usable. */
+export type PrefsRead = { kind: 'ready'; prefs: Preferences } | { kind: 'no_config' } | { kind: 'failed' };
+export function readPrefsReply(status: number, body: unknown): PrefsRead {
+  const b = body as { error?: unknown; identity?: unknown } | null;
+  if (status === 404 && b && b.error === 'no_config') return { kind: 'no_config' };
+  if (status >= 200 && status < 300 && b && b.identity) return { kind: 'ready', prefs: body as Preferences };
+  return { kind: 'failed' };
+}
+
+export const NOT_SET_UP_TEXT = 'Sanctum is not set up yet. Run setup, then come back.';
+
+/** What a tab shows until its preferences are here: "Loading…", or, when the server says setup has not run, that. `onSetup` opens the in-app setup where the tab has one. */
+export function PrefsPending({ notSetUp, onSetup }: { notSetUp: boolean; onSetup?: () => void }) {
+  if (!notSetUp) return <div className="prefs-loading"><span className="sp-empty-text">Loading…</span></div>;
+  return (
+    <div className="prefs-loading" data-testid="prefs-not-set-up">
+      <span className="sp-empty-text">{NOT_SET_UP_TEXT}</span>
+      {onSetup && <> <button type="button" className="sp-btn small" onClick={onSetup}>Open setup</button></>}
+    </div>
+  );
+}
+
 export function usePreferences(base: string, reloadKey = 0) {
   const [draft, setDraft] = useState<Preferences | null>(null);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [notSetUp, setNotSetUp] = useState(false);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       try {
         const res = await fetch(`${base}/api/preferences`);
-        if (!res.ok) return;
-        const data = await res.json();
-        if (alive && data && data.identity) { setDraft(data as Preferences); setDirty(false); }
+        const read = readPrefsReply(res.status, await res.json().catch(() => null));
+        if (!alive) return;
+        if (read.kind === 'ready') { setDraft(read.prefs); setDirty(false); setNotSetUp(false); }
+        else if (read.kind === 'no_config') setNotSetUp(true);
       } catch { /* backend not yet up */ }
     })();
     return () => { alive = false; };
@@ -102,7 +127,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     setSaveError(null);
     try {
       const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(update) });
-      if (res.ok) flash('saved');
+      if (res.ok) { flash('saved'); announcePrefsSaved(); }
       else {
         const data = await res.json().catch(() => ({})) as { error?: string };
         setSaveError(data.error ?? `Save failed (HTTP ${res.status})`);
@@ -117,7 +142,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     setSaveError(null);
     try {
       const res = await fetch(`${base}/api/preferences`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(draft) });
-      if (res.ok) { setDirty(false); flash('saved'); }
+      if (res.ok) { setDirty(false); flash('saved'); announcePrefsSaved(); }
       else {
         const data = await res.json().catch(() => ({})) as { error?: string };
         setSaveError(data.error ?? `Save failed (HTTP ${res.status})`);
@@ -129,7 +154,7 @@ export function usePreferences(base: string, reloadKey = 0) {
     }
   }, [base, draft]);
 
-  return { draft, patchDraft, patchImmediate, saveAll, saveStatus, saveError, dirty };
+  return { draft, patchDraft, patchImmediate, saveAll, saveStatus, saveError, dirty, notSetUp };
 }
 
 export function PrefsSaveBar({ saveStatus, saveError, dirty, onSave }: { saveStatus: SaveStatus; saveError: string | null; dirty: boolean; onSave: () => void }) {

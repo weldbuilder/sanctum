@@ -129,6 +129,9 @@ export const REGISTRY: readonly KeyDef[] = [
   d({ key: 'hooks.vault_path', type: 'string', default: '', yaml: 'hooks.vault_path', env: 'VAULT_PATH', merged: true }),
   d({ key: 'hooks.extra_write_paths', type: 'list', default: [], yaml: 'hooks.extra_write_paths', env: 'EXTRA_WRITE_PATHS', merged: true, note: 'EXTRA_WRITE_PATHS is comma-separated.' }),
 
+  // --- what shows: the rooms and features the person has hidden (ids from @sanctum/shared HIDEABLE_ITEMS; nothing hides on its own)
+  d({ key: 'ui.hidden', type: 'list', default: [], yaml: 'ui.hidden' }),
+
   d({ key: 'command_center.enabled', type: 'bool', default: false, yaml: 'command_center.enabled' }),
   d({ key: 'orchestrator.enabled', type: 'bool', default: true, yaml: 'orchestrator.enabled' }),
   d({ key: 'orchestrator.wake_prompts_path', type: 'string', default: './prompts/wake.md', yaml: 'orchestrator.wake_prompts_path', merged: true }),
@@ -188,7 +191,7 @@ export const REGISTRY: readonly KeyDef[] = [
   d({ key: 'media.giphy_api_key', type: 'string', default: '', env: 'GIPHY_API_KEY', secret: true }),
 ];
 
-/** The keys PUT /api/preferences writes, each also in GET /api/preferences (the 39 the panel edits). */
+/** The keys PUT /api/preferences writes, each also in GET /api/preferences (the 40 the panel edits). */
 export const PREFERENCE_KEYS: readonly string[] = [
   'identity.companion_name', 'identity.user_name', 'identity.timezone',
   'agent.model', 'agent.model_autonomous', 'agent.app_write', 'agent.provider',
@@ -200,7 +203,7 @@ export const PREFERENCE_KEYS: readonly string[] = [
   'voice.enabled', 'voice.elevenlabs_voice_id',
   'discord.enabled', 'telegram.enabled', 'handoff.enabled',
   'integrations.browser_url', 'integrations.mind_cloud.enabled', 'integrations.mind_cloud.mcp_url', 'integrations.mind_cloud.mind_id',
-  'auth.password',
+  'auth.password', 'ui.hidden',
 ];
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

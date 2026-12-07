@@ -12,7 +12,7 @@ const base: ImageGenFormProps = {
 describe('the image generation panel in Files', () => {
   it('not offered: one plain reason, the controls and Generate disabled', () => {
     const html = renderToStaticMarkup(<ImageGenForm {...base} />);
-    expect(html).toContain("Image generation isn&#x27;t set up yet. Ask your companion or see docs/CONFIGURATION.md → imagegen.");
+    expect(html).toContain('Picture making needs a provider and its key.');
     expect(html).toMatch(/<textarea[^>]*disabled/);
     expect(html).toMatch(/<button type="submit" class="fl-btn fl-btn-primary hearth-press" disabled="">Generate<\/button>/);
     expect(html).toContain('fl-plate');

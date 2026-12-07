@@ -1,6 +1,7 @@
 // WebSocket message protocol — the contract between frontend and backend
 
 import type { Message, Thread, Canvas, PresenceStatus, ThreadSummary, SystemStatus, Section, Approval, MindStatus } from './types.js';
+import type { VoiceEndReason } from './voice-end.js';
 
 // --- Command system ---
 
@@ -22,9 +23,9 @@ export type ClientMessage =
   | { type: 'read'; threadId: string; beforeId: string }
   | { type: 'switch_thread'; threadId: string }
   | { type: 'create_thread'; name: string; threadType: 'named' }
-  | { type: 'voice_start' }
-  | { type: 'voice_audio'; data: string }
-  | { type: 'voice_stop' }
+  | { type: 'voice_start'; recordingId?: string }
+  | { type: 'voice_audio'; data: string; recordingId?: string }
+  | { type: 'voice_stop'; recordingId?: string }
   | { type: 'voice_interrupt' }
   | { type: 'voice_mode'; enabled: boolean }
   | { type: 'sync'; lastSeenSequence: number; threadId: string }
@@ -65,7 +66,7 @@ export type ServerMessage =
   | { type: 'voice_audio'; data: string }
   | { type: 'voice_transcript'; text: string }
   | { type: 'voice_mode_ack'; enabled: boolean }
-  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; prosody?: Record<string, number> }
+  | { type: 'transcription_status'; status: 'processing' | 'complete' | 'error'; text?: string; error?: string; reason?: VoiceEndReason; recordingId?: string; prosody?: Record<string, number> }
   | { type: 'tts_start'; messageId: string }
   | { type: 'tts_audio'; messageId: string; data: string; final: boolean }
   | { type: 'tts_end'; messageId: string }

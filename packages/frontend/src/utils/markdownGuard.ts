@@ -1,0 +1,130 @@
+// marked (and the DOM that DOMPurify builds afterwards) recurse once per nested list or blockquote, so a short message
+// that stacks thousands of markers ("* " x 2000, "> " x 4000, "1. " x 2000) overflows the stack. This guard makes one
+// linear pass over the text and, on a line that stacks more than MAX_CONTAINER_DEPTH markers, neutralises the first
+// marker over the limit so the rest of that line draws as ordinary text. Anything else comes back as the very same
+// string.
+//
+// The guard does not try to know which lines marked will treat as code or raw HTML (that is marked's whole block
+// grammar). It neutralises every such line, and renderMarkdown then puts back what it touched inside any code or HTML
+// token, so a neutralised marker can never show up in code.
+
+export const MAX_CONTAINER_DEPTH = 24;
+
+const isBlank = (c: number) => c === 32 || c === 9;
+const isDigit = (c: number) => c >= 48 && c <= 57;
+
+// A line made only of one repeated rule character ("* * *", "- - - -", "_ _ _"), three or more times, is a horizontal
+// rule: marked draws it flat, so it is left alone however long it is.
+function isHorizontalRule(text: string, from: number, to: number): boolean {
+  let ch = 0;
+  let n = 0;
+  for (let i = from; i < to; i++) {
+    const c = text.charCodeAt(i);
+    if (isBlank(c)) continue;
+    if (c !== 42 && c !== 45 && c !== 95) return false;
+    if (ch === 0) ch = c;
+    else if (c !== ch) return false;
+    n++;
+  }
+  return n >= 3;
+}
+
+/** Index where a backslash must go to neutralise the first marker over the limit, or -1. */
+function scanLine(text: string, s: number, e: number): number {
+  let i = s;
+  while (i < e && isBlank(text.charCodeAt(i))) i++;
+  if (i >= e) return -1;
+  const first = text.charCodeAt(i);
+  if ((first === 42 || first === 45) && isHorizontalRule(text, i, e)) return -1;
+  let depth = 0;
+  while (i < e) {
+    const c = text.charCodeAt(i);
+    let next = -1; // index after this marker's own characters
+    let at = i; // where a backslash goes
+    if (c === 62) {
+      next = i + 1;
+    } else if (c === 42 || c === 45 || c === 43) {
+      if (i + 1 >= e || isBlank(text.charCodeAt(i + 1))) next = i + 1;
+    } else if (isDigit(c)) {
+      let j = i;
+      while (j < e && j - i < 10 && isDigit(text.charCodeAt(j))) j++;
+      const p = text.charCodeAt(j);
+      if (j < e && j - i <= 9 && (p === 46 || p === 41) && (j + 1 >= e || isBlank(text.charCodeAt(j + 1)))) {
+        next = j + 1;
+        at = j; // "1\." escapes; "\1." would not
+      }
+    }
+    if (next < 0) break;
+    if (++depth > MAX_CONTAINER_DEPTH) return at;
+    i = next;
+    while (i < e && isBlank(text.charCodeAt(i))) i++;
+  }
+  return -1;
+}
+
+/** Indexes in the text that need a backslash in front of them (a marker over the nesting limit), or null for none. */
+export function planGuard(text: string): number[] | null {
+  if (!text) return null;
+  const n = text.length;
+  const ins: number[] = [];
+  let nl = text.indexOf('\n');
+  let cr = text.indexOf('\r');
+  let s = 0;
+  for (;;) {
+    if (nl >= 0 && nl < s) nl = text.indexOf('\n', s);
+    if (cr >= 0 && cr < s) cr = text.indexOf('\r', s);
+    let e = n;
+    if (nl >= 0 && nl < e) e = nl;
+    if (cr >= 0 && cr < e) e = cr;
+    const at = scanLine(text, s, e);
+    if (at >= 0) ins.push(at);
+    if (e >= n) break;
+    s = text.charCodeAt(e) === 13 && text.charCodeAt(e + 1) === 10 ? e + 2 : e + 1;
+  }
+  return ins.length === 0 ? null : ins;
+}
+
+/** Build the text with `before` put in front of each index in `ins`. */
+function applyPlan(text: string, ins: number[], before: string): string {
+  const parts: string[] = [];
+  let copied = 0;
+  for (const p of ins) {
+    parts.push(text.slice(copied, p), before);
+    copied = p;
+  }
+  parts.push(text.slice(copied));
+  return parts.join('');
+}
+
+export interface RenderGuard {
+  /** The text to lex: a numeric character reference (below) stands in front of each marker over the limit. */
+  text: string;
+  /** Turn the stand-in back into nothing (inside code, raw HTML and link addresses that is the original text). */
+  restore(s: string): string;
+}
+
+const REFERENCE = /&#(\d{1,7});/g;
+
+/**
+ * A backslash before each marker over the limit, written as a character reference that is not in the text, so that after
+ * lexing anything inside code, raw HTML or a link address can be put back exactly as written and the rest drawn as
+ * plain characters. (A reference is part of the surrounding text for marked; a lone symbol is not, and made some
+ * messages ten times slower.) The number is the smallest from 8260 up that the message does not use itself, so it can
+ * never run out. Null when the message needs no change.
+ */
+export function guardForRender(text: string): RenderGuard | null {
+  const ins = planGuard(text);
+  if (!ins) return null;
+  const used = new Set<number>();
+  for (const m of text.matchAll(REFERENCE)) used.add(Number(m[1]));
+  let id = 8260;
+  while (used.has(id)) id++;
+  const standIn = `&#${id}`;
+  // Only the exact reference the guard inserted is removed. It always keeps its ";": it stands before a marker at the
+  // start of a line, never at the end of an address, so nothing of marked's can trim it.
+  const re = new RegExp(`&#${id};`, 'g');
+  return {
+    text: applyPlan(text, ins, `${standIn};`),
+    restore: (s) => (s ? s.replace(re, '') : s),
+  };
+}

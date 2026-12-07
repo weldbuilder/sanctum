@@ -2,14 +2,15 @@
 import React from 'react';
 import { Eyebrow, Group, TextField, ToggleRow } from './primitives';
 import { ChannelsSection } from './ChannelsSection';
-import { PREFS_CSS, PrefsSaveBar, usePreferences } from './prefsShared';
+import { PREFS_CSS, PrefsPending, PrefsSaveBar, usePreferences } from './prefsShared';
 
 export function ChannelsTab({ base, onOpenLogs }: { base: string; onOpenLogs?: (q: string) => void }) {
-  const { draft, patchDraft, patchImmediate, saveAll, saveStatus, saveError, dirty } = usePreferences(base);
+  const { draft, patchDraft, patchImmediate, saveAll, saveStatus, saveError, dirty, notSetUp } = usePreferences(base);
   return (
     <div className="prefs-section">
       <style>{PREFS_CSS}</style>
       <ChannelsSection base={base} onOpenLogs={onOpenLogs} />
+      {!draft && notSetUp && <PrefsPending notSetUp />}
       {draft && (
         <>
           <Eyebrow label="voice" />
