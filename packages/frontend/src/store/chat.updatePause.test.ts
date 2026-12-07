@@ -26,7 +26,10 @@ beforeEach(() => {
   vi.stubGlobal('document', { hidden: false });
   vi.stubGlobal('requestAnimationFrame', () => 1);
   vi.stubGlobal('cancelAnimationFrame', () => {});
+  vi.stubGlobal('fetch', () => Promise.resolve({ ok: false, json: async () => null }));
 });
+/** The server has accepted this socket: only then does the app send a message on it. */
+const admit = () => FakeSocket.last.onmessage!({ data: JSON.stringify({ type: 'connected', threads: [], activeThreadId: null, commands: [] }) });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('a message the server refused during an update', () => {
@@ -34,6 +37,7 @@ describe('a message the server refused during an update', () => {
     vi.resetModules();
     const { useChatStore } = await import('./chat');
     useChatStore.getState().connect();
+    admit();
     const att = { fileId: 'f1', filename: 'a.png', contentType: 'image' as const, url: '/api/files/f1' };
     useChatStore.getState().send({ type: 'message', threadId: 't1', content: 'half a long thought', contentType: 'text', metadata: { attachments: [att] } } as never);
     FakeSocket.last.onmessage!({ data: JSON.stringify({ type: 'error', code: 'update_running', message: 'An update is being installed, so new messages are paused for a minute or two.' }) });
@@ -48,6 +52,7 @@ describe('a message the server refused during an update', () => {
     vi.resetModules();
     const { useChatStore } = await import('./chat');
     useChatStore.getState().connect();
+    admit();
     FakeSocket.last.onmessage!({ data: JSON.stringify({ type: 'error', code: 'boom', message: 'nope' }) });
     expect(useChatStore.getState().refusedDraft).toBeNull();
     expect(useChatStore.getState().lastError).toEqual({ code: 'boom', message: 'nope' });
@@ -69,6 +74,7 @@ describe('the race: send, type the next draft, then the refusal arrives', () => 
     vi.resetModules();
     const { useChatStore } = await import('./chat');
     useChatStore.getState().connect();
+    admit();
     const a1 = { fileId: 'f1', filename: 'a.png', contentType: 'image' as const, url: '/api/files/f1' };
     const a2 = { fileId: 'f2', filename: 'b.png', contentType: 'image' as const, url: '/api/files/f2' };
     useChatStore.getState().send({ type: 'message', threadId: 't1', content: 'first message', contentType: 'text', metadata: { attachments: [a1] } } as never);

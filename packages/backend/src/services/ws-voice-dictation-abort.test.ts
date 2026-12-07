@@ -45,7 +45,7 @@ beforeAll(async () => {
   vi.spyOn(console, 'log').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {}); vi.spyOn(console, 'error').mockImplementation(() => {});
   process.env.AUTH_DEV_OPEN = 'true'; process.env.GROQ_API_KEY = 'stub-key-not-real';
   dir = mkdtempSync(join(tmpdir(), 'ws-abort-'));
-  loadConfig(join(dir, 'no-such-sanctum.yaml')); initDb(join(dir, 'sanctum.db'));
+  loadConfig(join(dir, 'no-such-sanctum.yaml')); initDb(':memory:'); // a file here stays open, and Windows cannot remove the folder under it
   provider = http.createServer((req, res) => {
     const held: Held = { res, closed: false, at: Date.now() };
     res.on('close', () => { if (!res.writableEnded) held.closed = true; }); // the request connection went away before an answer

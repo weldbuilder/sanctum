@@ -36,7 +36,7 @@ beforeAll(async () => {
   process.env.AUTH_DEV_OPEN = 'true'; // the local-dev switch: this test is about the text, not the login
   dir = mkdtempSync(join(tmpdir(), 'tts-text-'));
   loadConfig(join(dir, 'no-such.yaml'));
-  initDb(join(dir, 'sanctum.db'));
+  initDb(':memory:'); // a file here stays open, and Windows cannot remove the folder under it
   const app = express();
   app.use(express.json({ limit: '5mb' }));
   app.locals.voiceService = fakeVoice;
@@ -73,10 +73,12 @@ describe('POST /api/tts', () => {
     expect(spoken).toEqual(['hello']); // the block open at the cut is dropped, and what came after the cut never reaches the speech service
   });
   it('a message of a million marks is answered at once', async () => {
-    spoken.length = 0;
-    const t = performance.now();
-    const r = await post('hello ' + '*'.repeat(1_000_000) + ' hello');
-    expect(performance.now() - t).toBeLessThan(5000);
-    expect(r.status).toBe(200);
+    for (const marks of ['*'.repeat(1_000_000), '['.repeat(200_000)]) { // the second froze the old link regex for 18 s
+      spoken.length = 0;
+      const t = performance.now();
+      const r = await post('hello ' + marks + ' hello');
+      expect(performance.now() - t).toBeLessThan(5000);
+      expect(r.status).toBe(200);
+    }
   });
 });

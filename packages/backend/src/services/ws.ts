@@ -10,6 +10,7 @@ import type {
   Thread,
   ThreadSummary,
 } from '@sanctum/shared';
+import { SOCKET_REFUSED_CODE } from '@sanctum/shared';
 import {
   getDb,
   getWebSession,
@@ -73,6 +74,21 @@ function getAllowedOrigins(): string[] {
 
 const MAX_TEXT_MESSAGE_SIZE = 10 * 1024; // 10KB for text messages
 const MAX_VOICE_MESSAGE_SIZE = 512 * 1024; // 512KB for voice audio chunks
+/** One frame at most: twice the largest legitimate one (a 512 KB voice chunk), so a frame the app refuses still gets its reply; a bigger one closes the socket with 1009. */
+export const WS_MAX_PAYLOAD_BYTES = 2 * MAX_VOICE_MESSAGE_SIZE;
+/** A socket refusing frames is told at most once per this many ms per kind of refusal; a flood of frames must not draw a flood of replies. */
+export const RATE_LIMITED_REPLY_MS = 1000;
+
+/** Open sockets one person may hold (per registry); the 13th is refused with 1013 and never registered, so a reconnect loop or a stolen cookie cannot grow the server's sockets. */
+export const MAX_SOCKETS_PER_USER = 12;
+/** Why the 13th is refused (close code SOCKET_REFUSED_CODE). Plain words; the rooms app words its own sentence from the code. */
+export const SOCKET_REFUSED_REASON = 'Too many windows are open';
+/** Patience before a silent socket is ended to make room at the cap: the phone's own liveness check gives the same 8 s, and when in doubt the newcomer is refused, not a live window ended. */
+export const SOCKET_PROBE_MS = 8000;
+/** The numbers read at run time; only tests change them. */
+export const socketTuning = { probeMs: SOCKET_PROBE_MS };
+/** Newcomers that may wait for a probe at the same time, per registry. Past this a newcomer is refused at once, so a flood of connections holds nothing. */
+export const MAX_WAITING_NEWCOMERS = 4;
 const COOKIE_NAME = 'sanctum_session';
 
 interface ExtendedWebSocket extends WebSocket {
@@ -86,6 +102,10 @@ interface ExtendedWebSocket extends WebSocket {
   messageCount: number;
   messageWindowStart: number;
   prosodyAbort: AbortController | null;
+  /** When the heartbeat last pinged this socket; with `isAlive` false it says how long the socket has been silent. */
+  pingedAt: number;
+  /** When each kind of refusal (an error code) was last answered on this socket, for RATE_LIMITED_REPLY_MS. */
+  refusedAt: Map<string, number>;
   /** Tenant mode: the tenant this socket was upgraded for. Set once at connection, never reassigned. */
   tenant?: TenantRuntime;
 }
@@ -125,6 +145,87 @@ class ConnectionRegistry {
         this.connections.delete(userId);
       }
     }
+  }
+
+  /** Sockets of this user that count against the cap: the open ones. A socket that is closing has already given its place up. */
+  countOpen(userId: string): number {
+    let n = 0;
+    for (const ws of this.connections.get(userId) ?? []) if (ws.readyState === WebSocket.OPEN) n++;
+    return n;
+  }
+
+  /**
+   * Terminate this user's sockets that the ordinary heartbeat has been waiting on (pinged, no pong) for at least socketTuning.probeMs and that
+   * hold no open recording, and free their slots at once. Only the heartbeat's own flags are read; a probe never sets them.
+   */
+  reapGhosts(userId: string): void {
+    for (const ws of this.connections.get(userId) ?? []) {
+      if (ws.isAlive || Date.now() - ws.pingedAt < socketTuning.probeMs || ws.voice.open) continue;
+      ws.terminate();
+    }
+  }
+
+  /** Is there a free place for this user? A plain count: nothing is ended to answer it. */
+  hasRoom(userId: string): boolean {
+    return this.countOpen(userId) < MAX_SOCKETS_PER_USER;
+  }
+
+  private probing: Promise<void> | null = null;
+  private waiting = 0;
+  /**
+   * Ping every open socket of this user that holds no recording (a recording's socket is never pinged or ended for this). Resolves as soon as
+   * every one has answered, or after socketTuning.probeMs, when the ones still silent are terminated and their places freed. One probe at a time
+   * per registry; a crowd of connections arriving together shares it. It keeps its own list and listeners: the heartbeat's flags are not used.
+   */
+  probe(userId: string): Promise<void> {
+    if (this.probing) return this.probing;
+    const pending = new Set<ExtendedWebSocket>();
+    for (const ws of this.connections.get(userId) ?? []) if (ws.readyState === WebSocket.OPEN && !ws.voice.open) pending.add(ws);
+    if (pending.size === 0) return Promise.resolve();
+    this.probing = new Promise<void>((ok) => {
+      const cleanups: Array<() => void> = [];
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (): void => {
+        if (timer) clearTimeout(timer);
+        for (const c of cleanups) c();
+        for (const ws of pending) {
+          // Still silent, and still holds no recording (one may have started meanwhile).
+          if (ws.voice.open) continue;
+          ws.terminate();
+        }
+        this.probing = null;
+        ok();
+      };
+      for (const ws of [...pending]) {
+        const answered = (): void => { pending.delete(ws); if (pending.size === 0) finish(); };
+        // Any sign of life counts: a pong, or any frame the socket sent (a busy link may deliver one before the other), or it closing.
+        ws.once('pong', answered);
+        ws.once('message', answered);
+        ws.once('close', answered);
+        cleanups.push(() => { ws.off('pong', answered); ws.off('message', answered); ws.off('close', answered); });
+        ws.ping();
+      }
+      timer = setTimeout(finish, socketTuning.probeMs);
+      timer.unref?.();
+    });
+    return this.probing;
+  }
+
+  /**
+   * A place for a newcomer: at once if one is free. Only when the places are full is anything ended: first the sockets the heartbeat has already
+   * waited on for the patience, then (if the newcomer may wait) the ones that stay silent through a probe. A newcomer that gives up (`abort`)
+   * frees its waiting place at once.
+   */
+  async admit(userId: string, abort: AbortSignal): Promise<boolean> {
+    this.reapGhosts(userId);
+    if (this.hasRoom(userId)) return true;
+    if (this.waiting >= MAX_WAITING_NEWCOMERS) return false;
+    this.waiting++;
+    let released = false;
+    const release = (): void => { if (!released) { released = true; this.waiting--; } };
+    abort.addEventListener('abort', release, { once: true });
+    try { await this.probe(userId); } finally { release(); abort.removeEventListener('abort', release); }
+    return this.hasRoom(userId);
   }
 
   touchUserActivity(): void {
@@ -174,9 +275,7 @@ class ConnectionRegistry {
 
   getCount(): number {
     let count = 0;
-    for (const connections of this.connections.values()) {
-      count += connections.size;
-    }
+    for (const userId of this.connections.keys()) count += this.countOpen(userId);
     return count;
   }
 
@@ -185,8 +284,7 @@ class ConnectionRegistry {
   }
 
   isUserConnected(): boolean {
-    const userConns = this.connections.get('user');
-    return !!userConns && userConns.size > 0;
+    return this.countOpen('user') > 0;
   }
 
   getLastUserActivity(): Date {
@@ -231,6 +329,8 @@ const reg = (): ConnectionRegistry => registryLocal.get();
 class RegistryFacade {
   add(userId: string, ws: ExtendedWebSocket): void { reg().add(userId, ws); }
   remove(userId: string, ws: ExtendedWebSocket): void { reg().remove(userId, ws); }
+  hasRoom(userId: string): boolean { return reg().hasRoom(userId); }
+  admit(userId: string, abort: AbortSignal): Promise<boolean> { return reg().admit(userId, abort); }
   touchUserActivity(): void { reg().touchUserActivity(); }
   touchUserWebActivity(): void { reg().touchUserWebActivity(); }
   minutesSinceLastUserWebActivity(): number { return reg().minutesSinceLastUserWebActivity(); }
@@ -256,6 +356,18 @@ function threadsToSummaries(threads: Thread[]): ThreadSummary[] {
 function sendError(ws: WebSocket, code: string, message: string): void {
   const msg: ServerMessage = { type: 'error', code, message };
   ws.send(JSON.stringify(msg));
+}
+
+/** End a socket that was accepted only to be turned away: code 1013 and a plain reason, and nothing more from it. */
+const refuseSocket = (ws: WebSocket): void => { ws.on('error', () => {}); ws.close(SOCKET_REFUSED_CODE, SOCKET_REFUSED_REASON); };
+
+/** Answer a REFUSED frame: at most one reply per RATE_LIMITED_REPLY_MS per code on this socket; any other refused frame is dropped silently. */
+function refuseFrame(ws: ExtendedWebSocket, code: string, message: string): void {
+  const now = Date.now();
+  const last = ws.refusedAt.get(code);
+  if (last !== undefined && now - last < RATE_LIMITED_REPLY_MS) return;
+  ws.refusedAt.set(code, now);
+  if (ws.readyState === WebSocket.OPEN) sendError(ws, code, message);
 }
 
 // Per tenant in tenant mode (each tenant's own keys); the one module value otherwise.
@@ -286,7 +398,7 @@ export function setGatewayServices(services: GatewayServices): void {
 }
 
 export function createWebSocketServer(server: HTTPServer, agentService?: AgentService, orchestratorParam?: Orchestrator): WebSocketServer {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_MAX_PAYLOAD_BYTES });
   // (Tenant mode: no process-level agent; each connection uses its own tenant's, below.)
   const processAgent = tenancyEnabled() ? null : (agentService ?? new AgentService());
 
@@ -378,9 +490,28 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
       }
     }
 
-    wss.handleUpgrade(request, socket, head, (ws) => {
-      wss.emit('connection', ws, request);
-    });
+    // The place is decided BEFORE the handshake completes: a newcomer that has to wait for the probe stays "connecting" (it cannot send anything,
+    // and does not look connected) and then either gets its place or is told 1013. A refused socket is accepted only to be closed with that code.
+    const proceed = (ok: boolean): void => {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        if (ok) wss.emit('connection', ws, request);
+        else refuseSocket(ws);
+      });
+    };
+    if (registry.hasRoom('user')) { proceed(true); return; }
+    const gone = new AbortController();
+    // A compliant client sends nothing before the 101, so any byte from a waiting newcomer ends it (and frees its waiting place) at once: that also
+    // bounds what a misbehaving one can make the server read to a single chunk. Listening also lets a hang-up (FIN or RST) be seen: an upgraded
+    // socket is otherwise not read until the handshake completes, and the http server keeps its half open after a FIN, so end it ourselves.
+    const hangUp = (): void => { gone.abort(); socket.destroy(); };
+    const onClose = (): void => gone.abort();
+    const settle = (): void => { socket.off('data', hangUp); socket.off('end', hangUp); socket.off('close', onClose); };
+    socket.once('close', onClose);
+    socket.on('end', hangUp);
+    socket.on('data', hangUp);
+    socket.on('error', () => {});
+    if (head.length > 0) { hangUp(); return; }
+    void registry.admit('user', gone.signal).then((ok) => { settle(); if (!socket.destroyed) proceed(ok); }, () => { settle(); socket.destroy(); });
   }
 
   // Connection handler (tenant mode: entered as the tenant the upgrade resolved, whatever store the handshake callback runs in)
@@ -398,8 +529,11 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     // Tenant mode: this tenant's own orchestrator (the createWebSocketServer parameter is the process's, absent in tenant mode).
     const orchestrator = (rt ? rt.services.orchestrator : orchestratorParam) as Orchestrator | undefined;
     extWs.isAlive = true;
-    if (rt) extWs.tenant = rt;
     extWs.userId = 'user';
+    // The place was decided at the upgrade. Two upgrades that were both told yes in the same instant can still arrive here with only one place
+    // left: the later one is refused here, so the cap holds however connections interleave.
+    if (!registry.hasRoom(extWs.userId)) { refuseSocket(extWs); return; }
+    if (rt) extWs.tenant = rt;
     extWs.voiceModeEnabled = false;
     extWs.voice = bindVoiceRecording(extWs); // ends and frees itself on close and error
     extWs.userAgent = request.headers['user-agent'] || '';
@@ -408,6 +542,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
     extWs.messageCount = 0;
     extWs.messageWindowStart = Date.now();
     extWs.prosodyAbort = null;
+    extWs.refusedAt = new Map();
+
+    extWs.pingedAt = 0;
 
     registry.add(extWs.userId, extWs);
 
@@ -437,6 +574,17 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
       extWs.isAlive = true;
     });
 
+    // The general allowance: 120 frames in a minute (a fixed window). False when this frame is over it.
+    const countGeneral = (): boolean => {
+      const now = Date.now();
+      if (now - extWs.messageWindowStart > 60000) {
+        extWs.messageCount = 0;
+        extWs.messageWindowStart = now;
+      }
+      extWs.messageCount++;
+      return extWs.messageCount <= 120;
+    };
+
     // Message handler
     extWs.on('message', bind(async (data: Buffer) => {
       try {
@@ -449,7 +597,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
           msgType = peek?.type;
           peekId = peek?.recordingId;
         } catch {
-          sendError(extWs, 'invalid_message', 'Invalid JSON');
+          // Not JSON: counted like any other frame (a flood of them is limited), and answered at most once a second.
+          if (!countGeneral()) refuseFrame(extWs, 'rate_limited', 'Too many messages');
+          else refuseFrame(extWs, 'invalid_message', 'Invalid JSON');
           return;
         }
 
@@ -473,7 +623,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
             // The open recording is missing frames now: a few are dropped, past that it ends with the true reason. Either way that is
             // the whole answer for an audio frame (no second 'rate_limited' on top).
             if (msgType === 'voice_audio' && extWs.voice.refusedForRate() !== 'none') return;
-            sendError(extWs, 'rate_limited', 'Too many messages');
+            refuseFrame(extWs, 'rate_limited', 'Too many messages');
             return;
           }
         }
@@ -483,26 +633,20 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
 
         // Rate limit (120 msgs/min, exempt system messages)
         if (msgType !== 'pong' && msgType !== 'visibility' && msgType !== 'voice_audio' && !stopsOpenRecording) {
-          const now = Date.now();
-          if (now - extWs.messageWindowStart > 60000) {
-            extWs.messageCount = 0;
-            extWs.messageWindowStart = now;
-          }
-          extWs.messageCount++;
-          if (extWs.messageCount > 120) {
-            sendError(extWs, 'rate_limited', 'Too many messages');
+          if (!countGeneral()) {
+            refuseFrame(extWs, 'rate_limited', 'Too many messages');
             return;
           }
         }
 
         const maxSize = msgType === 'voice_audio' ? MAX_VOICE_MESSAGE_SIZE : MAX_TEXT_MESSAGE_SIZE;
         if (data.length > maxSize) {
-          sendError(extWs, 'message_too_large', `Message exceeds ${maxSize / 1024}KB limit`);
+          refuseFrame(extWs, 'message_too_large', `Message exceeds ${maxSize / 1024}KB limit`);
           return;
         }
 
         const clientMsg = JSON.parse(rawMessage) as ClientMessage;
-        if (!clientMsg || typeof clientMsg !== 'object') { sendError(extWs, 'invalid_message', 'Invalid message'); return; }
+        if (!clientMsg || typeof clientMsg !== 'object') { refuseFrame(extWs, 'invalid_message', 'Invalid message'); return; }
 
         switch (clientMsg.type) {
           case 'ping':
@@ -656,7 +800,7 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
         }
       } catch (error) {
         console.error('Error processing WebSocket message:', error);
-        sendError(extWs, 'invalid_message', 'Invalid message format');
+        refuseFrame(extWs, 'invalid_message', 'Invalid message format');
       }
     }));
 
@@ -677,10 +821,9 @@ export function createWebSocketServer(server: HTTPServer, agentService?: AgentSe
   const heartbeatInterval = setInterval(() => {
     wss.clients.forEach((ws) => {
       const extWs = ws as ExtendedWebSocket;
-      if (!extWs.isAlive) {
-        return extWs.terminate();
-      }
+      if (!extWs.isAlive) return extWs.terminate();
       extWs.isAlive = false;
+      extWs.pingedAt = Date.now();
       extWs.ping();
     });
   }, 30000);

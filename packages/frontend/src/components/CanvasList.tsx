@@ -6,6 +6,8 @@
  */
 import React, { useMemo, useState } from 'react';
 import { HearthSelect } from './hearth';
+import { htmlToPlainText } from '../utils/htmlStrip';
+import { replaceMarkdownLinks } from '../utils/markdownLinks';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -45,12 +47,10 @@ export function noteExcerpt(note: CanvasMeta, max = 220): string {
   const raw = note.content ?? '';
   const type = note.content_type ?? 'markdown';
   if (type === 'code') return raw.split('\n').slice(0, 5).join('\n');
-  let text = type === 'html' ? raw.replace(/<style[\s\S]*?<\/style>|<script[\s\S]*?<\/script>/gi, ' ').replace(/<[^>]+>/g, ' ') : raw;
+  let text = type === 'html' ? htmlToPlainText(raw) : raw;
   if (type === 'markdown') {
-    text = text
-      .replace(/```[\s\S]*?```/g, ' ')
-      .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // Pictures and links are stripped by a scan: the regexes this replaced re-read the text from every "[" and froze the page on a long run of them.
+    text = replaceMarkdownLinks(replaceMarkdownLinks(text.replace(/```[\s\S]*?```/g, ' '), true), false)
       .split('\n')
       .map(l => l.replace(/^\s{0,3}(#{1,6}\s+|>\s?|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, ''))
       .filter((l, i) => !(i === 0 && l.trim().toLowerCase() === note.title.trim().toLowerCase()))

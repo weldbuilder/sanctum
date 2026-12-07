@@ -3,6 +3,9 @@
 import type { Message, Thread, Canvas, PresenceStatus, ThreadSummary, SystemStatus, Section, Approval, MindStatus } from './types.js';
 import type { VoiceEndReason } from './voice-end.js';
 
+/** The close code the server ends a person's 13th open socket with; the rooms app reads it to back off and say why. */
+export const SOCKET_REFUSED_CODE = 1013;
+
 // --- Command system ---
 
 export interface CommandRegistryEntry {

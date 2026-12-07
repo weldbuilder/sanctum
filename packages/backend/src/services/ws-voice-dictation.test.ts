@@ -65,7 +65,7 @@ beforeAll(async () => {
   process.env.AUTH_DEV_OPEN = 'true';
   dir = mkdtempSync(join(tmpdir(), 'ws-voice-'));
   loadConfig(join(dir, 'no-such-sanctum.yaml')); // the defaults
-  initDb(join(dir, 'sanctum.db'));
+  initDb(':memory:'); // a file here stays open, and Windows cannot remove the folder under it
   setVoiceService(fakeVoice);
   server = http.createServer();
   createWebSocketServer(server, fakeAgent as never);

@@ -15,6 +15,7 @@ export type { PendingAttachment };
 // ─── BASE URL — match SettingsView ───────────────────────────────────────────
 import { BASE, COMPANION_PREFIX, storageKey } from '../lib/base';
 import { EXPLORE_PREFILL_KEY } from './onboarding/onboardingState';
+import { watchNoticeReserve } from '../lib/noticeReserve';
 
 function derivedContentType(mimeType: string): 'image' | 'audio' | 'file' {
   if (mimeType.startsWith('image/')) return 'image';
@@ -282,6 +283,9 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
   const { companion_name: companionName } = useIdentity();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  // The notice strip is real space the message list reserves (see lib/noticeReserve).
+  useEffect(() => (composerRef.current ? watchNoticeReserve(composerRef.current) : undefined), []);
   const [hasText, setHasText] = useState(false);
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -734,6 +738,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
 
   return (
     <div
+      ref={composerRef}
       className={`composer${dragOver ? ' drag-over' : ''}`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -748,7 +753,7 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
 
       {/* Upload error toast */}
       {uploadError && (
-        <div className="upload-error" role="alert">{uploadError}</div>
+        <div className="upload-error" role="alert" title={uploadError}><span>{uploadError}</span></div>
       )}
 
       {/* Pending attachments strip */}
@@ -859,13 +864,12 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
               </button>
             )}
 
-            {/* Voice recorder — only when not in pure stop mode */}
-            {buttonMode !== 'stop' && (
-              <VoiceRecorder
-                onTranscript={handleTranscript}
-                disabled={disabled}
-              />
-            )}
+            {/* Voice recorder — always mounted: unmounting it ends a recording in progress. In pure stop mode it draws nothing unless it is recording or waiting for words. */}
+            <VoiceRecorder
+              onTranscript={handleTranscript}
+              disabled={disabled}
+              hidden={buttonMode === 'stop'}
+            />
 
             {buttonMode === 'stop' ? (
               /* Pure Stop — empty composer while generating */
@@ -950,6 +954,15 @@ export function Composer({ onSend, onStop, isStreaming, disabled }: Props) {
           border: 1px solid rgba(192, 117, 109, 0.22);
           border-radius: 0.5rem;
           font-family: var(--font-body, 'Inter', sans-serif);
+        }
+        /* Two lines at most, so a freak long error never makes the strip (and the list's reserve for it) tall. On the
+           inner span, which has no padding: clipped at the notice's own padding, a third line's tops would show. */
+        .upload-error > span {
+          display: -webkit-box;
+          -webkit-box-orient: vertical;
+          -webkit-line-clamp: 2;
+          overflow: hidden; /* Safari 15 has no clip: it drops the next line and keeps this */
+          overflow: visible clip; /* not x: a glyph's edge hangs a pixel past the text box */
         }
 
         /* ─── Pending attachments strip ─── */

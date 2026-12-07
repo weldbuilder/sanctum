@@ -355,6 +355,7 @@ Every room still shows by default, including the Mind (it used to appear only on
 - `ui.hidden` is not inherited by tenants: each tenant starts with nothing hidden.
 
 Nothing to run or edit: the first start after updating needs no change.
+
 ---
 
 # Voice recordings have limits
@@ -365,6 +366,22 @@ A voice recording is now bounded on the server, so a stuck or runaway recording 
 - **Prosody that hangs.** If the prosody provider (Hume) is still working when the 300 seconds are up, the words are now posted without prosody, instead of the dictation being held for as long as the provider took.
 - **A dropped connection.** A recording interrupted by the connection dropping ends at once with a notice that it was lost, instead of silently vanishing. A transcription already running when a connection closes finishes and is posted.
 - **A dictation is posted once.** The rooms composer used to post the words a second time after the server had; it no longer does.
+
+---
+
+# Very long messages in the rooms thread
+
+A line that stacks more than 24 list or quote markers is now drawn with the extra markers as plain text, and a message the display library cannot parse is shown as plain text instead of crashing the rooms thread; every other message draws as before. The library is still slow on some inputs and this release does not change that: long runs of emphasis marks that never close (about 15 KB freezes the thread for two seconds) and some tangles of links and brackets (about 12 KB). The cure is drawing messages off the main thread with a time limit, which is not in this release.
+
+---
+
+# Limits on the connection, and recording through a reply
+
+- **Refused frames are answered once a second.** A connection over its allowance (120 messages a minute, the voice allowance, frame size, or text that is not JSON) is told at most once a second; the rest are dropped silently. Text that is not JSON now counts toward the 120 a minute.
+- **At most 12 connections per person.** The 13th is closed at once with code 1013, and the rooms app says so in its banner and retries after 10, 20, 30, then 60 seconds; only connections that show no sign of life for 8 seconds are ever ended to make room. The details are under "Limits on the connection itself" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+- **One frame is at most 1 MiB.** A larger one closes that connection (code 1009). Nothing the apps send is larger than 512 KB.
+- **A reply no longer ends a recording in the rooms app.** If a reply starts while you are recording (a message from another window, a wake, a scheduled turn), the recorder stays, with its stop square and timer beside Stop.
+- **Nothing to set.** See "Limits on the connection itself" in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ---
 

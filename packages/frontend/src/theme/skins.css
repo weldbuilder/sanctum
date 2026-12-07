@@ -394,3 +394,7 @@ body::after {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   }
 }
+
+/* The composer's notice strip (`.upload-error`: an upload error, the update-paused notice) is a solid plate in every skin, so a long unbroken word
+   (a MIME type or file name) wraps inside it instead of running out past its edge. Shared, so it holds for all seven skins including Crimson Velvet. */
+.upload-error { overflow-wrap: anywhere; }

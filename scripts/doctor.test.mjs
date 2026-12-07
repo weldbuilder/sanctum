@@ -390,7 +390,7 @@ describe('doctor: pictures and summaries', () => {
       const report = go(root);
       const [c] = find(report, 'phone layout');
       expect(c.status).toBe('INFO');
-      expect(c.message).toContain('packages/phone/build');
+      expect(c.message).toContain(path.join('packages', 'phone', 'build')); // doctor prints the path as this system writes it
       expect(lines(report, 'WARN')).toEqual([]);
       expect(lines(report, 'FAIL')).toEqual([]);
       expect(report.exitCode).toBe(0);

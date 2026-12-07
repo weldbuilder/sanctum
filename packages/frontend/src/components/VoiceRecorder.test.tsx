@@ -200,3 +200,45 @@ describe('VoiceRecorder', () => {
     expect(sent).toEqual([]);
   });
 });
+
+describe('VoiceRecorder hidden (a reply is streaming into an empty box)', () => {
+  const draws = () => findAll(view!.tree(), (e) => String(e.props.className ?? '').startsWith('vr-btn')).length;
+  const rehide = (hidden: boolean) => view!.rerender({ onTranscript: () => {}, hidden });
+
+  it('idle: draws nothing', () => {
+    rehide(true);
+    expect(draws()).toBe(0);
+    rehide(false);
+    expect(draws()).toBe(1);
+  });
+
+  it('recording when a reply starts: still drawn (stop square and timer), the recording is untouched, and the person can stop it', async () => {
+    await tap();
+    rehide(true);
+    expect(draws()).toBe(1);
+    expect(button().props['aria-label']).toBe('Stop recording');
+    expect(findAll(view!.tree(), (e) => e.props.className === 'vr-duration')).toHaveLength(1);
+    expect(types()).toEqual(['voice_start']); // nothing stopped it
+    expect(live()).toBe(1);
+    await tap();
+    expect(types()).toEqual(['voice_start', 'voice_stop']);
+    expect(live()).toBe(0);
+    expect(draws()).toBe(0); // and once it is idle again it goes quiet
+  });
+
+  it('waiting for the words when a reply starts: the spinner is still drawn', async () => {
+    await tap();
+    await tap();
+    setStore({ transcription: { status: 'processing', text: null, error: null, reason: null } });
+    rehide(true);
+    expect(draws()).toBe(1);
+    expect(button().props['aria-label']).toBe('Processing…');
+  });
+
+  it('the words that arrive while it is hidden still reach the composer', async () => {
+    const got: string[] = [];
+    view!.rerender({ onTranscript: (t: string) => got.push(t), hidden: true });
+    setStore({ transcription: { status: 'complete', text: 'hello from Echo', error: null, reason: null } });
+    expect(got).toEqual(['hello from Echo']);
+  });
+});
