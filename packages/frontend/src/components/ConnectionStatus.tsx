@@ -28,6 +28,12 @@ export function ConnectionStatus({ state, error, pendingCount, mind = null, iden
       <>
         <span className="conn-pip" />
         <span>{error.message}</span>
+        {pendingCount > 0 ? (
+          <>
+            <span className="mind-sep">·</span>
+            <span>{pendingCount} message{pendingCount !== 1 ? 's' : ''} queued</span>
+          </>
+        ) : null}
       </>
     );
     variant = 'error';
