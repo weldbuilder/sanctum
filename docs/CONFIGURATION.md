@@ -682,6 +682,33 @@ Upload a few pictures in the Files tab (References chip; or `POST /api/reference
 | --- | --- | --- |
 | `media.gif_rating` | `pg-13` | Giphy rating for the companion's `[gif:]` gifs: `g`, `pg`, `pg-13` or `r`. Telegram's `/gif` keeps its own `r`. |
 
+### The Screening Room
+
+There are no settings. In the phone layout's Screening app you load subtitles with a title and set the clock; your companion reads along with `res screening`. One screening is kept at a time (table `screenings`); subtitles come only from you (pasted, or an `.srt` or `.vtt` file) and are refused over 1 MB with a sentence. Nothing is fetched from the internet.
+
+The reads stop at the clock in code: no route or verb returns a cue that starts after the position. `since` also keeps a mark of where it last read to, and moves it only after a successful read, never past the clock.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /api/screening` | you (session) | the screening, or `null` |
+| `POST /api/screening/load` | you | `{title, subtitles}`: load subtitle text, paused at 0:00; replaces what was loaded (`413` over the cap, `400` with no timed cues) |
+| `POST /api/screening/clock` | you | `{action: "start" \| "pause" \| "seek", positionMs}` |
+| `DELETE /api/screening` | you | end the screening |
+| `GET /api/internal/screening` | companion (internal token) | the screening and its clock |
+| `GET /api/internal/screening/scene?lookbackMs=` | companion | what is on screen now and the lookback before it (default 90 s, at most 300 s) |
+| `GET /api/internal/screening/since` | companion | what was said since the last `since` read |
+| `POST /api/internal/screening/clock` | companion, behind the app-write gate | the same as yours |
+
+| `res` verb | Does |
+| --- | --- |
+| `res screening` | state: title, position, playing or paused |
+| `res screening scene [seconds]` | what is on screen now and the last few seconds |
+| `res screening since` | what was said since the last look |
+| `res screening start` / `pause` | the clock |
+| `res screening seek 42:10` | set the position (`m:ss`, `h:mm:ss` or seconds) |
+
+`res help screening` prints the same. Check-ins (your companion speaking up while you watch), following what your phone is playing and videos are not part of this step.
+
 ### Inline expression tags
 
 The companion can write `[image: a short visual description]`, `[selfie: scene]`, `[gif: a few words]`, `[sticker: name]` or `[voice]` / `[voice:playful|warm|calm]` inside a reply, on any harness, with no tool call. The app removes the tag from the stored (and live-streamed) text, then acts on it after the reply is stored:
