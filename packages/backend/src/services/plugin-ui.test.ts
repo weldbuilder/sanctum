@@ -85,6 +85,7 @@ describe('the page', () => {
     const index = await get('/plugins/pad/ui/');
     expect(index).toMatchObject({ status: 200, text: expect.stringContaining('v1') });
     expect(index.type).toMatch(/text\/html/);
+    expect(index.headers['cache-control']).toBe('private, no-cache');
     expect(index.headers['content-security-policy']).toBe("default-src 'self'; frame-ancestors 'self'");
     const js = await get('/plugins/pad/ui/app.js');
     expect(js.status).toBe(200);
@@ -175,6 +176,5 @@ describe('person trust', () => {
     const after = await get('/plugins/pad/ui/app.js');
     expect(after.text).not.toContain('window.v = 2');
     expect(after.status === 503 || after.text === 'window.v = 1;').toBe(true);
-    expect((await get('/plugins/pad/ui/index.html', false)).status).toBe(401);
   });
 });

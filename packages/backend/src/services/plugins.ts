@@ -1283,7 +1283,8 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
     // The page is framed by this app: the app's policy, with only frame-ancestors opened to the app itself.
     const csp = res.getHeader('content-security-policy');
     if (typeof csp === 'string') res.setHeader('Content-Security-Policy', csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'self'"));
-    res.sendFile(file, { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'Not found' }); });
+    res.setHeader('Cache-Control', 'private, no-cache'); // behind the session gate: a shared cache must not keep it
+    res.sendFile(file, { dotfiles: 'allow', cacheControl: false }, (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'Not found' }); });
   };
   return { dir: p.dir, reload, dispatch, serveUi };
 }
