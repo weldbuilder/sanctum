@@ -205,7 +205,7 @@ export function topicHelp(o: ToolHelpOptions, topic: string): string {
 }
 
 /** One line per topic: what exists and the verbs, with the help call for syntax.
- *  Rides every turn under rolling context, so it stays under about 1,000 characters. */
+ *  Rides every turn under rolling context, so it stays under about 900 characters. */
 export function shortToolList(o: ToolHelpOptions): string {
   const { SC } = o;
   const lines = [
@@ -219,7 +219,7 @@ export function shortToolList(o: ToolHelpOptions): string {
     `  ${SC} timer | routine | impulse | watch        reminders, scheduled wakes, one-shot and recurring triggers`,
     `  ${SC} pulse | failsafe                         awareness checks, inactivity escalation`,
     `  ${SC} identity status                          is my identity as the person ratified it?`,
-    `  ${SC} screening                                read ${o.userName}'s film along, never ahead of it`,
+    `  ${SC} screening                                read the film in step`,
   ];
   if (o.ccEnabled) lines.push(`  ${SC} cc <tool> '<json>'                        care log, cycle, routines, pets (tools: ${CC_TOOL_NAMES.join(', ')})`);
   if (o.browser) lines.push(`  ${SC} help browser                             browser tools (navigate, snapshot, click, type) in the shared tab`);
