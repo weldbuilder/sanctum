@@ -11,7 +11,8 @@ const { output } = await build({
   root,
   configFile: false,
   logLevel: 'error',
-  plugins: [svelte()],
+  // rootDir: the class-name hashes come from paths relative to it, so they do not depend on the working directory.
+  plugins: [svelte({ compilerOptions: { rootDir: root } })],
   build: {
     write: false,
     cssCodeSplit: false,
