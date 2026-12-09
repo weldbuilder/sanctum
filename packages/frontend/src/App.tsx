@@ -922,6 +922,9 @@ function AppShell() {
           font-size: 1rem;
         }
         .navlink-label { line-height: 1; }
+        /* A plugin's tab label is the plugin's to choose: one line, cut with an ellipsis at the row's edge (the padding and
+           negative margin keep descenders and the drawer's underline from being clipped by the overflow). */
+        .navlink[href*="/plugin/"] .navlink-label { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 0.25em; margin-bottom: -0.25em; }
 
         .nav-orb-dot {
           position: absolute;
