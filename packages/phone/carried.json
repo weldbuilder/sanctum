@@ -1,5 +1,5 @@
 {
- "note": "Every file under src/ is either carried from Aerie (path -> sha256 of Aerie's copy, cef48de) or written for Sanctum (sanctumOnly). headers.test.ts holds the first-line and second-line rules to this list. Files added in step 2 are hashed against Aerie's copy at d33f56d. components/MessageListFrame.tsx holds an element moved out of Aerie's App.tsx (its hash here is that of App.tsx at d33f56d).",
+ "note": "Every file under src/ is either carried from Aerie (path -> sha256 of Aerie's copy, cef48de) or written for Sanctum (sanctumOnly). headers.test.ts holds the first-line and second-line rules to this list. Files added in step 2 are hashed against Aerie's copy at d33f56d. components/MessageListFrame.tsx holds an element moved out of Aerie's App.tsx (its hash here is that of App.tsx at d33f56d). components/StoryShelfApp.tsx (the Story Shelf) is hashed against Aerie's copy at b7c7a50.",
  "carried": {
   "App.tsx": "95fe0436105ae02a52ee94f0ef3ed23631ae9f3a151b4099f21712099698e8ed",
   "aerie-shared/index.ts": "80457199a849b0f623f5fbab52680e6b3d1a9dff8e6e3f60bf12910bf679b63f",
@@ -60,6 +60,7 @@
   "components/ShortcodePalette.tsx": "6791bcdd094f1826d1796644024657e422cd90d9ae58ffb3ce50ea6561c80728",
   "components/Statuses.tsx": "b49e2e0085dfcaa9c5e1bcfc6ec00218f30dc66ef5d85f0fb242d291c3e2d9de",
   "components/StickerPicker.tsx": "d5565dfaee9808949250ec8de2e3d8fbc3159ce686834acd83bc506b7f5587ca",
+  "components/StoryShelfApp.tsx": "6483f2a5c60031402f8b8d2316c60c14d7d42616039f700be2e2ef41b48deca7",
   "components/StreamingReply.tsx": "a620df9681e306cdeaa64459b8afd31981cc036d27836de2adf06e33521a0ece",
   "components/ThreadSwitcher.tsx": "7545fdd2b01147da463dbf8ebacd62d4f2fbcc34e346b4b4c01b5963452af7b8",
   "components/Toggle.tsx": "db4c0552f809c24dcc6a62156c4f6e6825adba7015ef378f5b290f7e7ddba572",
@@ -245,6 +246,8 @@
   "lib/voice-lines.test.ts",
   "lib/voice-lines.ts",
   "lib/voice-status.test.ts",
-  "lib/voice-status.ts"
+  "lib/voice-status.ts",
+  "aerie/socket-story.test.ts",
+  "components/StoryShelfApp.test.tsx"
  ]
 }

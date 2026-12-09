@@ -203,7 +203,9 @@ export type ServerMessage =
   | { type: 'command_result'; name: string; success: boolean; data?: Record<string, unknown>; error?: string; display: 'toast' | 'silent' }
   /** The word beside the dot under the faces while a bell that has one is running; null is Home. `companions` names whose cards show it, or is empty for every companion's. */
   | { type: 'status_word'; word: string | null; companions: string[] }
-  | { type: 'statuses'; shared: StatusLine | null; companions: Record<string, StatusLine>; owner?: StatusLine | null };
+  | { type: 'statuses'; shared: StatusLine | null; companions: Record<string, StatusLine>; owner?: StatusLine | null }
+  // The Story Shelf changed. Re-read GET /api/story-shelf, and the open book if it is the one named.
+  | { type: 'story_update'; bookId: string | null };
 
 /** One status (services/statuses.ts on the house): a short line, an optional icon, who set it, and when it fades. */
 export interface StatusLine {

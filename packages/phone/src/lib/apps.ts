@@ -5,7 +5,7 @@
 
 import { useCallback } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { MessageSquare, Gamepad2, Settings } from 'lucide-react';
+import { MessageSquare, Gamepad2, LibraryBig, Settings } from 'lucide-react';
 import type { OsScreen } from '../App';
 
 export interface AppDef {
@@ -24,6 +24,8 @@ export const APPS: AppDef[] = [
   { id: 'messages', name: 'Messages', icon: MessageSquare, category: 'Companion', kind: 'screen', screen: 'messages', dock: true },
   { id: 'settings', name: 'Settings', icon: Settings, category: 'System', kind: 'modal', dock: true },
   { id: 'games', name: 'Games', icon: Gamepad2, category: 'Fun', kind: 'screen', screen: 'games', dock: true },
+  // The Story Shelf: books the companion writes and runs, and their person reads.
+  { id: 'shelf', name: 'The Shelf', icon: LibraryBig, category: 'Companion', kind: 'screen', screen: 'shelf' },
 ];
 
 /** The name an app shows under its icon. A house can rename an app it owns;
