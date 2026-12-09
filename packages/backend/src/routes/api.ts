@@ -330,10 +330,11 @@ router.get('/identity/avatar', (req, res) => {
   }
 });
 
-// ── Meals ───────────────────────────────────────────────────────────────────────
-// The Screening Room, the companion's door (`res screening`): reads, and the clock behind the write gate. See routes/screening.ts.
+// ── Screening Room ──────────────────────────────────────────────────────────────
+// The companion's door (`res screening`): reads, and the clock behind the write gate. See routes/screening.ts.
 router.use('/internal/screening', internalOnly, screeningInternalRouter);
 
+// ── Meals ───────────────────────────────────────────────────────────────────────
 // The companion's write path into the meal log (`res meal`). On the person's
 // say-so only; the receipt is a system line in the thread, and the Command
 // Center's care tracker shows the same row.
