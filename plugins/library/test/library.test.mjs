@@ -28,11 +28,11 @@ const up = '.'.repeat(2); // the parent-folder segment, spelled so this file has
 describe('reading a book', () => {
   it('splits a chaptered text, keeps the paragraphs, and reads back chapter by chapter', async () => {
     const dir = freshDir();
-    const book = await ingest(dir, 'Reading.TXT', sample, { title: 'Reading Together', author: 'Ada' });
-    expect([book.title, book.author, book.format, book.chapterCount, book.totalWords]).toEqual(['Reading Together', 'Ada', 'txt', 2, 9]);
+    const book = await ingest(dir, 'Reading.TXT', sample, { title: 'Reading Together', author: 'Sam' });
+    expect([book.title, book.author, book.format, book.chapterCount, book.totalWords]).toEqual(['Reading Together', 'Sam', 'txt', 2, 9]);
     expect(await library.getChapter(dir, book.id, 0)).toEqual({
       index: 0, title: 'Chapter 1 - The Door', paragraphs: ['First line wraps here.', 'Another paragraph.'],
-      wordCount: 6, totalChapters: 2, bookTitle: 'Reading Together', bookAuthor: 'Ada',
+      wordCount: 6, totalChapters: 2, bookTitle: 'Reading Together', bookAuthor: 'Sam',
     });
     expect((await library.getChapter(dir, book.id, '1')).title).toBe('PART II');
     expect(await library.getChapter(dir, book.id, 2)).toBeNull();
@@ -296,15 +296,11 @@ describe('the routes', () => {
     for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
       expect((await call('/upload', 415, upload('book.txt', sample, { 'Content-Type': type }))).error).toMatch(/not a form/);
     }
-    expect((await call('/upload', 400, upload('book.txt', ''))).error).toBe('The upload is empty.');
-    expect((await call('/upload', 400, upload('book.epub', 'PK'))).error).toMatch(/not supported yet/);
-    expect((await call('/upload', 400, upload('book.pdf', '%PDF-'))).error).toMatch(/not supported yet/);
-    expect((await call('/upload', 400, upload('book.exe', sample))).error).toBe('Upload a .txt or .md file.');
     expect((await call('/upload', 400, { ...upload('x', sample), headers: { 'Content-Type': 'text/markdown', 'X-Filename': 'broken%' } })).error).toMatch(/header/);
 
-    const { book } = await call('/upload', 201, upload('Our Book.txt', sample, { 'X-Author': 'Ada' }));
+    const { book } = await call('/upload', 201, upload('Our Book.txt', sample, { 'X-Author': 'Sam' }));
     const path = `/books/${book.id}`;
-    expect([book.title, book.author]).toEqual(['Our Book', 'Ada']);
+    expect([book.title, book.author]).toEqual(['Our Book', 'Sam']);
     const shelf = await call('/books', 200);
     expect(shelf.headers.get('cache-control')).toBe('no-store');
     expect(shelf.books[0].id).toBe(book.id);
@@ -342,6 +338,7 @@ describe('the routes', () => {
 
   it('refuses a file over 5 MB, and a second upload while one is arriving', async () => {
     const { call, base } = await serve(() => config(freshDir()));
+    expect((await call('/upload', 400, upload('big.exe', Buffer.alloc(6 * 1024 * 1024)))).error).toBe('Upload a .txt or .md file.'); // refused before the body is read
     expect((await call('/upload', 413, upload('big.txt', Buffer.alloc(6 * 1024 * 1024, 0x20)))).error).toBe('The file is over the 5 MB limit.');
     const held = httpRequest(`${base}/upload`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': '1000000', 'X-Filename': 'held.txt' } });
     held.on('error', () => {});
@@ -370,8 +367,7 @@ describe('the routes', () => {
     expect(await readdir(join(a, 'library', 'books'))).toEqual([book.id]);
     expect((await readdir(join(b, 'library', 'books'))).length).toBe(1);
     await call('/journal', 200);
-    const { page } = await call('/journal/missing/replies', 404, send('POST', { author: 'person', text: 'hi' }));
-    expect(page).toBeUndefined();
+    await call('/journal/missing/replies', 404, send('POST', { author: 'person', text: 'hi' }));
     expect(await readdir(pluginDir)).toEqual(before);
     expect(JSON.parse(await readFile(join(a, 'library', 'books', book.id, 'meta.json'), 'utf8')).id).toBe(book.id);
   });

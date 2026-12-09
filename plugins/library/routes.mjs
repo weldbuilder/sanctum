@@ -37,7 +37,8 @@ export default (api) => {
     const type = req.get('content-type')?.split(';', 1)[0].trim().toLowerCase();
     if (!type || formTypes.has(type)) return res.status(415).json({ error: 'Send the file itself as the body, not a form.' });
     try {
-      library.bookFormat(decodedHeader(req, 'X-Filename'));
+      res.locals.filename = decodedHeader(req, 'X-Filename');
+      library.bookFile(res.locals.filename);
     } catch (error) {
       return next(error);
     }
@@ -53,7 +54,7 @@ export default (api) => {
 
   router.post('/upload', textBook, oneUploadAtATime, api.express.raw({ type: '*/*', limit: UPLOAD_LIMIT }), route(async (req, res) => {
     const book = await library.ingestBook(dir(), {
-      filename: decodedHeader(req, 'X-Filename'),
+      filename: res.locals.filename,
       title: decodedHeader(req, 'X-Title'),
       author: decodedHeader(req, 'X-Author'),
       buffer: req.body,

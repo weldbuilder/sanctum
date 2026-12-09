@@ -238,18 +238,17 @@ function titleFromName(name) {
   return words.replace(/(^| )(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase()) || 'Untitled';
 }
 
-/** The book format of an upload name ("txt" or "md"), or a refusal that says what is accepted. */
-export function bookFormat(filename) {
-  const name = basename(cleanString(filename).replaceAll('\\', '/'));
+/** The cleaned file name and book format ("txt" or "md") of an upload, or a refusal that says what is accepted. */
+export function bookFile(filename) {
+  const name = limited(basename(cleanString(filename).replaceAll('\\', '/')), LIMITS.filename, 'file name', cleanLine);
   const format = extname(name).slice(1).toLowerCase();
-  if (format === 'txt' || format === 'md') return format;
+  if (format === 'txt' || format === 'md') return { name, format };
   if (format === 'epub' || format === 'pdf') throw libraryError(400, 'EPUB and PDF books are not supported yet. Upload a .txt or .md file.');
   throw libraryError(400, 'Upload a .txt or .md file.');
 }
 
 export async function ingestBook(dir, { filename, buffer, title, author }) {
-  const name = limited(basename(cleanString(filename).replaceAll('\\', '/')), LIMITS.filename, 'file name', cleanLine);
-  const format = bookFormat(filename);
+  const { name, format } = bookFile(filename);
   const bookTitle = limited(title, LIMITS.title, 'title', cleanLine);
   const bookAuthor = limited(author, LIMITS.title, 'author', cleanLine);
   if (!Buffer.isBuffer(buffer) || !buffer.length) throw libraryError(400, 'The upload is empty.');
