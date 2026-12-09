@@ -86,6 +86,11 @@ cors:
   origins: ["https://YOUR-COMPUTER.YOUR-TAILNET.ts.net"]
 ```
 
+**A phone-style layout.** **Settings → Look → Layout** offers two ways in: **Rooms**, the
+painted rooms, or **Phone**, a lock screen, a home screen and apps (at `/p/`). The choice
+follows you across devices. The phone layout has a mic in its message box for voice typing
+and a speaker button that reads a reply aloud; see **Voice** under Optional modules.
+
 **Always on, without your computer.** To run it on a small cloud box (about five dollars a month) with one command, private over Tailscale by default, or as a Docker image, see [docs/HOSTING.md](docs/HOSTING.md).
 
 ## Their home folder
@@ -129,6 +134,12 @@ time; setup switches the others off.
   counts as no.
 - **Built-in tools** they can write to when you allow it: reminders, a meal and care log,
   cycle tracking, notes and routines.
+- **Markers show what still needs setting up.** A small ring on a room or a Settings tab
+  means it is not finished; a filled dot means it is set up but not working right now.
+  Opening the room says what it needs in one line. `npm run doctor` prints the same in a
+  terminal.
+- **Hide what you don't use.** **Settings → Look → What shows** has one switch per room.
+  Nothing hides on its own.
 - **The only thing the app sends out on its own** is one update check every six hours.
   Turn it off with `updates.check: false` in `sanctum.yaml`.
 
@@ -143,6 +154,9 @@ Each is off until you turn it on.
   [docs/DISCORD-PLAN.md](docs/DISCORD-PLAN.md)
 - **Several people on one install**, each with their own login and companion:
   [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)
+- **Voice**, speak instead of typing, and hear replies. Voice typing needs only a Groq key
+  (`GROQ_API_KEY` in `.env`); a spoken voice needs ElevenLabs:
+  [docs/CONFIGURATION.md, "voice"](docs/CONFIGURATION.md#voice--spoken-audio)
 - **Pictures**, your companion makes images (Runware or Replicate) and can place them in a reply:
   [UPGRADE.md, "Pictures and companion-voiced summaries"](UPGRADE.md#pictures-and-companion-voiced-summaries)
 - **Summaries in your companion's own voice**, written by a model you choose:
@@ -214,5 +228,6 @@ PolyForm Noncommercial. Its fonts are listed in [THIRD-PARTY.md](THIRD-PARTY.md)
 ## Credits
 
 Began as a fork of [Resonant](https://github.com/codependentai/resonant) by Codependent AI
+(Apache-2.0). The phone layout carries code from [Aerie](https://github.com/match-stik/Aerie)
 (Apache-2.0). Built with the rolling-context core from Theora (Apache-2.0), DeepSeek
 Harness, the Codex CLI, Claude Code, Playwright MCP and neko.
