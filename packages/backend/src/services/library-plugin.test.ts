@@ -69,7 +69,7 @@ describe('the Library plugin, enabled', () => {
     expect(loadPlugins({ roots: [h.shipped] }).find((p) => p.id === 'library')?.warnings ?? []).toEqual([]);
     const { call, stop } = await start();
     const book = (await call('POST', '/library/upload', { ...session, 'content-type': 'application/octet-stream', 'x-filename': 'a.txt' }, 'Some words to read.')).body;
-    expect(book.book.title).toBe('a');
+    expect(book.book.title).toBe('A');
     expect((await call('GET', '/library/books', session)).body.books).toHaveLength(1);
     expect(readdirSync(join(dataDir, 'library', 'books'))).toEqual([book.book.id]);
     await stop();
