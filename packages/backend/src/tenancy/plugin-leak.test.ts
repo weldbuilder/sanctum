@@ -132,6 +132,6 @@ describe('a plugin in tenant mode', () => {
   });
 
   it("the shipped root of the repo is never written to by the tests", () => {
-    expect(readdirSync(join(PROJECT_ROOT, 'plugins')).sort()).toEqual(['hello']);
+    expect(readdirSync(join(PROJECT_ROOT, 'plugins')).sort()).toEqual(['hello', 'library']);
   });
 });

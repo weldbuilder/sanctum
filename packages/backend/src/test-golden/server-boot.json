@@ -5,6 +5,7 @@
     "[vector-cache] Loaded 0 vectors (0.0 MB)",
     "Database initialized",
     "[plugins] hello: enabled=false error=none",
+    "[plugins] library: enabled=false error=none",
     "Frontend build id: <ID>",
     "<FRONTEND>",
     "[Voice] Disabled via config.voice.enabled",
