@@ -177,4 +177,14 @@ describe('person trust', () => {
     expect(after.text).not.toContain('window.v = 2');
     expect(after.status === 503 || after.text === 'window.v = 1;').toBe(true);
   });
+
+  it('serves the ratified copy, not the live folder: a file changed in the copy is what comes out', async () => {
+    const dir = page('pad');
+    rmSync(join(dir, 'ui', 'link.txt'), { force: true });
+    const { get, post } = await start();
+    const plugins = async () => (await (await fetch(`http://127.0.0.1:${(server!.address() as AddressInfo).port}/api/plugins`, { headers: { 'x-session': 'yes' } })).json() as any).plugins;
+    expect((await post('/api/plugins/pad/ratify', { digest: (await plugins())[0].ratification.digest })).status).toBe(200);
+    writeFileSync(join((await plugins())[0].ratification.snapshot, 'ui', 'app.js'), 'window.v = "from the copy";');
+    expect((await get('/plugins/pad/ui/app.js')).text).toBe('window.v = "from the copy";');
+  });
 });
