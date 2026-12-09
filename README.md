@@ -177,6 +177,13 @@ Each is off until you turn it on.
 - **Voice**, speak instead of typing, and hear replies. Voice typing needs only a Groq key
   (`GROQ_API_KEY` in `.env`); a spoken voice needs ElevenLabs:
   [docs/CONFIGURATION.md, "voice"](docs/CONFIGURATION.md#voice--spoken-audio)
+- **A fallback brain**, a second model (OpenRouter, DeepSeek, a local server) that answers
+  when the main one is down, out of credit or rate limited, so your companion is not silent:
+  [docs/CONFIGURATION.md, "fallback"](docs/CONFIGURATION.md#fallback--the-brain-that-takes-over)
+- **Expression tags**, your companion can drop a picture, a selfie, a gif, a sticker or a
+  voice note into a reply by writing a short tag (`[image: ...]`, `[selfie: ...]`,
+  `[gif: ...]`, `[sticker: ...]`, `[voice]`). Each works only while its feature is on:
+  [docs/CONFIGURATION.md, "Inline expression tags"](docs/CONFIGURATION.md#inline-expression-tags)
 - **Pictures**, your companion makes images (Runware or Replicate) and can place them in a reply:
   [UPGRADE.md, "Pictures and companion-voiced summaries"](UPGRADE.md#pictures-and-companion-voiced-summaries)
 - **Summaries in your companion's own voice**, written by a model you choose:
