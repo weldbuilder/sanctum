@@ -521,6 +521,8 @@ describe('browser skill in the companion home', () => {
   const agents = readFileSync(dir('.agents/skills'), 'utf-8');
   it('is in both roots (Claude scans .claude/skills, dsh scans .agents/skills) and the copies are identical', () => {
     expect(agents).toBe(claude);
+    const shelf = (root) => readFileSync(fileURLToPath(new URL(`../companion-home/${root}/skills/story-shelf/SKILL.md`, import.meta.url)), 'utf-8');
+    expect(shelf('.agents')).toBe(shelf('.claude')); // the story-shelf skill's two copies
   });
   it('has the frontmatter hooks.ts scanSkills reads (name, one-line description) and a kebab-case name for dsh', () => {
     const fm = claude.match(/^---\n([\s\S]*?)\n---/)[1];

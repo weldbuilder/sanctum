@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: fewer events, dictation reasons.
+// Modified for Sanctum, 2026: fewer events, dictation reasons, shelf.
 // Aerie protocol types — mirrors packages/shared/src/{types,protocol}.ts.
 // Copied (not imported) so the phone package stays build-independent of the
 // shared workspace. Keep in sync with the backend contract. The toy road's

@@ -4,6 +4,7 @@
 //    per message was the price of knowing the tools exist);
 //  - the FULL reference, by topic, behind `res help <topic>` and in the
 //    first message of a resumed session.
+import { STORY_LIMITS } from '@sanctum/shared';
 import { CC_TOOL_NAMES } from '../routes/cc-mcp.js';
 import { TOOL_TOPICS, type ToolTopic } from './tool-topics.js';
 
@@ -170,7 +171,7 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       `  ${SC} shelf scene BOOK_ID scene.json          ({"text", "choices": ["label", ...]}: write the next scene)`,
       `  ${SC} shelf finish BOOK_ID                    (the story has ended; write the last scene first)`,
       `  Write the JSON file first (long text breaks a shell string). ${userName} taps Begin or makes a move, and a page turn`,
-      '  ([THE STORY SHELF — ...]) asks you for the scene: write it with `shelf scene`. At most 6 choices; one move per scene.',
+      `  ([THE STORY SHELF — ...]) asks you for the scene: write it with \`shelf scene\`. At most ${STORY_LIMITS.choices} choices; one move per scene.`,
       '  Read the story-shelf skill (.claude/skills/story-shelf/SKILL.md) before shelving a book.',
     ],
     tg: o.telegram ? [
