@@ -84,7 +84,9 @@ function role(value) {
   return value;
 }
 
+/** A line with none of the characters the passes act on, or one so long that the code spans alone would cost memory, is left as it is. */
 function stripInlineMarkdown(text) {
+  if (text.length > 50_000 || !/[`*_~\[\\]/.test(text)) return text;
   const code = [];
   return text
     .replace(/(?<!`)(`+)([^`]+)\1(?!`)/g, (_, ticks, value) => `\0${code.push(value.trim()) - 1}\0`)

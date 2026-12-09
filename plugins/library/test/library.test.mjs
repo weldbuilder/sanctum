@@ -49,6 +49,13 @@ describe('reading a book', () => {
     expect((await library.getChapter(dir, book.id, 1)).paragraphs).toEqual(['A smaller heading', 'One thought.', 'A second thought with x_y.']);
   });
 
+  it('strips the marks in an ordinary line and leaves a line over 50,000 characters as it is', async () => {
+    const dir = freshDir();
+    const long = `*${'a '.repeat(25_000)}*`;
+    const book = await ingest(dir, 'Notes.md', `# One\n\nA *short* line.\n\n${long}`);
+    expect((await library.getChapter(dir, book.id, 0)).paragraphs).toEqual(['A short line.', long.trim()]);
+  });
+
   it('takes the title from the first heading, else from the file name, and an explicit title wins', async () => {
     const dir = freshDir();
     const title = async (filename, text, extra) => (await ingest(dir, filename, text, extra)).title;
