@@ -620,6 +620,12 @@ is removed after the run, as the MCP headers already do.
   - Rooms layout only. The phone layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
     separate "What shows" switch for it.
 
+## The Library plugin (shipped, off)
+
+`plugins/library` is the person's shelf: `.txt` and `.md` books read chapter by chapter, with progress, bookmarks and margin notes (each marked `person` or `companion`), and a shared journal the companion's pages and the person's replies live in. EPUB and PDF are not supported yet. It has routes only so far (the Library page is a later slice); `help.md` tells the companion what there is.
+
+Switch it on like any plugin: name it in `plugins.enabled` (`enabled: [library]`) or turn it on in Settings, and in person mode ratify it. It is not enabled by default. Books are kept beside the app's database, in a `library` folder next to `server.db_path` (default `data/library/`), never inside the plugin folder; in a household each companion's books sit beside that companion's own database. Back that folder up with the rest of `data/`.
+
 ## Core changes this needs
 
 1. `services/plugins.ts` — scan both roots, validate manifests, expose
