@@ -53,6 +53,7 @@ three-layer files are. (Claude gets the same harness text as its frame,
 - `.npmrc` — skips the GPU download of `onnxruntime-node` (used for text embeddings), which fails on Linux.
 - `services/plugins.ts`, `App.tsx`, `components/PluginFrame.tsx` — a plugin's `ui/` folder is served at `/plugins/<id>/ui/` (signed-in session only, ratified copy in person trust) and shown as a tab with the page in a sandboxed frame; rooms layout only.
 - `README.md` — the setup guide. Upstream's README is at `docs/RESONANT.md`.
+- `services/screening.ts`, `services/subtitles.ts`, `routes/screening.ts`, `migrations/007_screenings.sql`, `res screening`, the phone's Screening app — the Screening Room, carried from Aerie: a pasted or uploaded SRT/VTT, a clock held as arithmetic, and companion reads (`sceneAt`, `sceneSince`) that clamp to the clock in code. One screening at a time; no subtitle fetch, check-ins, media follow or video room.
 
 ## Rolling context
 

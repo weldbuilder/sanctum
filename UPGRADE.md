@@ -7,6 +7,17 @@
 
 Nothing to edit.
 
+# The Screening Room
+
+- A new app in the Custom layout, Screening, for watching a film or episode on your own service while your companion reads the subtitles in step with you. You paste the subtitles (or pick an `.srt` or `.vtt` file) with a title, and set the position to match your screen; Sanctum keeps the cues and a clock, and your companion can read what has been said so far and never anything after the clock. That limit is in the code that reads the cues, not in a prompt; your companion can also move the clock while `agent.app_write` is on.
+- Subtitles come only from you, up to 1 MB each. Nothing is fetched from the internet, and the cues stay in your database.
+- Your companion has `res screening` (state, scene, since, start, pause, seek; `res help screening`). Starting, pausing and seeking go through the same app-write switch as its other writes (`agent.app_write`, or Settings, permissions); reading does not. Your own controls in the app do not need it.
+- A new table, `screenings`, is created at the next start (`migrations/007_screenings.sql`). Only one screening is kept at a time: loading another replaces it, and "End this screening" removes it.
+- Not in this step: your companion speaking up on its own while you watch, following what your phone is playing, and videos kept in the house. The rooms layout has no Screening page.
+- Run `npm install` and `npm run build`, then restart.
+
+Nothing to edit.
+
 # The Custom layout
 
 - A second way into Sanctum, beside the painted rooms: the Custom layout (a lock screen, a home screen, an app drawer, Messages, Settings and a few games), served at `/p/`. It is the Aerie project's phone front end (Apache-2.0, credited in NOTICE) running against your Sanctum. Choose it in Settings, Look, "Layout"; the Custom layout's own Settings has "Use the rooms layout" to come back. The choice is `ui.layout` (`rooms` or `phone`, default `rooms`) in your preferences.
