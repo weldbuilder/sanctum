@@ -388,7 +388,7 @@ describe('doctor: pictures and summaries', () => {
     try {
       fs.rmSync(path.join(root, 'packages', 'phone', 'build'), { recursive: true });
       const report = go(root);
-      const [c] = find(report, 'phone layout');
+      const [c] = find(report, 'Custom layout');
       expect(c.status).toBe('INFO');
       expect(c.message).toContain(path.join('packages', 'phone', 'build')); // doctor prints the path as this system writes it
       expect(lines(report, 'WARN')).toEqual([]);

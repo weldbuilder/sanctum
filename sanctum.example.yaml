@@ -307,7 +307,7 @@ cors:
 
 # ── Layout ──────────────────────────────────────────────────
 ui:
-  layout: rooms                   # rooms (the painted rooms) or phone (the phone layout at /p/); Settings, Look sets it
+  layout: rooms                   # rooms (the painted rooms) or phone (the Custom layout at /p/); Settings, Look sets it
 
 # NOTE: the Mind surface toggle (mind.enabled) and the Mind api key (mind.api_key)
 # are managed from the in-app Settings UI and stored in the DB, not in this file.
