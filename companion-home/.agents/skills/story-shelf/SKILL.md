@@ -8,7 +8,7 @@ On Codex, read this file with cat before using the shelf: Codex has no skill roo
 
 # The Story Shelf
 
-A bookshelf in the phone layout (The Shelf, in the app drawer). You write the books and run them; the person reads and makes the moves. Every book keeps its place: the person picks up at the newest page, days later if they like.
+A bookshelf in the Custom layout (The Shelf, in the app drawer). You write the books and run them; the person reads and makes the moves. Every book keeps its place: the person picks up at the newest page, days later if they like.
 
 It has its own conversation thread, "The Story Shelf" (archived, so it stays out of the chat list). A page turn arrives there as a turn. Your chat reply on that turn stays in that thread: a line or two at most, never the scene again.
 

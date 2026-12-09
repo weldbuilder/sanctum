@@ -1,16 +1,27 @@
+# The Screening Room
+
+- A new app in the Custom layout, Screening, for watching a film or episode on your own service while your companion reads the subtitles in step with you. You paste the subtitles (or pick an `.srt` or `.vtt` file) with a title, and set the position to match your screen; Sanctum keeps the cues and a clock, and your companion can read what has been said so far and never anything after the clock. That limit is in the code that reads the cues, not in a prompt; your companion can also move the clock while `agent.app_write` is on.
+- Subtitles come only from you, up to 1 MB each. Nothing is fetched from the internet, and the cues stay in your database.
+- Your companion has `res screening` (state, scene, since, start, pause, seek; `res help screening`). Starting, pausing and seeking go through the same app-write switch as its other writes (`agent.app_write`, or Settings, permissions); reading does not. Your own controls in the app do not need it.
+- A new table, `screenings`, is created at the next start (`migrations/007_screenings.sql`). Only one screening is kept at a time: loading another replaces it, and "End this screening" removes it.
+- Not in this step: your companion speaking up on its own while you watch, following what your phone is playing, and videos kept in the house. The rooms layout has no Screening page.
+- Run `npm install` and `npm run build`, then restart.
+
+Nothing to edit.
+
 # The Story Shelf
 
-- A new app in the phone layout, **The Shelf**: choose-your-own-path books your companion writes and runs. They shelve a book (a title, a genre and its bible), you tap Begin, they write a scene with choices, you make one move (a choice or your own words), and the next scene answers it. Every book keeps its place. This first part has words and choices only: no covers, pictures, state cards or table talk under the page yet.
+- A new app in the Custom layout, **The Shelf**: choose-your-own-path books your companion writes and runs. They shelve a book (a title, a genre and its bible), you tap Begin, they write a scene with choices, you make one move (a choice or your own words), and the next scene answers it. Every book keeps its place. This first part has words and choices only: no covers, pictures, state cards or table talk under the page yet.
 - Your companion writes with `res shelf ...` (`res help shelf`), through `/api/internal/shelf` (writes behind `agent.app_write`); you read and move through `/api/story-shelf`. A page turn is a turn in its own thread, "The Story Shelf", which sits under Archived in the thread lists. docs/CONFIGURATION.md, "The Story Shelf", has the routes and limits.
 - The database gains two tables at start (`story_books`, `story_pages`). Run `npm install` and `npm run build` as usual.
 
 What to add: the skill that tells your companion how a book is written. If their home folder was made before this version, copy `companion-home/.claude/skills/story-shelf/` into their home's `.claude/skills/` (and `companion-home/.agents/skills/story-shelf/` into `.agents/skills/` for Codex). Without it they still get the verbs from `res help shelf` and every page turn.
 
-# The phone layout
+# The Custom layout
 
-- A second way into Sanctum, beside the painted rooms: the phone layout (a lock screen, a home screen, an app drawer, Messages, Settings and a few games), served at `/p/`. It is the Aerie project's phone front end (Apache-2.0, credited in NOTICE) running against your Sanctum. Choose it in Settings, Look, "Layout"; the phone layout's own Settings has "Use the rooms layout" to come back. The choice is `ui.layout` (`rooms` or `phone`, default `rooms`) in your preferences.
+- A second way into Sanctum, beside the painted rooms: the Custom layout (a lock screen, a home screen, an app drawer, Messages, Settings and a few games), served at `/p/`. It is the Aerie project's phone front end (Apache-2.0, credited in NOTICE) running against your Sanctum. Choose it in Settings, Look, "Layout"; the Custom layout's own Settings has "Use the rooms layout" to come back. The choice is `ui.layout` (`rooms` or `phone`, default `rooms`) in your preferences.
 - Nothing changes for you until you choose Phone. Two deliberate changes for everyone: an `/api/...` address that does not exist now answers `404` with `{"error":"not_found"}` instead of the rooms page with a 200, and the rooms service worker leaves `/p/` alone (its cache name moved to `sanctum-shell-v32`).
-- The phone layout is one companion only: with `tenants:` set (a household or a host per person) the choice is not offered, `ui.layout` always reads `rooms` and cannot be saved there, and `/p/` says so. This first step carries Messages (history, send, streamed replies, reactions, regenerate, delete, search, threads, slash commands), the settings and look-and-feel, and the single-player games. Not yet there: voice notes and calls, the GIF picker (a GIF the companion sends does show), PDFs, statuses, weather, notes, Spotify, the desktop layout, push, export. (Each thread's Model picker is there.) Wallpapers, custom emoji and your own picture stay on each device for now: they are never sent to Sanctum, and a second device cannot change them.
+- The Custom layout is one companion only: with `tenants:` set (a household or a host per person) the choice is not offered, `ui.layout` always reads `rooms` and cannot be saved there, and `/p/` says so. This first step carries Messages (history, send, streamed replies, reactions, regenerate, delete, search, threads, slash commands), the settings and look-and-feel, and the single-player games. Not yet there: voice notes and calls, the GIF picker (a GIF the companion sends does show), PDFs, statuses, weather, notes, Spotify, the desktop layout, push, export. (Each thread's Model picker is there.) Wallpapers, custom emoji and your own picture stay on each device for now: they are never sent to Sanctum, and a second device cannot change them.
 - Run `npm install` and `npm run build`: there is a new workspace, `packages/phone`, and its build goes to `packages/phone/build`.
 
 Nothing to edit.
@@ -393,9 +404,9 @@ A line that stacks more than 24 list or quote markers is now drawn with the extr
 
 ---
 
-# Voice typing and read aloud on the phone layout
+# Voice typing and read aloud on the Custom layout
 
-- **Dictation.** The phone layout (`/p/`) has a mic in the message box: tap to record, tap to stop, and the words land in the box for you to read and send. Nothing sends on its own. A cancel control sits beside the timer. The recording lets go of the microphone and is thrown away when you leave Messages (Back, Home, Lock), hide the page, or lose the connection.
+- **Dictation.** The Custom layout (`/p/`) has a mic in the message box: tap to record, tap to stop, and the words land in the box for you to read and send. Nothing sends on its own. A cancel control sits beside the timer. The recording lets go of the microphone and is thrown away when you leave Messages (Back, Home, Lock), hide the page, or lose the connection.
 - **How it talks to the server.** The phone starts a recording with `mode: 'dictation'`: the words come back to that connection only, and nothing is posted to your companion or stored. Without the mode the server behaves as before (the words are posted as your message). `voice_cancel` throws away the recording that is open. A dictation you cancel or leave while it is being turned into text is stopped (its request to the speech service is closed). While a recording runs the phone watches the line: a slow link (a 6 second round trip) is fine, and a link that stops answering lets the mic go within about 21 seconds, with the "connection dropped" sentence. Dictation shares the per-connection limits (one transcription at a time, the audio budget, the frame allowance).
 - **Rooms layout.** Dictating in the rooms composer used to store the words twice and trigger two replies (the server posted them and the composer posted them again). The server now posts them once and the box goes back to what it held.
 - **Read aloud.** The speaker button in a companion message's tray reads it aloud through `POST /api/tts`, which now cleans the text with a new linear cleaner (emphasis, labels and maths are kept; link addresses and code are not read) and looks at the first 100,000 characters only. A companion's voice note plays in the bubble with a scrubber.

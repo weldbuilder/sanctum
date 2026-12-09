@@ -20,6 +20,7 @@ import { SettingsDashboard } from './components/SettingsDashboard';
 import { LockScreen } from './components/LockScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { GamesApp } from './components/GamesApp';
+import { ScreeningApp } from './components/ScreeningApp';
 import { StoryShelfApp } from './components/StoryShelfApp';
 import { ThreadSwitcher } from './components/ThreadSwitcher';
 import { AppDrawer } from './components/AppDrawer';
@@ -161,7 +162,7 @@ function AppBackground({ theme }: { theme: AppTheme }) {
   return null;
 }
 
-export type OsScreen = 'locked' | 'home' | 'appdrawer' | 'messages' | 'games' | 'shelf';
+export type OsScreen = 'locked' | 'home' | 'appdrawer' | 'messages' | 'games' | 'screening' | 'shelf';
 
 const reportSearchJump = searchJumpReporter((body) => {
   void apiFetch('/api/client-errors', {
@@ -1364,6 +1365,14 @@ export default function App() {
         {osState === 'games' && (
           <GamesApp
             key="games"
+            onClose={closeApp}
+            themeConfig={activeTheme}
+            themeMode={theme.mode}
+          />
+        )}
+        {osState === 'screening' && (
+          <ScreeningApp
+            key="screening"
             onClose={closeApp}
             themeConfig={activeTheme}
             themeMode={theme.mode}

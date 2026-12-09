@@ -1,7 +1,7 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
 // Modified for Sanctum, 2026: one companion, books, scenes and moves only.
 /**
- * The Story Shelf's books and pages (migrations/007_story_shelf.sql).
+ * The Story Shelf's books and pages (migrations/008_story_shelf.sql).
  *
  * A book goes on the shelf with its bible, the base story the companion wrote for it. Its pages go in order:
  * a scene is the companion's, a move is the person's, and each scene answers the move before it. The

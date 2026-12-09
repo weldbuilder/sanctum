@@ -115,6 +115,7 @@ import { planAskGrant } from './consent.js';
 import { imagesRouter, imageGenerateHandler } from './imagegen.js';
 import { stickersRouter } from './stickers.js';
 import { referencesRouter } from './references.js';
+import { screeningRouter, screeningInternalRouter } from './screening.js';
 import { storyShelfInternalRouter, storyShelfRouter } from './story-shelf.js';
 import { setupStatusRouter } from './setup-status.js';
 import { clientErrorsRouter } from './client-errors.js';
@@ -329,6 +330,10 @@ router.get('/identity/avatar', (req, res) => {
     throw error;
   }
 });
+
+// ── Screening Room ──────────────────────────────────────────────────────────────
+// The companion's door (`res screening`): reads, and the clock behind the write gate. See routes/screening.ts.
+router.use('/internal/screening', internalOnly, screeningInternalRouter);
 
 // ── Meals ───────────────────────────────────────────────────────────────────────
 // The companion's write path into the meal log (`res meal`). On the person's
@@ -1750,6 +1755,8 @@ router.use('/images', imagesRouter);
 router.use('/stickers', stickersRouter);
 // The reference library for pictures (GET/POST /references, PATCH/DELETE /references/:id).
 router.use('/references', referencesRouter);
+// The Screening Room, the person's door (GET /screening, POST /screening/load, POST /screening/clock, DELETE /screening).
+router.use('/screening', screeningRouter);
 // The Story Shelf, the person's door (the phone's Shelf app).
 router.use('/story-shelf', storyShelfRouter);
 router.use('/setup-status', setupStatusRouter);
@@ -2137,7 +2144,8 @@ function settleWrittenKeys(orig: Record<string, any>, parsed: Record<string, any
     if (sameYamlValue(a, b)) {
       // an empty-for-empty change ('' for a missing key) is no change: keep the file's spelling
       if (a === undefined && b !== undefined) setYamlPath(parsed, path, undefined);
-      else if (b === undefined && a !== undefined) setYamlPath(parsed, path, a);
+      // (not over a section the merge filled in: `ui:` left empty in the file is null there, and an object with keys now)
+      else if (b === undefined && a !== undefined && ![...after.keys()].some((k) => k.startsWith(`${path}.`))) setYamlPath(parsed, path, a);
       else if (a !== undefined && b !== undefined) setYamlPath(parsed, path, a);
       continue;
     }

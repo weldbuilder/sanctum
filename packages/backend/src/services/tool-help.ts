@@ -79,6 +79,15 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       `  ${SC} meal 10:30 [note]                     (or: ${SC} meal now, ${SC} meal 2pm pasta)`,
       `  ${SC} meal undo                             ("scratch that")`,
     ],
+    screening: [
+      `SCREENING ROOM (${userName} watches a film or episode on their own service; I read the subtitles in step, never past their clock):`,
+      `  ${SC} screening                     what is loaded, the clock, playing or paused`,
+      `  ${SC} screening scene [seconds]     what is on screen now and the last few seconds (default 90, at most 300)`,
+      `  ${SC} screening since               what was said since I last looked (moves my mark; use it to catch up, not to recite)`,
+      `  ${SC} screening start | pause       start or stop the clock, when ${userName} asks`,
+      `  ${SC} screening seek 42:10          set the position (m:ss or h:mm:ss, as on their screen), when ${userName} asks`,
+      '  Reads never go past their clock. I can move the clock only while app-write is on, so I do it when asked, never to look ahead. If nothing is loaded, they load the subtitles in the Screening app.',
+    ],
     cc: o.ccEnabled ? [
       'COMMAND CENTER (care log, cycle, routines, pets, countdowns, wins):',
       `  ${SC} cc <tool> '<json args>'               tools: ${CC_TOOL_NAMES.join(', ')}`,
@@ -164,7 +173,7 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       '  Prints one line when done. On Claude the same thing is the generate_image tool. Do not re-send or describe the file.',
     ] : [],
     shelf: [
-      `STORY SHELF (choose-your-own-path books you write and run; ${userName} reads them in The Shelf on the phone layout):`,
+      `STORY SHELF (choose-your-own-path books you write and run; ${userName} reads them in The Shelf on the Custom layout):`,
       `  ${SC} shelf                                   (every book and what it is waiting on)`,
       `  ${SC} shelf read BOOK_ID                      (one book whole: its bible and every page)`,
       `  ${SC} shelf add book.json                     ({"title", "genre", "bible", "blurb"?}: shelve a new book)`,
@@ -222,6 +231,7 @@ export function shortToolList(o: ToolHelpOptions): string {
     `  ${SC} timer | routine | impulse | watch        reminders, scheduled wakes, one-shot and recurring triggers`,
     `  ${SC} pulse | failsafe | shelf                 awareness checks, inactivity escalation, story books`,
     `  ${SC} identity status                          is my identity as the person ratified it?`,
+    `  ${SC} screening                                read the film in step`,
   ];
   if (o.ccEnabled) lines.push(`  ${SC} cc <tool> '<json>'                        care log, cycle, routines, pets (tools: ${CC_TOOL_NAMES.join(', ')})`);
   if (o.browser) lines.push(`  ${SC} help browser                             browser tools (navigate, snapshot, click, type) in the shared tab`);

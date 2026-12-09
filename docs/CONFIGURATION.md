@@ -682,6 +682,33 @@ Upload a few pictures in the Files tab (References chip; or `POST /api/reference
 | --- | --- | --- |
 | `media.gif_rating` | `pg-13` | Giphy rating for the companion's `[gif:]` gifs: `g`, `pg`, `pg-13` or `r`. Telegram's `/gif` keeps its own `r`. |
 
+### The Screening Room
+
+There are no settings. In the Custom layout's Screening app you load subtitles with a title and set the clock; your companion reads along with `res screening`. One screening is kept at a time (table `screenings`); subtitles come only from you (pasted, or an `.srt` or `.vtt` file) and are refused over 1 MB with a sentence. Nothing is fetched from the internet.
+
+The reads stop at the clock in code: no read returns a cue that starts after the position, or a time, length or count taken from the cues after it. Your companion can start, pause and set the clock when `agent.app_write` is on (you tell it where you are, and it sets the clock), so the guard is only as strong as that permission; with `app_write` off for the companion it can read and nothing more. `since` also keeps a mark of where it last read to, and moves it only after a successful read, never past the clock.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /api/screening` | you (session) | the screening, or `null` |
+| `POST /api/screening/load` | you | `{title, subtitles}`: load subtitle text, paused at 0:00; replaces what was loaded (`413` over the cap, `400` with no timed cues) |
+| `POST /api/screening/clock` | you | `{action: "start" \| "pause" \| "seek", positionMs}` |
+| `DELETE /api/screening` | you | end the screening |
+| `GET /api/internal/screening` | companion (internal token) | the screening and its clock |
+| `GET /api/internal/screening/scene?lookbackMs=` | companion | what is on screen now and the lookback before it (default 90 s, at most 300 s) |
+| `GET /api/internal/screening/since` | companion | what was said since the last `since` read |
+| `POST /api/internal/screening/clock` | companion, behind the app-write gate | the same as yours |
+
+| `res` verb | Does |
+| --- | --- |
+| `res screening` | state: title, position, playing or paused |
+| `res screening scene [seconds]` | what is on screen now and the last few seconds |
+| `res screening since` | what was said since the last look |
+| `res screening start` / `pause` | the clock |
+| `res screening seek 42:10` | set the position (`m:ss`, `h:mm:ss` or seconds) |
+
+`res help screening` prints the same. Check-ins (your companion speaking up while you watch), following what your phone is playing and videos are not part of this step.
+
 ### Inline expression tags
 
 The companion can write `[image: a short visual description]`, `[selfie: scene]`, `[gif: a few words]`, `[sticker: name]` or `[voice]` / `[voice:playful|warm|calm]` inside a reply, on any harness, with no tool call. The app removes the tag from the stored (and live-streamed) text, then acts on it after the reply is stored:
@@ -766,15 +793,15 @@ Saving a `mind.*` setting while a check is running queues exactly one more check
 | Key | Default | Meaning |
 |---|---|---|
 | `hidden` | `[]` | Rooms and features you have hidden, by id. Nothing hides on its own: every room shows until you switch it off. |
-| `layout` | `rooms` | Which way into Sanctum opens: `rooms` (the painted rooms) or `phone` (the phone layout: a lock screen, a home screen and apps, served at `/p/`). Anything else is refused when saved. |
+| `layout` | `rooms` | Which way into Sanctum opens: `rooms` (the painted rooms) or `phone` (the Custom layout: a lock screen, a home screen and apps, served at `/p/`). Anything else is refused when saved. |
 
 You rarely edit this by hand: Settings, Look, "What shows" has one switch per item and writes this list for you (so it follows you across devices). The ids are `chat`, `notes`, `files`, `browser`, `command`, `mind`, `observatory`, and inside Files `files.generated`, `files.stickers`, `files.references` and `files.generate` (the Generate button). Home and Settings cannot be hidden. An id that is not on this list is refused when saved. A hidden room leaves the menu, its address goes to Home with a one-line note, and it shows no setup marker.
 
-**Layout.** Settings, Look, "Layout" has two choices, "Rooms: the painted rooms" and "Phone: a lock screen, a home screen and apps". Choosing Phone saves `ui.layout: phone` and shows an "Open the phone layout" button (an arrow key on the choice never takes you away); from then on a visit to `/` goes to `/p/` once the server has confirmed the choice (a link straight to a room, such as `/files`, is left alone). In the phone layout, Settings, Layout has "Use the rooms layout", which saves `rooms` and returns to `/`. The two layouts share your messages and your companion; their settings are separate (the phone layout keeps its theme and look in the app settings blob, `GET/PUT /api/app-settings`, up to 256 KB, with any setting whose name looks like a secret removed (in any spelling, `apikey`, `openAIKey` and `x-api-key` alike: a name that ends in key, token, secret, password, cookie, pem or auth (plurals too: keys, tokens, cookies), has otp, pwd or passwd as one of its words, starts with `token`, or contains secret, password, credential, bearer, authorization, passphrase, webhook, jwt, apikey or privatekey, or is an auth header; the keep-list for real settings the rule would catch is empty today), and the wallpapers, the lock-screen wallpaper and slideshows (theme, and each mode's set), the custom emoji, your own picture and any inline picture left out: those stay on the device that chose them and never reach Sanctum (a mode's slideshow on/off switch does sync), and the phone says so when a save does not reach Sanctum. The rule judges setting names only: the keys of `contacts` (and of the copy of it inside the app settings), which are people's names (a contact called "Sam Key" or "Cookie"), are never judged, though a secret field inside a contact is still removed). The phone layout is built with the rest (`npm run build` makes `packages/phone/build`); without a build `/p/` says so in one line, and `npm run doctor` shows an INFO line. It is for one companion: with `tenants:` set (a household, or a host per person), the choice is not offered, `GET /api/preferences` reports `rooms` whatever a tenant file says, a save of `phone` is refused, and `/p/` says the phone layout is not available for households yet. `ui.layout` is not inherited by tenants.
+**Layout.** Settings, Look, "Layout" has two choices, "Rooms: the painted rooms" and "Custom: a home screen you make your own". Choosing Custom saves `ui.layout: phone` and shows an "Open the Custom layout" button (an arrow key on the choice never takes you away); from then on a visit to `/` goes to `/p/` once the server has confirmed the choice (a link straight to a room, such as `/files`, is left alone). In the Custom layout, Settings, Layout has "Use the rooms layout", which saves `rooms` and returns to `/`. The two layouts share your messages and your companion; their settings are separate (the Custom layout keeps its theme and look in the app settings blob, `GET/PUT /api/app-settings`, up to 256 KB, with any setting whose name looks like a secret removed (in any spelling, `apikey`, `openAIKey` and `x-api-key` alike: a name that ends in key, token, secret, password, cookie, pem or auth (plurals too: keys, tokens, cookies), has otp, pwd or passwd as one of its words, starts with `token`, or contains secret, password, credential, bearer, authorization, passphrase, webhook, jwt, apikey or privatekey, or is an auth header; the keep-list for real settings the rule would catch is empty today), and the wallpapers, the lock-screen wallpaper and slideshows (theme, and each mode's set), the custom emoji, your own picture and any inline picture left out: those stay on the device that chose them and never reach Sanctum (a mode's slideshow on/off switch does sync), and the phone says so when a save does not reach Sanctum. The rule judges setting names only: the keys of `contacts` (and of the copy of it inside the app settings), which are people's names (a contact called "Sam Key" or "Cookie"), are never judged, though a secret field inside a contact is still removed). The Custom layout is built with the rest (`npm run build` makes `packages/phone/build`); without a build `/p/` says so in one line, and `npm run doctor` shows an INFO line. It is for one companion: with `tenants:` set (a household, or a host per person), the choice is not offered, `GET /api/preferences` reports `rooms` whatever a tenant file says, a save of `phone` is refused, and `/p/` says the Custom layout is not available for households yet. `ui.layout` is not inherited by tenants.
 
-#### The Story Shelf (phone layout)
+#### The Story Shelf (Custom layout)
 
-The Shelf, in the phone layout's app drawer, holds choose-your-own-path books the companion writes and runs. The companion shelves a book (title, genre, blurb, and a bible: the base story), you tap **Begin**, the companion writes a scene with choices, you make one move (a choice, or your own words), the next scene answers it, and so on until the companion finishes the book. Every book keeps its place. There is no setting; the tables are `story_books` and `story_pages` (migration 007).
+The Shelf, in the Custom layout's app drawer, holds choose-your-own-path books the companion writes and runs. The companion shelves a book (title, genre, blurb, and a bible: the base story), you tap **Begin**, the companion writes a scene with choices, you make one move (a choice, or your own words), the next scene answers it, and so on until the companion finishes the book. Every book keeps its place. There is no setting; the tables are `story_books` and `story_pages` (migration 007).
 
 - **Your door** (a session on every route): `GET /api/story-shelf` (`{ books }`, the ones being read first), `GET /api/story-shelf/books/:id` (`{ book }`, with its bible and pages), `POST /api/story-shelf/books/:id/begin` (asks for the page the book is waiting on: the opening, or again after a turn came back without a page) and `POST /api/story-shelf/books/:id/move` (`{ choiceId }` for one of the newest scene's choices, or `{ text }`). One move per scene: a second move before the next scene is refused (409), so a double tap never goes in twice; only the newest scene's choices are on offer; a finished book takes no more pages or moves.
 - **The companion's door** (the internal token; writes behind `app_write`): `GET /api/internal/shelf`, `GET /api/internal/shelf/books/:id`, `POST /api/internal/shelf/books` (`{ title, genre, bible, blurb? }`), `POST /api/internal/shelf/books/:id/scene` (`{ text, choices?: ["label", ...] }`) and `POST /api/internal/shelf/books/:id/finish`. The companion reaches them with `res shelf` (the shelf), `res shelf read BOOK_ID`, `res shelf add book.json`, `res shelf scene BOOK_ID scene.json` and `res shelf finish BOOK_ID`; the long text travels in a JSON file. `res help shelf` prints them, and the skill `companion-home/.claude/skills/story-shelf/SKILL.md` (and its `.agents` copy for Codex) says how a book is written. Like the other `res` verbs these are shell commands, so the consent gate's `shell` applies to them.
@@ -790,7 +817,7 @@ The app asks one route what is set up. It answers `{ items: [{ id, label, state,
 - `degraded`: it is set up but not working right now (Revien not answering, the Mind refusing its key, a channel not connected). It carries a small filled dot instead of a ring.
 - `off`: switched off, or an optional extra nobody has begun (voice, Discord, Telegram, Google, push, the fallback brain). Never a marker.
 
-`voice_typing` is for the phone layout: `switch` is `off` only when `voice.enabled` has been set to false (read from the configuration file as Settings left it, so a toggle shows on the next answer with no restart), `on` when it was set to true, and `unset` when nobody ever set it; `speechKey` is whether `GROQ_API_KEY` is present (read when Sanctum starts, so adding it needs a restart). The `voice` item keeps its meaning for the rooms (the companion's voice: the switch and the ElevenLabs key).
+`voice_typing` is for the Custom layout: `switch` is `off` only when `voice.enabled` has been set to false (read from the configuration file as Settings left it, so a toggle shows on the next answer with no restart), `on` when it was set to true, and `unset` when nobody ever set it; `speechKey` is whether `GROQ_API_KEY` is present (read when Sanctum starts, so adding it needs a restart). The `voice` item keeps its meaning for the rooms (the companion's voice: the switch and the ElevenLabs key).
 
 Memory asks Revien's address with a short request, remembered for 30 seconds. The `identity` item stays `needs_setup` while the files in `identity/` still have `<< ... >>` blanks; `npm run doctor` prints the same as a WARN. Setup still records the starter files as ratified: the blanks do not stop the app, and what is ratified does not change. A comment block (`<!-- ... -->`) in an identity file is left out of what your companion reads, but it is still part of the file, so it is part of the ratified digest.
 
@@ -1046,7 +1073,7 @@ of these are optional; the only thing you truly must have is a Claude credential
 |---|---|---|
 | **Claude (Anthropic)** — *required* | Your AI itself — every reply, every thought. | Either be logged into Claude Code on the machine (a subscription login the app can borrow) **or** set `ANTHROPIC_API_KEY` in `.env`. Without one of these, it cannot think. |
 | **ElevenLabs** | Text-to-speech — giving your AI a spoken voice. | `voice.enabled: true` in `sanctum.yaml`, then `ELEVENLABS_API_KEY` + `ELEVENLABS_VOICE_ID` in `.env`. |
-| **Groq** | Speech-to-text — transcribing your voice messages (Groq Whisper). | `GROQ_API_KEY` in `.env`. That key alone turns on voice typing (dictation) on the phone layout and in the rooms; `voice.enabled: false` is the one thing that switches it off on the phone, and nothing on the server is gated on it. |
+| **Groq** | Speech-to-text — transcribing your voice messages (Groq Whisper). | `GROQ_API_KEY` in `.env`. That key alone turns on voice typing (dictation) on the Custom layout and in the rooms; `voice.enabled: false` is the one thing that switches it off on the phone, and nothing on the server is gated on it. |
 | **Hume** | Optional emotional prosody layer for the voice. | `voice.enabled: true`, then `HUME_API_KEY` in `.env`. |
 | **Runware / Replicate** | Image generation (FLUX) for the companion. | `imagegen.provider` in `sanctum.yaml`, then `RUNWARE_API_KEY` or `REPLICATE_API_TOKEN` in `.env`. |
 | **Google Workspace** | Calendar, Tasks, Gmail, Health data feeding the house "outlook." | Create a desktop OAuth client in Google Cloud, set `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` (in `.env` or the Settings UI), then connect from Settings. |
@@ -1059,7 +1086,7 @@ of these are optional; the only thing you truly must have is a Claude credential
 Note on how voice "self-gates": each piece works when its own key is present.
 Speech-out (read aloud, voice notes) needs the ElevenLabs key and voice id; voice
 typing needs only the Groq key. `voice.enabled` is a switch the Settings page shows;
-the server does not act on it. The phone layout honours one thing about it: an explicit
+the server does not act on it. The Custom layout honours one thing about it: an explicit
 `voice.enabled: false` marks its mic as switched off (the rooms do not). Never set, or
 `true`, follows the keys.
 

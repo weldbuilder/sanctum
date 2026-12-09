@@ -92,8 +92,12 @@ export function openDb(dbPath: string): Database.Database {
   const referencesMigrationPath = join(__dirname, '../../migrations/006_references.sql');
   if (existsSync(referencesMigrationPath)) db.exec(readFileSync(referencesMigrationPath, 'utf-8'));
 
+  // The Screening Room: the film the person is watching, its subtitle cues and its clock.
+  const screeningsMigrationPath = join(__dirname, '../../migrations/007_screenings.sql');
+  if (existsSync(screeningsMigrationPath)) db.exec(readFileSync(screeningsMigrationPath, 'utf-8'));
+
   // The Story Shelf's books and pages (services/story-shelf-db.ts).
-  const storyShelfMigrationPath = join(__dirname, '../../migrations/007_story_shelf.sql');
+  const storyShelfMigrationPath = join(__dirname, '../../migrations/008_story_shelf.sql');
   if (existsSync(storyShelfMigrationPath)) db.exec(readFileSync(storyShelfMigrationPath, 'utf-8'));
 
   // Insert default config if not exists

@@ -5,7 +5,7 @@
 
 import { useCallback } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { MessageSquare, Gamepad2, LibraryBig, Settings } from 'lucide-react';
+import { MessageSquare, Gamepad2, LibraryBig, Settings, Clapperboard } from 'lucide-react';
 import type { OsScreen } from '../App';
 
 export interface AppDef {
@@ -24,6 +24,7 @@ export const APPS: AppDef[] = [
   { id: 'messages', name: 'Messages', icon: MessageSquare, category: 'Companion', kind: 'screen', screen: 'messages', dock: true },
   { id: 'settings', name: 'Settings', icon: Settings, category: 'System', kind: 'modal', dock: true },
   { id: 'games', name: 'Games', icon: Gamepad2, category: 'Fun', kind: 'screen', screen: 'games', dock: true },
+  { id: 'screening', name: 'Screening', icon: Clapperboard, category: 'Fun', kind: 'screen', screen: 'screening' },
   // The Story Shelf: books the companion writes and runs, and their person reads.
   { id: 'shelf', name: 'The Shelf', icon: LibraryBig, category: 'Companion', kind: 'screen', screen: 'shelf' },
 ];
