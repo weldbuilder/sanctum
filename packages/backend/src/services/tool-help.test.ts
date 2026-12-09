@@ -28,6 +28,12 @@ describe('tool help', () => {
     for (const t of TOOL_TOPICS) expect(typeof topicHelp(o, t)).toBe('string');
   });
 
+  it('the screening topic names every verb, and the short list points at it', () => {
+    const t = topicHelp(o, 'screening');
+    for (const v of ['screening scene', 'screening since', 'screening start | pause', 'screening seek']) expect(t).toContain(v);
+    expect(shortToolList(o)).toContain('res screening');
+  });
+
   it('the identity topic is read-only: status, and who ratifies', () => {
     expect(shortToolList(o)).toContain('res identity status');
     const t = topicHelp(o, 'identity');
@@ -125,7 +131,7 @@ describe('what is not set up (the companion can say so, and is never offered it)
 
   it('both lines together stay inside the short-list budget; the full help carries them once', () => {
     const both = { ...o, image: false, voice: false };
-    expect(shortToolList(both).length).toBeLessThan(1100);
+    expect(shortToolList(both).length).toBeLessThan(1140);
     const f = fullToolHelp(both);
     expect(f.split(PICTURES)).toHaveLength(2);
     expect(f.split(VOICE)).toHaveLength(2);

@@ -201,6 +201,8 @@ Each is off until you turn it on.
   [docs/CONFIGURATION.md, "Media"](docs/CONFIGURATION.md#media-media)
 - **Summaries in your companion's own voice**, written by a model you choose:
   [UPGRADE.md, "What to add"](UPGRADE.md#what-to-add)
+- **The Screening Room**, in the Custom layout: you watch on your own service, paste its subtitles, and your companion reads along, never past where you are:
+  [docs/CONFIGURATION.md](docs/CONFIGURATION.md#the-screening-room)
 - **Every setting:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
 
 ## Updating
