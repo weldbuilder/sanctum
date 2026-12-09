@@ -622,9 +622,11 @@ is removed after the run, as the MCP headers already do.
 
 ## The Library plugin (shipped, off)
 
-`plugins/library` is the person's shelf: `.txt` and `.md` books read chapter by chapter, with progress, bookmarks and margin notes (each marked `person` or `companion`), and a shared journal the companion's pages and the person's replies live in. EPUB and PDF are not supported yet. It has routes only so far (the Library page is a later slice); `help.md` tells the companion what there is.
+`plugins/library` is the person's shelf: `.txt` and `.md` books read chapter by chapter, with progress, bookmarks and margin notes (each marked `person` or `companion`, shown by the names set in Settings), and a shared journal the companion's pages and the person's replies live in. EPUB and PDF are not supported yet (the page shows the server's sentence). The page is the Library tab in the rooms layout (the phone layout shows no plugin tabs); the shared journal has no entry point on it yet, because nothing publishes journal pages. The companion's side (reading a chapter, writing notes) is a later slice; `help.md` tells the companion what there is.
 
 Switch it on like any plugin: name it in `plugins.enabled` (`enabled: [library]`) or turn it on in Settings, and in person mode ratify it. It is not enabled by default. Books are kept beside the app's database, in a `library` folder next to `server.db_path` (default `data/library/`), never inside the plugin folder; in a household each companion's books sit beside that companion's own database. Back that folder up with the rest of `data/`.
+
+The page is one file, `plugins/library/ui/index.html`, built from `plugins-src/library/` (Svelte, a build-time dependency only) with `npm run build:library`; the built file is committed, and a test fails when it is older than its sources. The room picture beside it, `reading-room.webp`, is the owner's own art.
 
 ## Core changes this needs
 

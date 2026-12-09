@@ -1,3 +1,12 @@
+# The Library page
+
+- The `library` plugin now has its page: a Library tab in the rooms layout with a shelf, a reader, bookmarks and margin notes. It is off until you name it in `plugins.enabled` (or turn it on in Settings, and ratify it in person mode). Books live in `data/library/`, next to the database.
+- The page is built from `plugins-src/library/` into `plugins/library/ui/index.html`, which is committed: nothing to build to use it. `npm run build:library` rebuilds it after you change the sources. `npm install` now also installs Svelte and its Vite plugin, for that build only.
+
+Nothing to edit.
+
+---
+
 # Plugin pages as tabs
 
 - A plugin whose manifest has `ui: { tab, icon }` and a `ui/index.html` now gets a tab in the rooms menu, after the built-in rooms and ahead of Settings. Its page is served at `/plugins/<id>/ui/` and opens in a frame. Before this the `ui` field was accepted and ignored, so a plugin that already carries one gets a tab the next time it is enabled and has the page; one without `ui/index.html` gets no tab and one warning in the log.
