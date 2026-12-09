@@ -592,7 +592,9 @@ is removed after the run, as the MCP headers already do.
   `ui/index.html`, the plugin gets a tab in the rooms menu (after the built-in rooms, ahead of Settings) whose room is one frame on
   `/plugins/<id>/ui/`. Without the `ui` block, or with the block but no `ui/index.html`, there is no tab (the second case logs one
   warning). `GET /api/plugins` gives each enabled, working plugin with a page a `tab: { label, icon? }` (the page is always at `/plugins/<id>/ui/`).
-  - `ui.tab` is the label, trimmed and cut to 20 characters (the manifest `name` stands in when it is empty). `ui.icon` names one
+  - `ui.tab` is the label: bidi and zero-width characters dropped, spaces collapsed, cut to 20 characters (the manifest `name` stands in when
+    it is empty). A label that is empty or is the name of a built-in room (Home, Chat, Notes, Files, Browser, Command, Mind, Settings) gets
+    no tab and one warning. A label too long for the menu row is cut with an ellipsis. `ui.icon` names one
     of the glyphs the menu already draws (`home`, `chat`, `notes`, `files`, `globe`, `command`, `mind`, `settings`); anything else, or
     nothing, gets a plain page glyph. A plugin cannot supply its own icon.
   - **Trust, in plain words.** The page is on the app's own address and runs with the signed-in person's session. It can call
@@ -605,10 +607,16 @@ is removed after the run, as the MCP headers already do.
   - Only files inside `ui/` are served: a path that climbs out, a link that leaves `ui/` and any file or folder whose name starts with
     a dot are 404. `/plugins/<id>/ui` redirects to the slash form so relative links work. A request that carries a `Service-Worker` header is
     404 too, so a page can never register a worker that would outlive the plugin being turned off.
-  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"` and `referrerPolicy="no-referrer"`: it cannot
-    navigate the app, open windows or pop out. Because the page is same-origin, the sandbox is not a wall between it and the app; the
-    trust rule above is what protects you. The page carries the app's Content-Security-Policy with only `frame-ancestors` opened to the
-    app itself, so a page loads scripts from, and connects to, the app only.
+  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"` and `referrerPolicy="no-referrer"`. It is a
+    tidy default, not a wall: a same-origin page with scripts can reach its parent, click the app's links, open windows and take its own
+    sandbox attribute off. The page is fully trusted. It runs with the signed-in person's session and
+    can do anything the person can do in the app. It also inherits the browser permissions the person granted the app (the microphone, for
+    example) and the app's local storage. In household mode the session cookie is house-wide, so a page under one companion's prefix can
+    call another companion's API as the signed-in person. In companion trust a plugin folder the companion can write means the companion
+    can put a page on the app's own address with the person's session, which is the same trust its routes already have in that mode.
+    The page carries the app's Content-Security-Policy with only `frame-ancestors` opened to the
+    app itself, so a page loads scripts from, and connects to, the app only. (In household mode the app's own service worker still has one scope for the
+    whole house; that gap is older than plugin pages and is not closed here.)
   - Rooms layout only. The phone layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
     separate "What shows" switch for it.
 

@@ -1,9 +1,9 @@
 /**
  * A plugin's page (its ui/ folder, served at /plugins/<id>/ui/) in a frame, as a room of its own.
  *
- * The page is on this app's own origin and runs with the signed-in person's session, exactly as much trust as the plugin's server
- * code already has (docs/PLUGINS.md). The sandbox therefore does not try to wall it off from the app; it only keeps the page from
- * navigating this one or opening windows. No allow-top-navigation, no allow-popups.
+ * The page is fully trusted: it is on this app's own origin and runs with the signed-in person's session, so it can do anything the person
+ * can do in the app (docs/PLUGINS.md says what else it inherits). The sandbox attribute is a tidy default, not a wall: a same-origin
+ * page with scripts can reach its parent. The tokens only leave out top navigation and popups from the frame itself.
  */
 import React from 'react';
 import { Navigate, useParams } from 'react-router-dom';
