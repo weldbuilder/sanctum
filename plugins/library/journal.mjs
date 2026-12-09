@@ -31,6 +31,7 @@ export async function addReply(dir, id, input) {
     const journal = await readJournal(dir);
     const page = journal.pages.find((p) => p.id === id && p.publishedAt);
     if (!page) throw libraryError(404, 'There is no such journal page.');
+    if (!Array.isArray(page.replies)) page.replies = [];
     page.replies.push({ id: randomUUID(), author, text: text.trim(), at: new Date().toISOString() });
     await writeJson(file(dir), journal);
     return page;

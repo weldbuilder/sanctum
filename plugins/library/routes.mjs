@@ -71,7 +71,7 @@ export default (api) => {
 
   router.get('/books', route(async (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ books: await library.listBooks(dir()) });
+    res.json({ books: await library.listBooks(dir(), api.log) });
   }));
   router.get('/books/:id', route(async (req, res) => {
     res.json({ book: await library.getBook(dir(), req.params.id) });

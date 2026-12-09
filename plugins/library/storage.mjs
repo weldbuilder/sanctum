@@ -267,7 +267,24 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
   }
 }
 
-export async function listBooks(dir) {
+const reported = new Set();
+
+/** A book's meta.json for the shelf, or null (and one line in the log, once) when it cannot be read. */
+async function shelfEntry(path, log) {
+  try {
+    const book = await readJson(join(path, 'meta.json'));
+    if (book && typeof book.uploadedAt !== 'string') throw new Error('meta.json is not a book');
+    return book;
+  } catch (error) {
+    if (!reported.has(path)) {
+      reported.add(path);
+      log(`library: skipping the unreadable book in ${path}`, error);
+    }
+    return null;
+  }
+}
+
+export async function listBooks(dir, log = () => {}) {
   const booksDir = resolve(dir, 'books');
   let entries;
   try {
@@ -278,14 +295,14 @@ export async function listBooks(dir) {
   }
   const books = await Promise.all(entries
     .filter((entry) => entry.isDirectory() && bookIdPattern.test(entry.name))
-    .map((entry) => readJson(join(booksDir, entry.name, 'meta.json'))));
+    .map((entry) => shelfEntry(join(booksDir, entry.name), log)));
   return books.filter(Boolean)
     .sort((a, b) => Number(Boolean(b.progress?.updatedAt)) - Number(Boolean(a.progress?.updatedAt))
       || (b.progress?.updatedAt || b.uploadedAt).localeCompare(a.progress?.updatedAt || a.uploadedAt))
     .map(({ chapters, bookmarks, notes, ...book }) => ({
       ...book,
-      bookmarkCount: bookmarks.length,
-      noteCount: notes.length,
+      bookmarkCount: Array.isArray(bookmarks) ? bookmarks.length : 0,
+      noteCount: Array.isArray(notes) ? notes.length : 0,
     }));
 }
 

@@ -188,6 +188,22 @@ describe('progress, bookmarks and notes', () => {
     expect((await reloaded.listBooks(dir)).map((b) => b.id)).toEqual([newer.id]);
   });
 
+  it('leaves one unreadable book off the shelf and lists the rest, saying so once', async () => {
+    const dir = freshDir();
+    const good = await ingest(dir, 'good.txt', sample);
+    const truncated = await ingest(dir, 'truncated.txt', sample);
+    const bare = await ingest(dir, 'bare.txt', sample);
+    const meta = (book) => join(dir, 'books', book.id, 'meta.json');
+    await writeFile(meta(truncated), (await readFile(meta(truncated), 'utf8')).slice(0, 40));
+    const { bookmarks, notes, ...rest } = JSON.parse(await readFile(meta(bare), 'utf8'));
+    await writeFile(meta(bare), JSON.stringify(rest));
+    const logged = [];
+    const shelf = await library.listBooks(dir, (line) => logged.push(line));
+    expect(shelf.map((b) => [b.id, b.noteCount, b.bookmarkCount]).sort()).toEqual([[good.id, 0, 0], [bare.id, 0, 0]].sort());
+    await library.listBooks(dir, (line) => logged.push(line));
+    expect(logged).toHaveLength(1);
+  });
+
   it('keep every one of 20 concurrent writers', async () => {
     const dir = freshDir();
     const { id } = await ingest(dir, 'book.txt', sample);
@@ -218,6 +234,12 @@ describe('the shared journal', () => {
     expect(replies.map((r) => r.text).sort()).toEqual(Array.from({ length: 20 }, (_, i) => `reply ${i}`).sort());
     expect(new Set(replies.map((r) => r.author))).toEqual(new Set(['person', 'companion']));
     expect(await readdir(dir)).toEqual(['journal-shared.json']);
+  });
+
+  it('answers a reply to a page that has no replies yet', async () => {
+    const { replies, ...bare } = page;
+    const dir = await withPages(bare);
+    expect((await journal.addReply(dir, 'page-one', { author: 'person', text: 'Hello' })).replies).toHaveLength(1);
   });
 
   it('refuses a reply with no page, no text, too much text, or a named author', async () => {
