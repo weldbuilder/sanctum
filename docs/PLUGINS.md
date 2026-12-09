@@ -1,6 +1,6 @@
 # Plugins — draft contract
 
-*Status: draft for review, 2026-10-19, revised the same day after the trust note and the four planning docs (dsh adapter contract, skills design, Discord gap audit, harvest map v3), and again on 2026-10-20 for the trust modes. Built on branches `feat/plugin-loader` and `feat/plugin-trust`: the loader (`services/plugins.ts`), dsh rows, routes, `res help` topics, `GET /api/plugins`, the audit record, companion-managed enabling and the Settings page. Not built: the `ui` tab, the `mcp` block, the answerer plugin. Identity ratification is built on `feat/identity-authorship` (see "Identity ratification" below).*
+*Status: draft for review, 2026-10-19, revised the same day after the trust note and the four planning docs (dsh adapter contract, skills design, Discord gap audit, harvest map v3), and again on 2026-10-20 for the trust modes. Built on branches `feat/plugin-loader` and `feat/plugin-trust`: the loader (`services/plugins.ts`), dsh rows, routes, `res help` topics, `GET /api/plugins`, the audit record, companion-managed enabling and the Settings page. The `ui` tab is built (see "App side"). Not built: the `mcp` block, the answerer plugin. Identity ratification is built on `feat/identity-authorship` (see "Identity ratification" below).*
 
 **Who manages plugins.** `plugins.trust` in `sanctum.yaml` is `companion` (the default) or `person`. By default your companion manages plugins: it can turn them on and off and edit them, enabled plugins run from their live folder, and Settings shows you what changed. The person-gated mode, where nothing runs until you have read and ratified a plugin's exact code, stays available as an opt-in. Each section below says which mode it describes.
 
@@ -588,9 +588,28 @@ is removed after the run, as the MCP headers already do.
   imports keeps its cached copy, so that needs a restart.
 - `help.md` is served as `res help <id>` and listed in the orientation's one-line
   topic index.
-- `ui/` (**not built**: the manifest field is accepted and ignored) is meant to be static, served at `/plugins/<id>/ui/`, and shown as a tab exactly as
-  the Browser tab is today (iframe, same CSP derivation). No frontend build step
-  for plugins.
+- `ui/` is a plugin's own page: static files, no build step. With `"ui": { "tab": "Pad", "icon": "globe" }` in the manifest and a
+  `ui/index.html`, the plugin gets a tab in the rooms menu (after the built-in rooms, ahead of Settings) whose room is one frame on
+  `/plugins/<id>/ui/`. Without the `ui` block, or with the block but no `ui/index.html`, there is no tab (the second case logs one
+  warning). `GET /api/plugins` gives each enabled, working plugin with a page a `tab: { label, icon?, url }`.
+  - `ui.tab` is the label, trimmed and cut to 20 characters (the manifest `name` stands in when it is empty). `ui.icon` names one
+    of the glyphs the menu already draws (`home`, `chat`, `notes`, `files`, `globe`, `command`, `mind`, `settings`); anything else, or
+    nothing, gets a plain page glyph. A plugin cannot supply its own icon.
+  - **Trust, in plain words.** The page is on the app's own address and runs with the signed-in person's session. It can call
+    anything the person can call, `/api` included. That is exactly as much trust as the plugin's server code already has (it runs
+    inside the app process), and no more is given. So: the page is served only to a signed-in person (401 otherwise); only for a plugin
+    that is enabled and working (otherwise 404, or 503 when it is broken or not ratified); and in `plugins.trust: person` mode only from
+    the ratified copy, the same bytes the routes run from, so a file changed after ratification is never served (the plugin answers
+    503 `plugin_not_ratified` until you ratify again). Read a plugin's `ui/` as you read its `routes.mjs` before you ratify it or let
+    your companion write it.
+  - Only files inside `ui/` are served: a path that climbs out, a link that leaves `ui/` and any file or folder whose name starts with
+    a dot are 404. `/plugins/<id>/ui` redirects to the slash form so relative links work.
+  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"` and `referrerPolicy="no-referrer"`: it cannot
+    navigate the app, open windows or pop out. Because the page is same-origin, the sandbox is not a wall between it and the app; the
+    trust rule above is what protects you. The page carries the app's Content-Security-Policy with only `frame-ancestors` opened to the
+    app itself, so a page loads scripts from, and connects to, the app only.
+  - Rooms layout only. The phone layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
+    separate "What shows" switch for it.
 
 ## Core changes this needs
 
@@ -598,10 +617,10 @@ is removed after the run, as the MCP headers already do.
    `pluginRows(ctx)`, `pluginHelp()`, `pluginTabs()`.
 2. `dsh-exec.ts buildOverlay` — append `pluginRows(ctx)`. (Flipping `approval` per
    the rule above is the answerer item, not built.)
-3. `server.ts` — mount plugin routers and static ui.
+3. `server.ts` — mount plugin routers and static ui (built).
 4. `tool-help.ts` — plugin topics appended to the index.
 5. `App.tsx` / `NAV_ITEMS` — tabs from `GET /api/plugins` instead of a static
-   list for plugin-provided entries.
+   list for plugin-provided entries (built: `lib/pluginTabs.ts`).
 6. `.mcp.json` stays the path for MCP servers; a plugin may *ship* an `mcp` block
    in its manifest that the loader merges into the run's MCP set.
 
