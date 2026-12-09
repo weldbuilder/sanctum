@@ -31,6 +31,12 @@ describe('the rooms service worker', () => {
       expect(decide(`https://sanctum.test${p}`, 'no-cors'), p).toBe('ignored');
     }
   });
+  it('ignores a plugin\'s page, which it must not answer with the rooms shell when the network fails', () => {
+    for (const p of ['/plugins/pad/ui/', '/plugins/pad/ui/app.js']) {
+      expect(decide(`https://sanctum.test${p}`, 'navigate'), p).toBe('ignored');
+      expect(decide(`https://sanctum.test${p}`, 'no-cors'), p).toBe('ignored');
+    }
+  });
   it('still answers a rooms navigation, and leaves the API alone', () => {
     expect(decide('https://sanctum.test/chat', 'navigate')).toBe('answered');
     expect(decide('https://sanctum.test/', 'navigate')).toBe('answered');
@@ -40,9 +46,9 @@ describe('the rooms service worker', () => {
     expect(decide('https://sanctum.test/pets', 'navigate')).toBe('answered');
   });
   it('its cache name moved on, so the old worker is replaced, and it is not the skins cache (whose eviction would drop the shell)', () => {
-    expect(source).toMatch(/CACHE_NAME = 'sanctum-shell-v32'/);
+    expect(source).toMatch(/CACHE_NAME = 'sanctum-shell-v33'/);
     const skins = /SKINS_CACHE = '([^']+)'/.exec(source)?.[1];
     expect(skins).toBeTruthy();
-    expect(skins).not.toBe('sanctum-shell-v32');
+    expect(skins).not.toBe('sanctum-shell-v33');
   });
 });

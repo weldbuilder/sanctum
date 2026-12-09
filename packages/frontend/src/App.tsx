@@ -26,6 +26,9 @@ import { useLayout } from './store/layout';
 import { ENTERED_AT_ROOT, PHONE_PATH, shouldGoToPhone } from './lib/layout';
 import { markerLabel, roomMarker } from './lib/setupStatus';
 import { navShown, routeGate } from './lib/hidden';
+import { pluginRoute, withPluginTabs } from './lib/pluginTabs';
+import { usePluginTabs } from './store/pluginTabs';
+import { PluginRoom } from './components/PluginFrame';
 import { PREFS_SAVED_EVENT } from './lib/prefsEvents';
 import { UpdateDialog } from './components/UpdateBar';
 import { canSelfUpdate, selfUpdateWhy, showVersionPill, useUpdateStore } from './store/update';
@@ -168,6 +171,11 @@ const NAV_ITEMS = [
   { to: '/settings', label: 'Settings', Icon: SettingsIcon, orb: false },
 ];
 
+// The icons a plugin's manifest may name (`ui.icon`): ones the app already draws. Anything else gets the generic page glyph.
+const PLUGIN_ICONS: Record<string, () => React.JSX.Element> = {
+  home: HomeIcon, chat: ChatIcon, notes: CanvasIcon, files: FilesIcon, globe: BrowserIcon, command: CommandIcon, mind: MindIcon, settings: SettingsIcon,
+};
+
 const PRESENCE_COLOR: Record<string, string> = {
   active: '#c9a87c',
   waking: '#d4a843',
@@ -182,7 +190,11 @@ function NavLinks({ variant, onNavigate }: { variant: 'rail' | 'drawer'; onNavig
   const dotColor = PRESENCE_COLOR[presence] ?? '#3a3830';
   // Every room shows by default (the person hides one from Settings, Look); Mind carries a marker until it is set up.
   const hidden = useHidden(st => st.ids);
-  const items = NAV_ITEMS.filter(item => navShown(item.to, hidden));
+  const tabs = usePluginTabs(st => st.tabs);
+  const items = withPluginTabs(NAV_ITEMS, tabs, t => ({
+    to: pluginRoute(t.id), label: t.label, orb: false,
+    Icon: (t.icon !== undefined && PLUGIN_ICONS.hasOwnProperty(t.icon) ? PLUGIN_ICONS[t.icon] : CanvasIcon),
+  })).filter(item => navShown(item.to, hidden));
   const status = useSetupStatus(st => st.items);
 
   return (
@@ -606,6 +618,8 @@ function AppShell() {
     setUpdateBuildId(id);
   }, []);
   useVersionCheck(onUpdateAvailable);
+  // The menu's plugin tabs: once at mount (Settings asks again when a plugin is switched).
+  useEffect(() => { void usePluginTabs.getState().refresh(); }, []);
 
   // A newer Sanctum on GitHub (distinct from a newer local build above).
   // Dismissed per version, so the same release doesn't nag after a reload.
@@ -732,6 +746,7 @@ function AppShell() {
             <Route path="/canvas" element={<Guarded><CanvasView /></Guarded>} />
             <Route path="/files" element={<Guarded><FilesView /></Guarded>} />
             <Route path="/browser" element={<Guarded><BrowserView /></Guarded>} />
+            <Route path="/plugin/:id" element={<Guarded><PluginRoom /></Guarded>} />
             <Route path="/settings" element={<Guarded><SettingsView /></Guarded>} />
             <Route path="*" element={<Navigate to="/home" replace />} />
           </Routes>
@@ -907,6 +922,9 @@ function AppShell() {
           font-size: 1rem;
         }
         .navlink-label { line-height: 1; }
+        /* A plugin's tab label is the plugin's to choose: one line, cut with an ellipsis at the row's edge (the padding and
+           negative margin keep descenders and the drawer's underline from being clipped by the overflow). */
+        .navlink[href*="/plugin/"] .navlink-label { display: block; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-bottom: 0.25em; margin-bottom: -0.25em; }
 
         .nav-orb-dot {
           position: absolute;
