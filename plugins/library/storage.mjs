@@ -175,7 +175,7 @@ function parseText(text, markdown) {
     flushParagraph();
     if (!paragraphs.length) return;
     if (chapters.length >= MAX_CHAPTERS) throw libraryError(400, `The book has more than ${MAX_CHAPTERS} chapters. Split it into smaller files.`);
-    chapters.push({ title: title || 'Introduction', paragraphs });
+    chapters.push({ title: cleanLine(title).slice(0, LIMITS.title) || 'Introduction', paragraphs });
     paragraphs = [];
   }
 

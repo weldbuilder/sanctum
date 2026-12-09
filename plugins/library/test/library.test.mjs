@@ -171,6 +171,11 @@ describe('what a book may cost', () => {
     const book = await ingest(freshDir(), 'a\u202Eb\u200Bc\u0007.txt', 'word', { title: '\u2066Our\u200D Book\u2069\n', author: 'Sam\u0000\u202E' });
     expect([book.filename, book.title, book.author]).toEqual(['abc.txt', 'Our Book', 'Sam']);
   });
+
+  it('cleans a chapter title like a book title and cuts a long heading to 200 characters instead of refusing the book', async () => {
+    const book = await ingest(freshDir(), 'a.md', `# ${'x'.repeat(4000)}\n\nText.\n\n# Gate\u202Eway\n\nMore.`);
+    expect(book.chapters.map((c) => c.title)).toEqual(['x'.repeat(200), 'Gateway']);
+  });
 });
 
 describe('progress, bookmarks and notes', () => {
