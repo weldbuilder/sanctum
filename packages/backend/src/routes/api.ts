@@ -115,6 +115,7 @@ import { planAskGrant } from './consent.js';
 import { imagesRouter, imageGenerateHandler } from './imagegen.js';
 import { stickersRouter } from './stickers.js';
 import { referencesRouter } from './references.js';
+import { screeningRouter, screeningInternalRouter } from './screening.js';
 import { setupStatusRouter } from './setup-status.js';
 import { clientErrorsRouter } from './client-errors.js';
 import { imagegenOffered, imagegenStatusReason } from '../services/imagegen/index.js';
@@ -330,6 +331,9 @@ router.get('/identity/avatar', (req, res) => {
 });
 
 // ── Meals ───────────────────────────────────────────────────────────────────────
+// The Screening Room, the companion's door (`res screening`): reads, and the clock behind the write gate. See routes/screening.ts.
+router.use('/internal/screening', internalOnly, screeningInternalRouter);
+
 // The companion's write path into the meal log (`res meal`). On the person's
 // say-so only; the receipt is a system line in the thread, and the Command
 // Center's care tracker shows the same row.
@@ -1746,6 +1750,8 @@ router.use('/images', imagesRouter);
 router.use('/stickers', stickersRouter);
 // The reference library for pictures (GET/POST /references, PATCH/DELETE /references/:id).
 router.use('/references', referencesRouter);
+// The Screening Room, the person's door (GET /screening, POST /screening/load, POST /screening/clock, DELETE /screening).
+router.use('/screening', screeningRouter);
 router.use('/setup-status', setupStatusRouter);
 // A screen that hit a problem tells the log which one (one line, no stack beyond 20 lines).
 router.use('/client-errors', clientErrorsRouter);

@@ -92,6 +92,10 @@ export function openDb(dbPath: string): Database.Database {
   const referencesMigrationPath = join(__dirname, '../../migrations/006_references.sql');
   if (existsSync(referencesMigrationPath)) db.exec(readFileSync(referencesMigrationPath, 'utf-8'));
 
+  // The Screening Room: the film the person is watching, its subtitle cues and its clock.
+  const screeningsMigrationPath = join(__dirname, '../../migrations/007_screenings.sql');
+  if (existsSync(screeningsMigrationPath)) db.exec(readFileSync(screeningsMigrationPath, 'utf-8'));
+
   // Insert default config if not exists
   const stmt = db.prepare('INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)');
   stmt.run('dnd_start', '23:00');
