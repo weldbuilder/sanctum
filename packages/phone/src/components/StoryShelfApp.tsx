@@ -20,6 +20,8 @@ import type { ThemeColors, ThemeConfig } from '../lib/theme';
 import { cn } from '../lib/utils';
 import { apiFetch } from '../aerie';
 import { useBackHandler } from '../lib/use-back-handler';
+import { resolveMessageHref } from '../lib/message-links';
+import { openExternal } from '../lib/open-external';
 
 interface StoryShelfAppProps {
   onClose: () => void;
@@ -189,7 +191,15 @@ const panel = (colors: ThemeColors) => cn('rounded-[var(--shape-control)] border
 function Words({ text, colors, className }: { text: string; colors: ThemeColors; className?: string }) {
   return (
     <div className={cn('text-sm leading-relaxed [overflow-wrap:anywhere]', colors.textMain, className)}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{ p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p> }}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks]} components={{
+        p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
+        // The chat's rule: a link with no usable href is plain text, never an empty href (it reloads the app).
+        a: ({ node, href, children, ...props }) => {
+          const safeHref = resolveMessageHref(href, window.location.href);
+          if (!safeHref) return <span {...props}>{children}</span>;
+          return <a href={safeHref} rel="noopener noreferrer" onClick={(e) => { e.preventDefault(); void openExternal(safeHref); }} {...props}>{children}</a>;
+        },
+      }}>
         {text}
       </ReactMarkdown>
     </div>
@@ -272,10 +282,11 @@ function BookFoot({ book, colors, sending, said, onSend }: {
   if (book.awaiting === 'nothing') {
     return <section className={cn(panel(colors), 'text-center')}><p className={cn('text-[15px] font-semibold italic', colors.textMain)}>The end.</p></section>;
   }
-  if (book.pending) {
-    return <Notice colors={colors}>{book.sceneCount === 0 ? 'The first page is being written…' : 'The next page is being written…'}</Notice>;
-  }
+  // A scene is the companion's page and can land while its turn still runs: the move is the person's whatever `pending` says.
   if (book.awaiting === 'opening' || book.awaiting === 'scene') {
+    if (book.pending) {
+      return <Notice colors={colors}>{book.sceneCount === 0 ? 'The first page is being written…' : 'The next page is being written…'}</Notice>;
+    }
     const first = book.awaiting === 'opening';
     return (
       <section className={panel(colors)}>

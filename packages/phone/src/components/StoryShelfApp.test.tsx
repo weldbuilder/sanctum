@@ -1,7 +1,7 @@
 // The Shelf as the person sees it: the shelf lists books, an open book shows its pages, the newest scene's choices and a box for
 // their own words, and the foot says Begin, "being written", why a page did not come (with Ask again), or "The end."
 import React from 'react';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { StoryBook } from '@sanctum/shared';
 import { BookPages, ShelfList } from './StoryShelfApp';
@@ -38,6 +38,20 @@ describe('the Shelf', () => {
     expect(html).toContain('The stalls move at night.'); // the bible, folded under the title
     expect(buttons(html)).toEqual(['Climb', 'Send']);
     expect(html).toContain('aria-label="Your own move"');
+  });
+
+  it('a scene written while its turn still runs shows its choices; a link with no usable address is not a link', () => {
+    vi.stubGlobal('window', { location: { href: 'https://house.test/' } });
+    const html = read({
+      ...base, sceneCount: 1, awaiting: 'move', pending: true,
+      pages: [{ id: 'p1', at: '1', kind: 'scene', text: 'A [lost link](javascript:alert(1)) and [a good one](https://example.com/x).', choices: [{ id: 'c1', label: 'Go on' }], choiceId: null }],
+    });
+    expect(buttons(html)).toEqual(['Go on', 'Send']);
+    expect(html).not.toContain('being written');
+    expect(html).not.toContain('href=""');
+    expect(html).not.toContain('javascript:');
+    expect(html).toContain('href="https://example.com/x"');
+    vi.unstubAllGlobals();
   });
 
   it('the foot: Begin, being written, why no page came (Ask again), and the end', () => {
