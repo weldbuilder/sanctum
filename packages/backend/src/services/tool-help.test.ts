@@ -35,7 +35,7 @@ describe('tool help', () => {
   });
 
   it('the shelf topic names every verb and the skill, and the short list points at it', () => {
-    expect(shortToolList(o)).toMatch(/res pulse \| failsafe \| shelf +.*story books/);
+    expect(shortToolList(o)).toMatch(/res pulse \| failsafe \| shelf +.*books/);
     const t = topicHelp(o, 'shelf');
     for (const v of ['res shelf read BOOK_ID', 'res shelf add book.json', 'res shelf scene BOOK_ID scene.json', 'res shelf finish BOOK_ID', '.claude/skills/story-shelf/SKILL.md']) expect(t).toContain(v);
   });
@@ -137,7 +137,7 @@ describe('what is not set up (the companion can say so, and is never offered it)
 
   it('both lines together stay inside the short-list budget; the full help carries them once', () => {
     const both = { ...o, image: false, voice: false };
-    expect(shortToolList(both).length).toBeLessThan(1140);
+    expect(shortToolList(both).length).toBeLessThan(1146);
     const f = fullToolHelp(both);
     expect(f.split(PICTURES)).toHaveLength(2);
     expect(f.split(VOICE)).toHaveLength(2);

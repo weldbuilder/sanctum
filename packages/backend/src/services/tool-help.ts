@@ -229,7 +229,7 @@ export function shortToolList(o: ToolHelpOptions): string {
       : `  ${SC} canvas | share | touch | voice | search  notes, files, reactions, voice notes, semantic search`,
     `  ${SC} orb | note | face | context              my presence on the mantelpiece, ${o.userName}'s card`,
     `  ${SC} timer | routine | impulse | watch        reminders, scheduled wakes, one-shot and recurring triggers`,
-    `  ${SC} pulse | failsafe | shelf                 awareness checks, inactivity escalation, story books`,
+    `  ${SC} pulse | failsafe | shelf                 awareness checks, inactivity escalation, books`,
     `  ${SC} identity status                          is my identity as the person ratified it?`,
     `  ${SC} screening                                read the film in step`,
   ];
