@@ -12,7 +12,7 @@ describe('the layout choice in Settings', () => {
     expect(html).toMatch(/checked="" value="rooms"/);
     expect(html).not.toMatch(/checked="" value="phone"/);
     expect(html).toContain('Rooms: the painted rooms');
-    expect(html).toContain('Phone: a lock screen, a home screen and apps');
+    expect(html).toContain('Custom: a home screen you make your own');
   });
 
   it('marks the phone one when that is the choice', () => {
@@ -23,11 +23,11 @@ describe('the layout choice in Settings', () => {
 
   it('picking the phone only picks it: leaving is a button of its own, shown once Phone is chosen and saved', () => {
     const rooms = renderToStaticMarkup(<LayoutChoice layout="rooms" saving={false} error={null} onChoose={() => {}} onOpen={() => {}} />);
-    expect(rooms).not.toContain('Open the phone layout');
+    expect(rooms).not.toContain('Open the Custom layout');
     const phone = renderToStaticMarkup(<LayoutChoice layout="phone" saving={false} error={null} onChoose={() => {}} onOpen={() => {}} />);
-    expect(phone).toMatch(/<button[^>]*>Open the phone layout<\/button>/);
+    expect(phone).toMatch(/<button[^>]*>Open the Custom layout<\/button>/);
     const saving = renderToStaticMarkup(<LayoutChoice layout="phone" saving error={null} onChoose={() => {}} onOpen={() => {}} />);
-    expect(saving).not.toContain('Open the phone layout');
+    expect(saving).not.toContain('Open the Custom layout');
   });
 
   it('says so when a save did not go through', () => {
