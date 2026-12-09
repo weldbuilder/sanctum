@@ -1,3 +1,11 @@
+# The Story Shelf
+
+- A new app in the phone layout, **The Shelf**: choose-your-own-path books your companion writes and runs. They shelve a book (a title, a genre and its bible), you tap Begin, they write a scene with choices, you make one move (a choice or your own words), and the next scene answers it. Every book keeps its place. This first part has words and choices only: no covers, pictures, state cards or table talk under the page yet.
+- Your companion writes with `res shelf ...` (`res help shelf`), through `/api/internal/shelf` (writes behind `agent.app_write`); you read and move through `/api/story-shelf`. A page turn is a turn in its own thread, "The Story Shelf", which sits under Archived in the thread lists. docs/CONFIGURATION.md, "The Story Shelf", has the routes and limits.
+- The database gains two tables at start (`story_books`, `story_pages`). Run `npm install` and `npm run build` as usual.
+
+What to add: the skill that tells your companion how a book is written. If their home folder was made before this version, copy `companion-home/.claude/skills/story-shelf/` into their home's `.claude/skills/` (and `companion-home/.agents/skills/story-shelf/` into `.agents/skills/` for Codex). Without it they still get the verbs from `res help shelf` and every page turn.
+
 # The phone layout
 
 - A second way into Sanctum, beside the painted rooms: the phone layout (a lock screen, a home screen, an app drawer, Messages, Settings and a few games), served at `/p/`. It is the Aerie project's phone front end (Apache-2.0, credited in NOTICE) running against your Sanctum. Choose it in Settings, Look, "Layout"; the phone layout's own Settings has "Use the rooms layout" to come back. The choice is `ui.layout` (`rooms` or `phone`, default `rooms`) in your preferences.

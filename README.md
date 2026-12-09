@@ -129,6 +129,8 @@ time; setup switches the others off.
   counts as no.
 - **Built-in tools** they can write to when you allow it: reminders, a meal and care log,
   cycle tracking, notes and routines.
+- **The Story Shelf** in the phone layout: choose-your-own-path books they write and you read, one move a page,
+  each book keeping its place ([docs/CONFIGURATION.md, "The Story Shelf"](docs/CONFIGURATION.md#the-story-shelf-phone-layout)).
 - **The only thing the app sends out on its own** is one update check every six hours.
   Turn it off with `updates.check: false` in `sanctum.yaml`.
 

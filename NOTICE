@@ -47,6 +47,16 @@ line saying so. The Aerie shared types the carried code reads are in
 packages/phone/src/aerie-shared/. The font families that ship with it, and their
 licences, are listed in THIRD-PARTY.md.
 
+Also carried: the Story Shelf (choose-your-own-path books), its first slice. Carried
+files, each with Aerie's copyright line first and a second line saying what changed:
+packages/shared/src/story-shelf.ts, packages/backend/src/services/story-shelf-db.ts,
+packages/backend/src/services/story-shelf.ts, packages/backend/src/routes/story-shelf.ts
+and packages/phone/src/components/StoryShelfApp.tsx, with the story_update handler in
+packages/phone/src/aerie/socket.ts. These files are under the Apache License 2.0.
+Adapted from Aerie without its copyright line, because the Aerie originals carry none:
+the schema in packages/backend/migrations/007_story_shelf.sql and the companion's
+instructions in companion-home/.claude/skills/story-shelf/SKILL.md (and its .agents copy).
+
 Includes work from Byte-Light, Copyright 2026 the Byte-Light project, licensed under the Apache License 2.0 (LICENSE-APACHE-2.0), by way of Aerie, whose NOTICE credits it. Of what Aerie credits to Byte-Light, only the slash-command UI is carried here: packages/phone/src/components/CommandPalette.tsx, which says so in its own header comment, with Aerie's copyright line as its first line. The rest of what Aerie credits to it (an X-Ray panel, CSRF protection, PM2 memory, WebSocket stability) is not claimed here. Aerie does not say where its WebSocket stability work lives, so none of the carried WebSocket client is claimed as Byte-Light's.
 
 packages/phone/src/lib/tts.ts is Aerie's file of that name, rewritten for Sanctum: it keeps Aerie's copyright line as its first line, and only its function name, its call
