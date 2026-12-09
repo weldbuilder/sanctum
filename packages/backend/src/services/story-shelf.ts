@@ -22,16 +22,19 @@ import { STORY_LIMITS, type StoryBook, type StoryBookSummary } from '@sanctum/sh
 import { PROJECT_ROOT, getSanctumConfig } from '../config.js';
 import { archiveThread, createMessage, createThread, getConfig, getThread, setConfig } from './db.js';
 import { registry } from './ws.js';
-import { StoryShelfError, getStoryBook, listStoryBooks, recordStoryMove, type StoredBook } from './story-shelf-db.js';
+import { StoryShelfError, addStoryScene, getStoryBook, listStoryBooks, recordStoryMove, type StoredBook } from './story-shelf-db.js';
 
 /** The part of the companion a page turn uses. AgentService is one. */
 export interface StoryLane {
-  processMessage(threadId: string, content: string, threadMeta?: { name: string; type: 'daily' | 'named' }, opts?: { platform?: 'api' }): Promise<string>;
+  processMessage(threadId: string, content: string, threadMeta?: { name: string; type: 'daily' | 'named' }, opts?: { platform?: 'api'; memory?: 'none' }): Promise<string>;
 }
 
 export const SHELF_THREAD_NAME = 'The Story Shelf';
 const THREAD_KEY = 'story_shelf.thread_id';
-export const TURN_ENDED_EMPTY = 'The page turn ended without a new page (the companion may have been busy). Ask again when you are ready.';
+export const TURN_ENDED_EMPTY = 'The page turn ended without a new page. Ask again when you are ready.';
+
+/** A turn that has not settled after this long is treated as ended without a page. */
+const TURN_TIMEOUT_MS = 30 * 60 * 1000;
 
 /** How many page turns each book has on their way (a move can follow a scene written while its turn still runs), and why the last turn of a book came back without a page. */
 const pending = new Map<string, number>();
@@ -66,6 +69,14 @@ export function storyBookView(bookId: string): { book: StoryBook } {
   return { book: withTurn(book) };
 }
 
+/** The companion writes a scene: any earlier turn error for the book is stale now, and the phone is told. */
+export function writeStoryScene(bookId: string, input: { text?: unknown; choices?: unknown }): ReturnType<typeof addStoryScene> {
+  const written = addStoryScene(bookId, input);
+  turnErrors.delete(written.book.id);
+  notifyStory(written.book.id);
+  return written;
+}
+
 /** The shelf's own thread, made (and archived) the first time a page turn needs it. */
 function ensureShelfThread(): string {
   const existing = getConfig(THREAD_KEY);
@@ -85,7 +96,7 @@ const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0
  * The turn handed to the companion. An opening carries the bible; a move carries the scene it answers and the
  * move, and leaves the bible behind, because it can run long and the whole book is one read away.
  */
-export function buildStoryTurnPrompt(book: StoredBook, owner: string, sc: string): string {
+function buildStoryTurnPrompt(book: StoredBook, owner: string, sc: string, again: boolean): string {
   const opening = book.awaiting === 'opening';
   const lines = [
     opening ? `[THE STORY SHELF — ${owner} opened “${book.title}”]` : `[THE STORY SHELF — ${owner} turned a page in “${book.title}”]`,
@@ -103,6 +114,7 @@ export function buildStoryTurnPrompt(book: StoredBook, owner: string, sc: string
       lines.push(`Its choices: ${scene.choices.length > 0 ? scene.choices.map((c) => `${c.id} “${c.label}”`).join(' · ') : 'none'}`);
     }
     lines.push(move.choiceId ? `${owner}'s move: chose ${move.choiceId}, “${move.text}”.` : `${owner}'s move, in their own words: “${move.text}”`);
+    if (again) lines.push(`${owner} is asking again for the page that did not arrive.`);
     lines.push(`The bible is not repeated on every page: \`${sc} shelf read ${book.id}\` prints the whole book.`);
   }
   lines.push(
@@ -116,34 +128,44 @@ export function buildStoryTurnPrompt(book: StoredBook, owner: string, sc: string
   return lines.join('\n');
 }
 
-function startTurn(lane: StoryLane, book: StoredBook): void {
+/** `again`: the person is asking for a page that did not arrive, so their move is already in the thread. */
+function startTurn(lane: StoryLane, book: StoredBook, again: boolean): void {
   const owner = getSanctumConfig().identity.user_name?.trim() || 'Your person';
   const sc = `node ${join(PROJECT_ROOT, 'tools', 'res.mjs').replace(/\\/g, '/')}`;
   const newest = book.pages[book.pages.length - 1];
   const threadId = ensureShelfThread();
   // The turn opens the thread with the person's move in their own words, or a line from the house for an opening.
-  createMessage({
-    id: crypto.randomUUID(),
-    threadId,
-    role: newest?.kind === 'move' ? 'user' : 'system',
-    content: newest?.kind === 'move' ? newest.text : `Opened “${book.title}”.`,
-    platform: 'api',
-    createdAt: new Date().toISOString(),
-  });
+  if (!again) {
+    createMessage({
+      id: crypto.randomUUID(),
+      threadId,
+      role: newest?.kind === 'move' ? 'user' : 'system',
+      content: newest?.kind === 'move' ? newest.text : `Opened “${book.title}”.`,
+      platform: 'api',
+      createdAt: new Date().toISOString(),
+    });
+  }
   pending.set(book.id, (pending.get(book.id) ?? 0) + 1);
   turnErrors.delete(book.id);
   notifyStory(book.id);
-  lane.processMessage(threadId, buildStoryTurnPrompt(book, owner, sc), { name: SHELF_THREAD_NAME, type: 'named' }, { platform: 'api' })
+  let settled = false;
+  const settle = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    const left = (pending.get(book.id) ?? 1) - 1;
+    if (left > 0) pending.set(book.id, left);
+    else pending.delete(book.id);
+    const after = getStoryBook(book.id);
+    // Still waiting on the same page: the turn wrote none, whatever the reason.
+    if (after && after.status === 'reading' && after.pages[after.pages.length - 1]?.id === newest?.id) turnErrors.set(book.id, TURN_ENDED_EMPTY);
+    notifyStory(book.id);
+  };
+  const timer = setTimeout(settle, TURN_TIMEOUT_MS);
+  timer.unref();
+  lane.processMessage(threadId, buildStoryTurnPrompt(book, owner, sc, again), { name: SHELF_THREAD_NAME, type: 'named' }, { platform: 'api', memory: 'none' })
     .catch((error) => console.error('[story-shelf] a page turn failed:', error))
-    .then(() => {
-      const left = (pending.get(book.id) ?? 1) - 1;
-      if (left > 0) pending.set(book.id, left);
-      else pending.delete(book.id);
-      const after = getStoryBook(book.id);
-      // Still waiting on the same page: the turn wrote none, whatever the reason.
-      if (after && after.status === 'reading' && after.pages[after.pages.length - 1]?.id === newest?.id) turnErrors.set(book.id, TURN_ENDED_EMPTY);
-      notifyStory(book.id);
-    });
+    .then(settle);
 }
 
 /**
@@ -156,12 +178,12 @@ export function beginStoryBook(lane: StoryLane, bookId: string): { book: StoryBo
   if (book.status === 'finished') throw new StoryShelfError(409, 'That book is finished. A new story is a new book.');
   if (pending.has(book.id)) throw new StoryShelfError(409, 'A page is already on its way for this book.');
   if (book.awaiting === 'move') throw new StoryShelfError(409, 'The newest page is a scene, so the next move is yours.');
-  startTurn(lane, book);
+  startTurn(lane, book, book.awaiting === 'scene');
   return storyBookView(book.id);
 }
 
 /** The person's move goes in, and the companion is handed the page turn that answers it. */
 export function makeStoryMove(lane: StoryLane, bookId: string, input: { choiceId?: unknown; text?: unknown }): { book: StoryBook } {
-  startTurn(lane, recordStoryMove(bookId, input));
+  startTurn(lane, recordStoryMove(bookId, input), false);
   return storyBookView(bookId);
 }

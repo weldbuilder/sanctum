@@ -10,9 +10,10 @@
 // through `res shelf ...`: read the shelf or a book, shelve a book, write a scene, finish a book.
 
 import { Router, type Request, type Response } from 'express';
-import { appWriteGate } from '../middleware/app-write.js';
-import { StoryShelfError, addStoryScene, createStoryBook, finishStoryBook } from '../services/story-shelf-db.js';
-import { beginStoryBook, makeStoryMove, notifyStory, storyBookView, storyShelfView, summaryOf, type StoryLane } from '../services/story-shelf.js';
+import { appWriteEnabled, appWriteGate } from '../middleware/app-write.js';
+import { peek } from '../services/consent/gate.js';
+import { StoryShelfError, createStoryBook, finishStoryBook } from '../services/story-shelf-db.js';
+import { beginStoryBook, makeStoryMove, notifyStory, storyBookView, storyShelfView, summaryOf, writeStoryScene, type StoryLane } from '../services/story-shelf.js';
 
 function answer(res: Response, work: () => unknown, status = 200): void {
   try {
@@ -24,8 +25,11 @@ function answer(res: Response, work: () => unknown, status = 200): void {
   }
 }
 
-/** The companion, or a plain refusal when the server is running without one. */
+/** The companion, or a plain refusal when the server is running without one or may not write a scene. */
 function laneFor(req: Request): StoryLane {
+  if (!appWriteEnabled() || !peek('app_write').allow) {
+    throw new StoryShelfError(409, "The companion's write permission is off, so it cannot write a page (Settings → Permissions). Turn it on, then try again.");
+  }
   const lane = req.app.locals.agentService as StoryLane | undefined;
   if (!lane) throw new StoryShelfError(503, 'The companion is not available, so no page can be asked for just now.');
   return lane;
@@ -49,8 +53,7 @@ storyShelfInternalRouter.post('/books', appWriteGate, (req, res) => answer(res, 
 }, 201));
 /** { text, choices? }: choices is a list of labels. */
 storyShelfInternalRouter.post('/books/:id/scene', appWriteGate, (req, res) => answer(res, () => {
-  const { book, page } = addStoryScene(String(req.params.id), req.body ?? {});
-  notifyStory(book.id);
+  const { book, page } = writeStoryScene(String(req.params.id), req.body ?? {});
   return { page, book: summaryOf(book) };
 }, 201));
 storyShelfInternalRouter.post('/books/:id/finish', appWriteGate, (req, res) => answer(res, () => {

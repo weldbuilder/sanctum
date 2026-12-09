@@ -93,6 +93,21 @@ describe('the person\'s door', () => {
   });
 });
 
+describe('with the companion\'s write permission off', () => {
+  it('Begin and a move are refused up front with a sentence, and no turn starts', async () => {
+    const id = await shelve();
+    await call('POST', `/internal/shelf/books/${id}/scene`, { text: 'The gate is open.', choices: ['Go in'] });
+    h.appWrite = false;
+    for (const [path, body] of [[`/story-shelf/books/${id}/begin`, {}], [`/story-shelf/books/${id}/move`, { choiceId: 'c1' }]] as const) {
+      const r = await call('POST', path, body, false);
+      expect(r.status, path).toBe(409);
+      expect(r.json.error).toMatch(/^The companion's write permission is off/);
+    }
+    expect(turns).toEqual([]);
+    expect((await call('GET', `/story-shelf/books/${id}`, undefined, false)).json.book.pages).toHaveLength(1); // the move did not go in
+  });
+});
+
 describe('input limits, each refused with a sentence', () => {
   const long = (n: number) => 'x'.repeat(n);
   it.each([

@@ -10,13 +10,13 @@ vi.mock('../config.js', async () => {
 
 import { initDb, getThread, getMessages } from './db.js';
 import { registry } from './ws.js';
-import { addStoryScene, createStoryBook } from './story-shelf-db.js';
-import { beginStoryBook, makeStoryMove, storyBookView, TURN_ENDED_EMPTY, SHELF_THREAD_NAME, type StoryLane } from './story-shelf.js';
+import { createStoryBook } from './story-shelf-db.js';
+import { beginStoryBook, makeStoryMove, storyBookView, writeStoryScene, TURN_ENDED_EMPTY, SHELF_THREAD_NAME, type StoryLane } from './story-shelf.js';
 
-type Call = { threadId: string; prompt: string; done: (answer?: string) => void; fail: (e: Error) => void };
+type Call = { threadId: string; prompt: string; opts?: { platform?: string; memory?: string }; done: (answer?: string) => void; fail: (e: Error) => void };
 let calls: Call[];
 const lane: StoryLane = {
-  processMessage: (threadId, prompt) => new Promise<string>((resolve, reject) => { calls.push({ threadId, prompt, done: (a = 'ok') => resolve(a), fail: reject }); }),
+  processMessage: (threadId, prompt, _meta, opts) => new Promise<string>((resolve, reject) => { calls.push({ threadId, prompt, opts, done: (a = 'ok') => resolve(a), fail: reject }); }),
 };
 const broadcast = vi.spyOn(registry, 'broadcast');
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -37,12 +37,13 @@ describe('page turns', () => {
     expect(turn.prompt.startsWith('[THE STORY SHELF — Sam opened “The Night Market”]')).toBe(true);
     expect(turn.prompt).toContain('The stalls move at night.');
     expect(turn.prompt).toContain(`node /sanctum/tools/res.mjs shelf scene ${book.id}`);
+    expect(turn.opts).toEqual({ platform: 'api', memory: 'none' }); // a story's turns stay out of the owner's memory
     const thread = getThread(turn.threadId)!;
     expect(thread).toMatchObject({ name: SHELF_THREAD_NAME, type: 'named' });
     expect(thread.archived_at).not.toBeNull();
     expect(broadcast).toHaveBeenCalledWith({ type: 'story_update', bookId: book.id });
 
-    addStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in'] });
+    writeStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in'] });
     turn.done();
     await settle();
     expect(storyBookView(book.id).book).toMatchObject({ pending: false, turnError: null, awaiting: 'move' });
@@ -51,7 +52,7 @@ describe('page turns', () => {
   it('a move starts exactly one turn in the same thread, carrying the scene it answers and the move', async () => {
     const book = shelve();
     beginStoryBook(lane, book.id);
-    addStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in', 'Wait'] });
+    writeStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in', 'Wait'] });
     calls[0].done();
     await settle();
 
@@ -70,7 +71,7 @@ describe('page turns', () => {
   it('a turn that cannot run (the companion busy, or the turn failing) is never lost silently: the book says why and can be asked again', async () => {
     const book = shelve();
     beginStoryBook(lane, book.id);
-    addStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in'] });
+    writeStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in'] });
     calls[0].done();
     await settle();
 
@@ -88,5 +89,43 @@ describe('page turns', () => {
     calls[2].fail(new Error('update running'));
     await settle();
     expect(storyBookView(book.id).book).toMatchObject({ pending: false, turnError: TURN_ENDED_EMPTY });
+
+    writeStoryScene(book.id, { text: 'Inside, the stalls stir.', choices: ['Look around'] }); // a late scene clears the stale error
+    expect(storyBookView(book.id).book).toMatchObject({ turnError: null, awaiting: 'move' });
+  });
+
+  it('asking again does not put the person\'s move into the thread again, and says it is a re-ask', async () => {
+    const book = shelve();
+    beginStoryBook(lane, book.id);
+    writeStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in'] });
+    calls[0].done();
+    await settle();
+    makeStoryMove(lane, book.id, { choiceId: 'c1' });
+    for (let i = 1; i <= 3; i++) {
+      calls[i].done(); // the turn ends without a page
+      await settle();
+      beginStoryBook(lane, book.id);
+    }
+    expect(calls).toHaveLength(5);
+    expect(calls[1].prompt).not.toContain('asking again');
+    expect(calls[4].prompt).toContain('Sam is asking again for the page that did not arrive.');
+    expect(getMessages({ threadId: calls[0].threadId, limit: 20 }).filter((m) => m.role === 'user').map((m) => m.content)).toEqual(['Go in']);
+  });
+
+  it('a turn that never settles is treated as ended without a page after 30 minutes', async () => {
+    vi.useFakeTimers();
+    try {
+      const book = shelve();
+      beginStoryBook(lane, book.id);
+      await vi.advanceTimersByTimeAsync(30 * 60 * 1000 - 1);
+      expect(storyBookView(book.id).book.pending).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(storyBookView(book.id).book).toMatchObject({ pending: false, turnError: TURN_ENDED_EMPTY });
+      calls[0].done(); // settling late changes nothing
+      await vi.advanceTimersByTimeAsync(0);
+      expect(storyBookView(book.id).book.pending).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
