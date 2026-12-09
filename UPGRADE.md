@@ -1,3 +1,12 @@
+# Plugin pages as tabs
+
+- A plugin whose manifest has `ui: { tab, icon }` and a `ui/index.html` now gets a tab in the rooms menu, after the built-in rooms and ahead of Settings. Its page is served at `/plugins/<id>/ui/` and opens in a frame. Before this the `ui` field was accepted and ignored, so a plugin that already carries one gets a tab the next time it is enabled and has the page; one without `ui/index.html` gets no tab and one warning in the log.
+- The page runs on the app's own address with your signed-in session: the same trust the plugin's server code already has. Read a plugin's `ui/` folder as you would its `routes.mjs`. Only a signed-in person is served, only a plugin that is on and working, and with `plugins.trust: person` only the ratified copy (a file changed after ratification is not served until you ratify again). Details are in `docs/PLUGINS.md`.
+- Turning a plugin off in Settings removes its tab. There is no separate "What shows" switch for it yet, and the Custom layout does not show plugin tabs.
+- The rooms service worker now leaves `/plugins/` alone (its cache name moved to `sanctum-shell-v33`). Run `npm run build`.
+
+Nothing to edit.
+
 # The Screening Room
 
 - A new app in the Custom layout, Screening, for watching a film or episode on your own service while your companion reads the subtitles in step with you. You paste the subtitles (or pick an `.srt` or `.vtt` file) with a title, and set the position to match your screen; Sanctum keeps the cues and a clock, and your companion can read what has been said so far and never anything after the clock. That limit is in the code that reads the cues, not in a prompt; your companion can also move the clock while `agent.app_write` is on.
