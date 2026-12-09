@@ -97,12 +97,6 @@ function storyChoices(raw: unknown): StoryChoice[] {
 
 // ─── Reading ─────────────────────────────────────────────────────────
 
-function bookRow(id: unknown): BookRow {
-  const row = getDb().prepare('SELECT * FROM story_books WHERE id = ?').get(typeof id === 'string' ? id.trim() : '') as BookRow | undefined;
-  if (!row) throw new StoryShelfError(404, NO_BOOK);
-  return row;
-}
-
 function pagesOf(bookId: string): StoryPage[] {
   const rows = getDb().prepare('SELECT * FROM story_pages WHERE book_id = ? ORDER BY at, rowid').all(bookId) as PageRow[];
   return rows.map((row) => ({
@@ -139,12 +133,14 @@ function bookOf(row: BookRow): StoredBook {
 }
 
 export function getStoryBook(id: string): StoredBook | null {
-  try {
-    return bookOf(bookRow(id));
-  } catch (error) {
-    if (error instanceof StoryShelfError) return null;
-    throw error;
-  }
+  const row = getDb().prepare('SELECT * FROM story_books WHERE id = ?').get(id.trim()) as BookRow | undefined;
+  return row ? bookOf(row) : null;
+}
+
+function requireBook(id: string): StoredBook {
+  const book = getStoryBook(id);
+  if (!book) throw new StoryShelfError(404, NO_BOOK);
+  return book;
 }
 
 /** Every book: the ones being read first, most recently changed leading; then the finished ones. */
@@ -175,7 +171,7 @@ export function createStoryBook(input: { title?: unknown; genre?: unknown; blurb
 
 /** Write a scene. */
 export function addStoryScene(bookId: string, input: { text?: unknown; choices?: unknown }): { book: StoredBook; page: StoryPage } {
-  const book = bookRow(bookId);
+  const book = requireBook(bookId);
   if (book.status === 'finished') throw new StoryShelfError(409, FINISHED);
   const text = requiredText(input.text, 'text', STORY_LIMITS.sceneText);
   const choices = storyChoices(input.choices);
@@ -187,17 +183,17 @@ export function addStoryScene(bookId: string, input: { text?: unknown; choices?:
       .run(id, book.id, at, text, choices.length > 0 ? JSON.stringify(choices) : null);
     db.prepare('UPDATE story_books SET updated_at = ? WHERE id = ?').run(at, book.id);
   })();
-  const stored = bookOf(bookRow(book.id));
+  const stored = requireBook(book.id);
   return { book: stored, page: stored.pages[stored.pages.length - 1] };
 }
 
 /** Close a book. It stays on the shelf, finished, and takes no more pages. */
 export function finishStoryBook(bookId: string): StoredBook {
-  const book = bookRow(bookId);
+  const book = requireBook(bookId);
   if (book.status === 'finished') throw new StoryShelfError(409, 'That book is already finished.');
   const at = now();
   getDb().prepare("UPDATE story_books SET status = 'finished', finished_at = ?, updated_at = ? WHERE id = ?").run(at, at, book.id);
-  return bookOf(bookRow(book.id));
+  return requireBook(book.id);
 }
 
 // ─── The person's moves ──────────────────────────────────────────────
@@ -209,10 +205,9 @@ export function finishStoryBook(bookId: string): StoredBook {
 export function recordStoryMove(bookId: string, input: { choiceId?: unknown; text?: unknown }): StoredBook {
   const db = getDb();
   return db.transaction(() => {
-    const book = bookRow(bookId);
+    const book = requireBook(bookId);
     if (book.status === 'finished') throw new StoryShelfError(409, FINISHED);
-    const pages = pagesOf(book.id);
-    const newest = pages[pages.length - 1];
+    const newest = book.pages[book.pages.length - 1];
     if (!newest) throw new StoryShelfError(409, 'That book has no scene to answer yet: its opening has not been written.');
     if (newest.kind === 'move') throw new StoryShelfError(409, 'Your move is already in; the next page answers it.');
 
@@ -233,6 +228,6 @@ export function recordStoryMove(bookId: string, input: { choiceId?: unknown; tex
     db.prepare(`INSERT INTO story_pages (id, book_id, at, kind, text, choices_json, choice_id) VALUES (?, ?, ?, 'move', ?, NULL, ?)`)
       .run(crypto.randomUUID(), book.id, at, text, choiceId || null);
     db.prepare('UPDATE story_books SET updated_at = ? WHERE id = ?').run(at, book.id);
-    return bookOf(bookRow(book.id));
+    return requireBook(book.id);
   })();
 }

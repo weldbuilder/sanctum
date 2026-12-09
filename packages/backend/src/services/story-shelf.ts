@@ -46,7 +46,7 @@ export function notifyStory(bookId: string | null): void {
   }
 }
 
-export function withTurn(book: StoredBook): StoryBook {
+function withTurn(book: StoredBook): StoryBook {
   return { ...book, pending: pending.has(book.id), turnError: turnErrors.get(book.id) ?? null };
 }
 
@@ -67,7 +67,7 @@ export function storyBookView(bookId: string): { book: StoryBook } {
 }
 
 /** The shelf's own thread, made (and archived) the first time a page turn needs it. */
-export function ensureShelfThread(): string {
+function ensureShelfThread(): string {
   const existing = getConfig(THREAD_KEY);
   if (existing && getThread(existing)) return existing;
   const at = new Date().toISOString();
@@ -128,7 +128,6 @@ function startTurn(lane: StoryLane, book: StoredBook): void {
     role: newest?.kind === 'move' ? 'user' : 'system',
     content: newest?.kind === 'move' ? newest.text : `Opened “${book.title}”.`,
     platform: 'api',
-    metadata: { storyBookId: book.id },
     createdAt: new Date().toISOString(),
   });
   pending.set(book.id, (pending.get(book.id) ?? 0) + 1);
