@@ -51,6 +51,16 @@ describe('the Story Shelf database', () => {
     expect(getStoryBook(book.id)!.awaiting).toBe('scene');
   });
 
+  it('a scene is taken only when the book is waiting for one: a second scene in a row is refused and the choices on offer stay', () => {
+    const book = shelve();
+    addStoryScene(book.id, { text: 'The gate is open.', choices: ['Go in'] });
+    expect(refusal(() => addStoryScene(book.id, { text: 'A retry.', choices: ['Other'] })).status).toBe(409);
+    expect(getStoryBook(book.id)!.pages).toHaveLength(1);
+    expect(getStoryBook(book.id)!.pages[0].choices).toEqual([{ id: 'c1', label: 'Go in' }]);
+    recordStoryMove(book.id, { choiceId: 'c1' });
+    expect(addStoryScene(book.id, { text: 'Inside.' }).book.awaiting).toBe('move');
+  });
+
   it('only the newest scene\'s choices are on offer; the person\'s own words always are', () => {
     const book = shelve();
     addStoryScene(book.id, { text: 'Two doors.', choices: ['Left door', 'Right door'] });

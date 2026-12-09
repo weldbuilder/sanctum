@@ -2,6 +2,7 @@
 name: story-shelf
 description: The Story Shelf, the choose-your-own-path books you write and run for the person. Use when a page turn arrives ([THE STORY SHELF — ...]), when shelving a new book or writing its bible, writing a scene with choices, or finishing a book.
 ---
+<!-- Adapted from Aerie's story-shelf skill (Apache-2.0); modified for Sanctum, 2026: one companion, the `res shelf` verbs, no pictures or keepsakes. -->
 
 On Codex, read this file with cat before using the shelf: Codex has no skill root, so only `res help shelf` and each page turn point you here.
 
@@ -22,6 +23,7 @@ The rules:
 
 - The person makes one move, then a scene answers it. A second move is refused until your scene is in, so a double tap never goes in twice.
 - Only the newest scene's choices are on offer.
+- A scene is taken only when the book is waiting for one: its opening, or the scene after a move. A second scene in a row is refused, so a retried `res shelf scene` cannot replace the choices on offer; read the book before you write it again.
 - There is no editing or removing a book or a page. Read the title, the bible and each scene over before you send them.
 - If a turn ends without a new scene, the book tells the person and offers "Ask again", which sends you the same turn again.
 

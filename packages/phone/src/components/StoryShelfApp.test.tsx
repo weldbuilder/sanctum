@@ -9,8 +9,7 @@ import { THEMES } from '../lib/theme';
 
 const colors = (Object.values(THEMES)[0] as never as { dark: never }).dark;
 const base: StoryBook = {
-  id: 'b1', title: 'The Night Market', genre: 'cozy gothic', blurb: 'Stalls trade places.', status: 'reading', updatedAt: '2026-01-01T00:00:00Z',
-  finishedAt: null, sceneCount: 0, awaiting: 'opening', pending: false, turnError: null, bible: 'The stalls move at night.', pages: [],
+  id: 'b1', title: 'The Night Market', genre: 'cozy gothic', blurb: 'Stalls trade places.', status: 'reading',  sceneCount: 0, awaiting: 'opening', pending: false, turnError: null, bible: 'The stalls move at night.', pages: [],
 };
 const read = (book: StoryBook) => renderToStaticMarkup(<BookPages book={book} colors={colors} sending={false} said={null} onSend={async () => true} />);
 const buttons = (html: string) => [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]);

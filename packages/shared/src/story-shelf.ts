@@ -62,8 +62,6 @@ export interface StoryBookSummary {
   genre: string;
   blurb: string | null;
   status: StoryBookStatus;
-  updatedAt: string;
-  finishedAt: string | null;
   sceneCount: number;
   awaiting: StoryAwaiting;
   /** A page turn is on its way for this book right now. */

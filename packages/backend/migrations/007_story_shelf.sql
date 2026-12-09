@@ -1,3 +1,4 @@
+-- Adapted from Aerie's 014_story_shelf.sql (Apache-2.0); modified for Sanctum, 2026: one companion, no covers, pictures or keepsakes, books and pages only.
 -- The Story Shelf: choose-your-own-path books the companion writes and the person reads on the phone.
 -- Runs every boot like 001-006, so every statement is IF NOT EXISTS. A book holds its bible and its pages in order:
 -- a scene is the companion's, a move is the person's, and each scene answers the move before it.
@@ -9,9 +10,7 @@ CREATE TABLE IF NOT EXISTS story_books (
   blurb TEXT,
   bible TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'reading', -- 'reading' | 'finished'
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL,
-  finished_at TEXT
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS story_pages (

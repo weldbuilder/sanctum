@@ -44,9 +44,7 @@ interface BookRow {
   blurb: string | null;
   bible: string;
   status: StoryBookStatus;
-  created_at: string;
   updated_at: string;
-  finished_at: string | null;
 }
 
 interface PageRow {
@@ -123,8 +121,6 @@ function bookOf(row: BookRow): StoredBook {
     genre: row.genre,
     blurb: row.blurb,
     status: row.status,
-    updatedAt: row.updated_at,
-    finishedAt: row.finished_at,
     sceneCount: pages.filter((page) => page.kind === 'scene').length,
     awaiting: awaitingOf(row.status, pages),
     bible: row.bible,
@@ -163,9 +159,9 @@ export function createStoryBook(input: { title?: unknown; genre?: unknown; blurb
   const id = crypto.randomUUID();
   const at = now();
   getDb().prepare(`
-    INSERT INTO story_books (id, title, genre, blurb, bible, status, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'reading', ?, ?)
-  `).run(id, title, genre, blurb, bible, at, at);
+    INSERT INTO story_books (id, title, genre, blurb, bible, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'reading', ?)
+  `).run(id, title, genre, blurb, bible, at);
   return getStoryBook(id)!;
 }
 
@@ -173,6 +169,7 @@ export function createStoryBook(input: { title?: unknown; genre?: unknown; blurb
 export function addStoryScene(bookId: string, input: { text?: unknown; choices?: unknown }): { book: StoredBook; page: StoryPage } {
   const book = requireBook(bookId);
   if (book.status === 'finished') throw new StoryShelfError(409, FINISHED);
+  if (book.awaiting === 'move') throw new StoryShelfError(409, 'The newest scene is already on offer and the next move is the person\'s, so another scene is not taken.');
   const text = requiredText(input.text, 'text', STORY_LIMITS.sceneText);
   const choices = storyChoices(input.choices);
   const id = crypto.randomUUID();
@@ -191,8 +188,7 @@ export function addStoryScene(bookId: string, input: { text?: unknown; choices?:
 export function finishStoryBook(bookId: string): StoredBook {
   const book = requireBook(bookId);
   if (book.status === 'finished') throw new StoryShelfError(409, 'That book is already finished.');
-  const at = now();
-  getDb().prepare("UPDATE story_books SET status = 'finished', finished_at = ?, updated_at = ? WHERE id = ?").run(at, at, book.id);
+  getDb().prepare("UPDATE story_books SET status = 'finished', updated_at = ? WHERE id = ?").run(now(), book.id);
   return requireBook(book.id);
 }
 
