@@ -4,5 +4,6 @@
   "version": "0.1.0",
   "routes": "routes.mjs",
   "help": "help.md",
+  "ui": { "tab": "Library" },
   "tenant_aware": true
 }

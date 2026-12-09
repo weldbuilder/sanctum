@@ -1,0 +1,30 @@
+/* The page is its own world inside the app's frame: warm wood, cloth and parchment, in system fonts. */
+:root {
+  --ink: #1b1412;
+  --ink-2: #251b18;
+  --ink-3: #32241f;
+  --ink-4: #54402f;
+  --fg: #f1e5d1;
+  --fg-2: #d3c0a8;
+  --fg-3: #b09b84;
+  --gold: #d3a35b;
+  --gold-glow: #f3d08e;
+  --azure: #86b6cf;
+  --violet: #bda0d6;
+  --violet-glow: #dcc8ee;
+  --r: 10px;
+  --r-sm: 6px;
+  --t-fast: 140ms ease;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { background: var(--ink); color: var(--fg); font-family: var(--font-sans); }
+#app { display: flex; flex-direction: column; }
+button { padding: 0; color: inherit; background: none; border: 0; font: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+input, textarea, select { font: inherit; }
+[hidden] { display: none !important; }
