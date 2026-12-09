@@ -152,8 +152,9 @@ time; setup switches the others off.
 - **They ask before they overstep.** Anything that deletes, sends, spends or reaches
   outside their folder shows you an Allow / Deny card first. No answer in ten minutes
   counts as no.
-- **You decide what they may do.** **Settings → Permissions** has a switch for each kind of
-  action (writing to the app, spending on pictures or voice, files outside their home):
+- **You decide what they may do.** **Settings → Permissions** lists each kind of action
+  (writing to the app, spending on pictures or voice, files outside their home). Everything
+  is on by default and leaves a receipt; switch any one off, or put it on a time limit:
   [docs/CONFIGURATION.md, "Permissions and the consent gate"](docs/CONFIGURATION.md#permissions-and-the-consent-gate)
 - **Setup asks only the essentials first.** `npm run setup -- --more` asks the rest
   (pictures, summaries, Discord, plugins, long-conversation memory).
