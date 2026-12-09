@@ -677,6 +677,16 @@ describe('pluginList and pluginHelp', () => {
     expect(pluginList().find((p) => p.id === 'nohelp')).toMatchObject({ enabled: false, error: null });
     expect(pluginHelp()).toEqual({ br: 'br: drive the browser.\nmore' });
   });
+  it('a tab label is cut by characters, loses bidi and zero-width marks and extra spaces, and is refused when empty or a room\'s name', () => {
+    const warn = quiet();
+    const labels: Record<string, string> = { emoji: `${'\u{1F600}'.repeat(25)}`, marks: 'a\u202Eb\u200Bc\uFEFF  d \t e', home: ' hOmE ', blank: '\u200B\u202E', settings: 'Set\u200Btings' };
+    for (const [id, tab] of Object.entries(labels)) plugin(h.shipped, id, { name: id === 'blank' ? '\u200B' : id, ui: { tab } }, { 'ui/index.html': '<p>hi</p>' });
+    enable(...Object.keys(labels));
+    const tabs = Object.fromEntries(pluginList().map((p) => [p.id, p.tab?.label]));
+    expect(tabs).toEqual({ emoji: '\u{1F600}'.repeat(20), marks: 'abc d e', home: undefined, blank: undefined, settings: undefined });
+    expect(warn.mock.calls.flat().join('\n').match(/the tab label is empty or the name of a room/g)).toHaveLength(3);
+    warn.mockRestore();
+  });
   it('an enabled plugin with ui/index.html gets a tab (label trimmed and capped, icon, url); one without the page gets none, and a warning', () => {
     const warn = quiet();
     plugin(h.shipped, 'pad', { ui: { tab: `  ${'x'.repeat(30)}  `, icon: 'globe' } }, { 'ui/index.html': '<p>hi</p>' });

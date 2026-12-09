@@ -32,6 +32,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path, { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { PLUGIN_ID_RE as ID_RE, ROOM_NAMES } from '@sanctum/shared';
 import express, { type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import { PROJECT_ROOT, getSanctumConfig, internalBaseUrl, type PluginTrust } from '../config.js';
 import { getInternalToken } from '../middleware/internal-token.js';
@@ -57,7 +58,6 @@ export type PluginRunKind = 'turn' | 'wake' | 'helper' | 'summarizer';
 const HARNESSES: readonly string[] = ['claude', 'codex', 'dsh'];
 const RUN_KINDS: readonly string[] = ['turn', 'wake', 'helper', 'summarizer'];
 const DEFAULT_RUNS: PluginRunKind[] = ['turn', 'wake'];
-const ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 /** What `name` on a row may be when it is not a resolved `entry`: a package name dsh resolves itself. */
 const PKG_NAME_RE = /^@?[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/;
 /** The id of the one dsh row a plugin may ask for by id rather than own: the ask_user_question tool.
@@ -277,11 +277,17 @@ function uiFile(p: LoadedPlugin, snapshot: string | undefined, rel: string): str
 const TAB_LABEL_MAX = 20;
 export interface PluginTab { label: string; icon?: string; url: string }
 
-/** The tab a plugin with a `ui` block and a ui/index.html gets; no tab (and one warning) when the page is not there. */
+/** A tab label as the menu shows it: no bidi or zero-width characters, whitespace collapsed, at most TAB_LABEL_MAX characters (not UTF-16 units, so an emoji is never split). */
+const cleanLabel = (s: string): string =>
+  [...s.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, '').replace(/\s+/g, ' ').trim()].slice(0, TAB_LABEL_MAX).join('').trim();
+
+/** The tab a plugin with a `ui` block and a ui/index.html gets; no tab (and one warning) when the page is not there, or the label is empty or a room's name. */
 function tabOf(p: LoadedPlugin, m: PluginManifest, snapshot: string | undefined): PluginTab | undefined {
   if (!m.ui) return undefined;
   if (uiFile(p, snapshot, 'index.html') === null) { warnOnce(`[plugins] ${m.id}: "ui" is set but ui/index.html is missing; no tab`); return undefined; }
-  return { label: (m.ui.tab ?? '').trim().slice(0, TAB_LABEL_MAX) || m.name.trim().slice(0, TAB_LABEL_MAX), ...(m.ui.icon && { icon: m.ui.icon }), url: `/plugins/${m.id}/ui/` };
+  const label = cleanLabel(m.ui.tab ?? '') || cleanLabel(m.name);
+  if (label === '' || ROOM_NAMES.some((r) => r.toLowerCase() === label.toLowerCase())) { warnOnce(`[plugins] ${m.id}: the tab label is empty or the name of a room; no tab`); return undefined; }
+  return { label, ...(m.ui.icon && { icon: m.ui.icon }), url: `/plugins/${m.id}/ui/` };
 }
 
 // ── Roots ────────────────────────────────────────────────────────────────────
