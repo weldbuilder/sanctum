@@ -101,6 +101,8 @@ export type ServerMessage =
   | { type: 'rate_limit'; status: string; resetsAt?: number; rateLimitType?: string; utilization?: number }
   | { type: 'tool_progress'; toolId: string; toolName: string; elapsed: number }
   | { type: 'mind_status'; status: MindStatus }
+  // The Story Shelf changed (a book shelved, a page written or taken, a turn settled): re-read the shelf, and the open book if it is the one named.
+  | { type: 'story_update'; bookId: string | null }
   | { type: 'mcp_status_updated'; servers: import('./types.js').McpServerInfo[] }
   | { type: 'rewind_result'; canRewind: boolean; filesChanged?: string[]; insertions?: number; deletions?: number; error?: string }
   | { type: 'command_result'; name: string; success: boolean; data?: Record<string, unknown>; error?: string; display?: 'toast' | 'panel' | 'silent' };
