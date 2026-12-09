@@ -1,6 +1,6 @@
 // The Library's books: one folder per book under <dir>/books, written through one in-process queue per path.
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
 
 export const ROLES = ['person', 'companion'];
@@ -291,6 +291,16 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
   }
 }
 
+/** Removes what a crashed write left behind: an `.upload-*` folder or a `*.tmp` file nobody has touched for an hour. */
+async function sweepLeftovers(booksDir) {
+  for (const name of await readdir(booksDir, { recursive: true })) {
+    if (!/(?:^|[\\/])\.upload-[^\\/]+$|\.tmp$/.test(name)) continue;
+    const path = join(booksDir, name);
+    const old = await stat(path).then((info) => Date.now() - info.mtimeMs > 3600_000, () => false);
+    if (old) await rm(path, { recursive: true, force: true });
+  }
+}
+
 const reported = new Set();
 
 /** A book's meta.json for the shelf, or null (and one line in the log, once) when it cannot be read. */
@@ -317,6 +327,7 @@ export async function listBooks(dir, log = () => {}) {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
+  await sweepLeftovers(booksDir).catch((error) => log('library: could not clear old leftovers', error));
   const books = await Promise.all(entries
     .filter((entry) => entry.isDirectory() && bookIdPattern.test(entry.name))
     .map((entry) => shelfEntry(join(booksDir, entry.name), log)));

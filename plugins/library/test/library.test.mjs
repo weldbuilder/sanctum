@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -216,6 +216,21 @@ describe('progress, bookmarks and notes', () => {
     expect(shelf.map((b) => [b.id, b.noteCount, b.bookmarkCount]).sort()).toEqual([[good.id, 0, 0], [bare.id, 0, 0]].sort());
     await library.listBooks(dir, (line) => logged.push(line));
     expect(logged).toHaveLength(1);
+  });
+
+  it('clears upload folders and temp files a crash left more than an hour ago, and nothing newer', async () => {
+    const dir = freshDir();
+    const { id } = await ingest(dir, 'good.txt', sample);
+    const books = join(dir, 'books');
+    const old = new Date(Date.now() - 2 * 3600_000);
+    for (const path of [join(books, '.upload-old'), join(books, '.upload-new'), join(books, id, 'meta.json.x.tmp'), join(books, id, 'meta.json.y.tmp')]) {
+      await mkdir(join(path, '..'), { recursive: true });
+      if (path.includes('.upload-')) await mkdir(path); else await writeFile(path, '{');
+    }
+    for (const path of [join(books, '.upload-old'), join(books, id, 'meta.json.x.tmp')]) await utimes(path, old, old);
+    expect((await library.listBooks(dir)).map((b) => b.id)).toEqual([id]);
+    expect((await readdir(books)).sort()).toEqual(['.upload-new', id].sort());
+    expect((await readdir(join(books, id))).sort()).toEqual(['chapters.json', 'meta.json', 'meta.json.y.tmp']);
   });
 
   it('keep every one of 20 concurrent writers', async () => {
