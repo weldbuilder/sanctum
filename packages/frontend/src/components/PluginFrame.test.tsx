@@ -10,6 +10,6 @@ describe('PluginFrame', () => {
     expect(html.match(/<iframe/g)).toHaveLength(1);
     expect(html).toMatch(/src="[^"]*\/plugins\/pad\/ui\/"/);
     expect(html).toContain('referrerPolicy="no-referrer"');
-    expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"');
+    expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"');
   });
 });

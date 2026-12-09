@@ -3,7 +3,7 @@
  *
  * The page is fully trusted: it is on this app's own origin and runs with the signed-in person's session, so it can do anything the person
  * can do in the app (docs/PLUGINS.md says what else it inherits). The sandbox attribute is a tidy default, not a wall: a same-origin
- * page with scripts can reach its parent. The tokens only leave out top navigation and popups from the frame itself.
+ * page with scripts can reach its parent. The tokens leave out top navigation; popups are allowed so a link a page opens in a new tab works.
  */
 import React from 'react';
 import { Navigate, useParams } from 'react-router-dom';
@@ -11,7 +11,7 @@ import { BASE } from '../lib/base';
 import { pluginPage, type PluginTab } from '../lib/pluginTabs';
 import { usePluginTabs } from '../store/pluginTabs';
 
-const PLUGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads';
+const PLUGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads allow-popups';
 
 export function PluginFrame({ tab }: { tab: PluginTab }) {
   return (

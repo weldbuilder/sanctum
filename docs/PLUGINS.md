@@ -607,7 +607,7 @@ is removed after the run, as the MCP headers already do.
   - Only files inside `ui/` are served: a path that climbs out, a link that leaves `ui/` and any file or folder whose name starts with
     a dot are 404. `/plugins/<id>/ui` redirects to the slash form so relative links work. A request that carries a `Service-Worker` header is
     404 too, so a page can never register a worker that would outlive the plugin being turned off.
-  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"` and `referrerPolicy="no-referrer"`. It is a
+  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"` and `referrerPolicy="no-referrer"`. It is a
     tidy default, not a wall: a same-origin page with scripts can reach its parent, click the app's links, open windows and take its own
     sandbox attribute off. The page is fully trusted. It runs with the signed-in person's session and
     can do anything the person can do in the app. It also inherits the browser permissions the person granted the app (the microphone, for
