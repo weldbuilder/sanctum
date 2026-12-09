@@ -215,7 +215,10 @@ const pluginMountDeps = () => ({
   api: { get config() { return TENANT_MODE ? getSanctumConfig() : config; }, log: (...a: unknown[]) => console.log('[plugin]', ...a) },
   setEnabled: writePluginsEnabled,
 });
-app.use('/api/plugins', TENANT_MODE ? buildTenantPluginMounts(tenantRuntimes!.values(), pluginMountDeps) : createPluginMount(pluginMountDeps()));
+const pluginMount = TENANT_MODE ? buildTenantPluginMounts(tenantRuntimes!.values(), pluginMountDeps) : createPluginMount(pluginMountDeps());
+app.use('/api/plugins', pluginMount);
+// A plugin's static page (ui/), shown as a tab. Outside /api so a relative link in the page stays under it; ahead of the rooms catch-all.
+app.use('/plugins/:id/ui', pluginMount.ui);
 
 // Identity ratification routes (docs/PLUGINS.md "Identity ratification"). Ahead of the main router for the same reason as plugins:
 // each route names its own gate (the person's session, or the internal token).

@@ -6,8 +6,8 @@
 // once per URL, so tenants whose plugin code is at one path (a shipped plugin, a companion-trust plugin) share it, told apart only by
 // req.tenant = { id } and the config getter. (In person trust each tenant runs its own ratified copy, a file in its own ledger folder, so
 // that is one evaluation per tenant: the code that runs is the code that tenant ratified.)
-import type { RequestHandler, Router } from 'express';
-import { createPluginMount, type MountDeps } from '../services/plugins.js';
+import type { Request, RequestHandler, Response, NextFunction } from 'express';
+import { createPluginMount, type MountDeps, type PluginMount } from '../services/plugins.js';
 import { runInTenant, type TenantRuntime } from './context.js';
 
 const KEY = 'pluginMount';
@@ -18,12 +18,13 @@ export function mountPluginsFor(rt: TenantRuntime): void {
   if (mountDeps) { const deps = mountDeps; rt.services[KEY] = runInTenant(rt, () => createPluginMount(deps())); }
 }
 
-export function buildTenantPluginMounts(runtimes: Iterable<TenantRuntime>, deps: () => MountDeps): RequestHandler {
+export function buildTenantPluginMounts(runtimes: Iterable<TenantRuntime>, deps: () => MountDeps): RequestHandler & { ui: RequestHandler } {
   mountDeps = deps;
   for (const rt of runtimes) mountPluginsFor(rt);
-  return (req, res, next) => {
-    const mount = req.tenant?.services[KEY] as Router | undefined;
+  const toMount = (use: (mount: PluginMount, req: Request, res: Response, next: NextFunction) => void): RequestHandler => (req, res, next) => {
+    const mount = req.tenant?.services[KEY] as PluginMount | undefined;
     if (!mount) { res.status(503).json({ error: 'service_unavailable', service: 'plugins' }); return; }
-    mount(req, res, next);
+    use(mount, req, res, next);
   };
+  return Object.assign(toMount((m, q, s, n) => m(q, s, n)), { ui: toMount((m, q, s, n) => m.ui(q, s, n)) });
 }

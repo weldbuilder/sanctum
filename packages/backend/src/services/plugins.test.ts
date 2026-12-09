@@ -649,14 +649,13 @@ describe('NOTES: senderIsOwner and mcp/ui', () => {
     expect(senderIsOwnerFor('discord', false)).toBe(false);
     expect(senderIsOwnerFor('discord')).toBe(false);
   });
-  it('logs once, per plugin, that mcp and ui are accepted but not yet implemented', () => {
+  it('logs once, per plugin, that mcp is accepted but not yet implemented', () => {
     const warn = quiet();
     plugin(h.shipped, 'mu', { mcp: { srv: { command: 'x' } }, ui: { tab: 'T' } });
     loadRatified({ roots: [h.shipped] });
     loadRatified({ roots: [h.shipped] });
     const lines = warn.mock.calls.flat().join('\n');
     expect(lines.match(/"mcp" is accepted but not yet implemented/g)).toHaveLength(1);
-    expect(lines.match(/"ui" is accepted but not yet implemented/g)).toHaveLength(1);
     warn.mockRestore();
   });
   it('pluginRouters (dead, nothing called it) is gone', () => {
@@ -677,6 +676,19 @@ describe('pluginList and pluginHelp', () => {
     });
     expect(pluginList().find((p) => p.id === 'nohelp')).toMatchObject({ enabled: false, error: null });
     expect(pluginHelp()).toEqual({ br: 'br: drive the browser.\nmore' });
+  });
+  it('an enabled plugin with ui/index.html gets a tab (label trimmed and capped, icon, url); one without the page gets none, and a warning', () => {
+    const warn = quiet();
+    plugin(h.shipped, 'pad', { ui: { tab: `  ${'x'.repeat(30)}  `, icon: 'globe' } }, { 'ui/index.html': '<p>hi</p>' });
+    plugin(h.shipped, 'bare', { ui: { tab: 'Bare' } });
+    plugin(h.shipped, 'off', { ui: { tab: 'Off' } }, { 'ui/index.html': '<p>hi</p>' });
+    enable('pad', 'bare');
+    const list = pluginList();
+    expect(list.find((p) => p.id === 'pad')?.tab).toEqual({ label: 'x'.repeat(20), icon: 'globe', url: '/plugins/pad/ui/' });
+    expect(list.find((p) => p.id === 'bare')?.tab).toBeUndefined();
+    expect(list.find((p) => p.id === 'off')?.tab).toBeUndefined();
+    expect(warn.mock.calls.flat().join('\n')).toMatch(/bare: "ui" is set but ui\/index.html is missing/);
+    warn.mockRestore();
   });
 });
 

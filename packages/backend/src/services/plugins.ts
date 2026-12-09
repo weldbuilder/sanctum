@@ -110,7 +110,7 @@ export interface PluginManifest {
   dsh: { rows: PluginRow[]; runs: PluginRunKind[] };
   routes?: string;
   help?: string;
-  /** Accepted, not yet implemented (logged once at load). */
+  /** A page in ui/ shown as a tab in the rooms layout (see tabOf). */
   ui?: { tab?: string; icon?: string };
   /** Accepted, not yet implemented (logged once at load). */
   mcp?: Record<string, unknown>;
@@ -259,6 +259,29 @@ function safeFile(pluginDir: string, rootDir: string, rel: string, label: string
 /** `rel` inside the plugin: in the ratified copy when there is one (what runs), else in the live folder. */
 function locate(p: LoadedPlugin, snapshot: string | undefined, rel: string, label: string): Safe {
   return snapshot ? safeFile(snapshot, path.dirname(snapshot), rel, label) : safeFile(p.dir, p.rootDir, rel, label);
+}
+
+/** The real path of `rel` inside the plugin's ui/ folder (the ratified copy when there is one), or null when it is not a
+ *  regular file there: a path that climbs out, a link that leaves ui/ and any dot file or folder are all null. */
+function uiFile(p: LoadedPlugin, snapshot: string | undefined, rel: string): string | null {
+  const dir = locate(p, snapshot, 'ui', 'ui');
+  if (dir.error !== null) return null;
+  try {
+    const real = realPath(resolve(dir.path, rel));
+    if (isSame(real, dir.path) || !isInside(real, dir.path)) return null;
+    if (path.relative(dir.path, real).split(path.sep).some((s) => s.startsWith('.'))) return null;
+    return statSync(real).isFile() ? real : null;
+  } catch { return null; }
+}
+
+const TAB_LABEL_MAX = 20;
+export interface PluginTab { label: string; icon?: string; url: string }
+
+/** The tab a plugin with a `ui` block and a ui/index.html gets; no tab (and one warning) when the page is not there. */
+function tabOf(p: LoadedPlugin, m: PluginManifest, snapshot: string | undefined): PluginTab | undefined {
+  if (!m.ui) return undefined;
+  if (uiFile(p, snapshot, 'index.html') === null) { warnOnce(`[plugins] ${m.id}: "ui" is set but ui/index.html is missing; no tab`); return undefined; }
+  return { label: (m.ui.tab ?? '').trim().slice(0, TAB_LABEL_MAX) || m.name.trim().slice(0, TAB_LABEL_MAX), ...(m.ui.icon && { icon: m.ui.icon }), url: `/plugins/${m.id}/ui/` };
 }
 
 // ── Roots ────────────────────────────────────────────────────────────────────
@@ -692,9 +715,7 @@ export function loadPlugins(opts: LoadOptions = {}): LoadedPlugin[] {
         warnOnce(`[plugins] ${manifest.id}: not tenant_aware and the app is multi-tenant; skipped`);
         continue;
       }
-      for (const field of ['mcp', 'ui'] as const) {
-        if (manifest[field] !== undefined) warnOnce(`[plugins] ${manifest.id}: "${field}" is accepted but not yet implemented; ignored`);
-      }
+      if (manifest.mcp !== undefined) warnOnce(`[plugins] ${manifest.id}: "mcp" is accepted but not yet implemented; ignored`);
       const own = trust === 'companion' || manifest.id === dirName ? ratification : checkRatification(manifest.id, dir, currentLedgerFile());
       byId.set(manifest.id, { id: manifest.id, manifest, dir, rootDir, root: rootIdx, error: scan.error, ratification: own, ...(trust === 'companion' && { warnings: scan.warnings }) }); // later root replaces an earlier one
     }
@@ -804,6 +825,8 @@ export function pluginRows(ctx: PluginRowCtx, plugins: LoadedPlugin[] = loadPlug
 export interface PluginInfo {
   id: string; name: string; version: string; harness: PluginHarness[];
   routes: boolean; help: boolean; ui?: { tab?: string; icon?: string }; tenant_aware: boolean;
+  /** An enabled, working plugin's page in the rooms menu. */
+  tab?: PluginTab;
   enabled: boolean;
   error: string | null;
   /** Person mode only. */
@@ -839,6 +862,7 @@ export function pluginList(plugins: LoadedPlugin[] = loadPlugins(), enabled: Rea
     return {
       id: m.id, name: m.name, version: m.version, harness: m.harness,
       routes: !!m.routes, help: !!m.help, ...(m.ui && { ui: m.ui }), tenant_aware: m.tenant_aware,
+      ...(on && !error && ratification.state === 'ok' && { tab: tabOf(p, m, ratification.snapshot) }),
       enabled: on, error, ratification,
     };
   });
@@ -862,6 +886,7 @@ function companionList(plugins: LoadedPlugin[], enabled: ReadonlySet<string>, au
     return {
       id: m.id, name: m.name, version: m.version, harness: m.harness,
       routes: !!m.routes, help: !!m.help, ...(m.ui && { ui: m.ui }), tenant_aware: m.tenant_aware,
+      ...(on && !error && { tab: tabOf(p, m, undefined) }),
       enabled: on, error, warnings: live.warnings, audit,
     };
   });
@@ -1108,7 +1133,10 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const FILE_VIEW_MAX = 256 * 1024;
 const MAX_ENABLED = 100;
 
-interface RouteState { dir: string; reload: () => Promise<PluginRouters>; dispatch: (side: 'public' | 'internal') => RequestHandler }
+interface RouteState { dir: string; reload: () => Promise<PluginRouters>; dispatch: (side: 'public' | 'internal') => RequestHandler; serveUi: (req: Request, res: Response) => void }
+
+/** The mount, plus the handler for `/plugins/:id/ui` (the plugin's static page), which lives outside /api. */
+export type PluginMount = Router & { ui: RequestHandler };
 
 /** The import state and request dispatch of one plugin's routes. `companion` swaps the ratification check for the
  *  live folder: the manifest is read again from disk, nothing is gated, and a changed digest does not drop the router
@@ -1226,7 +1254,37 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
       if (!res.headersSent) res.status(503).json({ error: 'plugin_unavailable', plugin: id });
     });
   };
-  return { dir: p.dir, reload, dispatch };
+  /** A file of the plugin's ui/ page, after the session gate. Same checks as a route request: the plugin must be in state ok, and in
+   *  person mode the bytes come from the ratified copy, so a file changed after ratification is never sent. */
+  const serveUi = (req: Request, res: Response): void => {
+    let r: Ratification;
+    let m: PluginManifest;
+    if (companion) {
+      r = verify();
+      if (r.state !== 'ok' || !p.manifest) { res.status(503).json({ error: 'plugin_unavailable', plugin: id, detail: r.detail }); return; }
+      m = p.manifest;
+    } else {
+      if (p.error !== null || !p.manifest) { res.status(404).json({ error: 'Not found' }); return; }
+      r = verify();
+      if (r.state !== 'ok') { res.status(503).json(notRatifiedBody(id, r)); return; }
+      const sm = snapshotManifest(p, r.snapshot!);
+      if ('error' in sm) { res.status(503).json({ error: 'plugin_unavailable', plugin: id, detail: sm.error }); return; }
+      m = sm.manifest;
+    }
+    let rel: string;
+    try { rel = decodeURIComponent(req.path).slice(1); } catch { res.status(404).json({ error: 'Not found' }); return; }
+    const file = m.ui ? uiFile(p, r.snapshot, rel === '' || rel.endsWith('/') ? `${rel}index.html` : rel) : null;
+    if (file === null) { res.status(404).json({ error: 'Not found' }); return; }
+    if (req.path === '/' && !req.originalUrl.split('?')[0].endsWith('/')) { // relative links in the page need the slash
+      const [at, query] = req.originalUrl.split('?');
+      res.redirect(`${at}/${query === undefined ? '' : `?${query}`}`); return;
+    }
+    // The page is framed by this app: the app's policy, with only frame-ancestors opened to the app itself.
+    const csp = res.getHeader('content-security-policy');
+    if (typeof csp === 'string') res.setHeader('Content-Security-Policy', csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'self'"));
+    res.sendFile(file, { dotfiles: 'allow' }, (err) => { if (err && !res.headersSent) res.status(404).json({ error: 'Not found' }); });
+  };
+  return { dir: p.dir, reload, dispatch, serveUi };
 }
 
 /** The router for `/api/plugins`. Must be mounted BEFORE the main api router, whose
@@ -1261,8 +1319,8 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
  *  Companion mode: plugins are dispatched by id on each request, from the live folder, when the id is in plugins.enabled
  *  NOW (404 otherwise), so a plugin enabled through PUT /enabled serves without a restart. The first import happens on
  *  the first request; after an edit, POST /<id>/reload imports the new code. */
-export function createPluginMount(deps: MountDeps): Router {
-  const router = express.Router();
+export function createPluginMount(deps: MountDeps): PluginMount {
+  const router = Object.assign(express.Router(), { ui: ((_req, res) => { res.status(404).json({ error: 'Not found' }); }) as RequestHandler });
   const trust: PluginTrust = deps.trust ?? pluginTrust();
   const companion = trust === 'companion';
   const info: DisabledInfo | null = deps.disabled !== undefined ? (deps.disabled ? { reason: deps.disabled, detail: deps.disabledDetail } : null) : (companion ? null : pluginsDisabledInfo(undefined, deps.ledger));
@@ -1349,6 +1407,14 @@ export function createPluginMount(deps: MountDeps): Router {
 
   const reloaders = new Map<string, () => Promise<PluginRouters>>();
   const states = new Map<string, RouteState>();
+  // GET /plugins/:id/ui/...: the person's session, then the plugin's page. Companion mode looks the plugin up by id now (404 while it is not
+  // enabled); person mode only serves what was enabled at startup, like its routes.
+  router.ui = (req, res) => {
+    deps.auth(req, res, () => {
+      const st = req.method === 'GET' || req.method === 'HEAD' ? (companion ? stateFor(String(req.params.id)) : states.get(String(req.params.id))) : undefined;
+      if (st) st.serveUi(req, res); else res.status(404).json({ error: 'Not found' });
+    });
+  };
   /** Companion mode: the route state of a plugin that is enabled now, made on first use. */
   const stateFor = (id: string): RouteState | undefined => {
     if (!enabledNow().has(id)) return undefined;
@@ -1483,6 +1549,7 @@ export function createPluginMount(deps: MountDeps): Router {
     if (!enabledNow().has(p.id)) continue; // routes mount for every enabled plugin; what a request does comes from the ratified copy's manifest
     const st = makeRouteState(p, deps, ledgerFile, false);
     reloaders.set(p.id, st.reload);
+    states.set(p.id, st);
     const base = `/${p.id}`;
     router.use(`${base}/internal`, deps.internalOnly, gate, st.dispatch('internal'));
     router.use(base, deps.auth, st.dispatch('public'));
