@@ -12,11 +12,9 @@ import type { ThemeConfig } from '../lib/theme';
 import { everyWhileShown } from '../lib/every-while-shown';
 
 interface Screening {
-  id: string;
   title: string;
   status: 'paused' | 'playing';
   positionMs: number;
-  cueCount: number;
   durationMs: number;
 }
 

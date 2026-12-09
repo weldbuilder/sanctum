@@ -23,12 +23,11 @@ interface ScreeningRow {
 }
 
 export interface Screening {
-  id: string;
   title: string;
   status: ScreeningStatus;
   /** Where the clock is right now, in subtitle-timeline ms. */
   positionMs: number;
-  cueCount: number;
+  /** Where the last cue ends. For the person's progress bar only: the companion's routes leave it out. */
   durationMs: number;
 }
 
@@ -38,12 +37,10 @@ export interface Scene {
   positionMs: number;
   lookbackMs: number;
   cues: Cue[];
-  /** True when the clock has run past the last cue in the file. */
-  pastEnd: boolean;
 }
 
 /** Longest lookback a caller may ask for. Bounds the window; not a preference. */
-export const MAX_LOOKBACK_MS = 300_000;
+const MAX_LOOKBACK_MS = 300_000;
 export const DEFAULT_LOOKBACK_MS = 90_000;
 /** An episode's subtitles are a few hundred KB at most; anything bigger is not one. */
 export const SUBTITLES_MAX_BYTES = 1_000_000;
@@ -69,7 +66,7 @@ function positionOf(row: ScreeningRow, now: number): number {
 
 function present(row: ScreeningRow, now: number): Screening {
   const cues = cuesOf(row);
-  return { id: row.id, title: row.title, status: row.status, positionMs: positionOf(row, now), cueCount: cues.length, durationMs: subtitleDurationMs(cues) };
+  return { title: row.title, status: row.status, positionMs: positionOf(row, now), durationMs: subtitleDurationMs(cues) };
 }
 
 function currentRow(): ScreeningRow | null {
@@ -139,8 +136,8 @@ function sceneFrom(row: ScreeningRow, floor: number, now: number): Scene {
     status: row.status,
     positionMs: at,
     lookbackMs: Math.max(0, at - floor),
-    cues: cues.filter((cue) => cue.startMs <= at && cue.endMs >= floor),
-    pastEnd: at > subtitleDurationMs(cues),
+    // A cue still on screen ends after the clock; say it ends now, so no time after the clock leaves this module.
+    cues: cues.filter((cue) => cue.startMs <= at && cue.endMs >= floor).map((cue) => ({ ...cue, endMs: Math.min(cue.endMs, at) })),
   };
 }
 
@@ -148,7 +145,7 @@ function sceneFrom(row: ScreeningRow, floor: number, now: number): Scene {
 export function sceneAt(lookbackMs = DEFAULT_LOOKBACK_MS, now = Date.now()): Scene {
   const row = need();
   const window = Math.min(Math.max(1_000, Math.round(lookbackMs)), MAX_LOOKBACK_MS);
-  return sceneFrom(row, positionOf(row, now) - window, now);
+  return sceneFrom(row, Math.max(0, positionOf(row, now) - window), now);
 }
 
 /**

@@ -61,7 +61,7 @@ describe('the person\'s routes', () => {
   it('load, start, pause, set position, read and end', async () => {
     expect(await (await person('')).json()).toEqual({ screening: null });
     const loaded = await (await person('/load', 'POST', { title: 'Echo and Sam', subtitles: SRT })).json() as any;
-    expect(loaded.screening).toMatchObject({ title: 'Echo and Sam', status: 'paused', positionMs: 0, cueCount: 2 });
+    expect(loaded.screening).toMatchObject({ title: 'Echo and Sam', status: 'paused', positionMs: 0, durationMs: 11_000 });
     expect(((await (await person('/clock', 'POST', { action: 'seek', positionMs: 4000 })).json()) as any).screening.positionMs).toBe(4000);
     expect(((await (await person('/clock', 'POST', { action: 'start' })).json()) as any).screening.status).toBe('playing');
     expect(((await (await person('/clock', 'POST', { action: 'pause' })).json()) as any).screening.status).toBe('paused');
@@ -93,6 +93,18 @@ describe('the companion\'s routes', () => {
     expect(scene.cues.map((c: any) => c.text)).toEqual(['First line.']);
     const since = await (await companion('/since')).json() as any;
     expect(since.cues.map((c: any) => c.text)).toEqual(['First line.']);
+  });
+
+  it('never hand the companion a number past the clock: no runtime, no count, no end of a cue still on screen', async () => {
+    const film = '1\n00:00:01,000 --> 00:00:08,000\nOpening.\n\n2\n02:10:00,000 --> 02:10:02,000\nThe ending.\n';
+    await person('/load', 'POST', { title: 'Echo and Sam', subtitles: film });
+    const seen = [await (await companion('/clock', 'POST', { action: 'seek', positionMs: 6000 })).json()];
+    for (const path of ['', '/scene?lookbackMs=300000', '/since']) seen.push(await (await companion(path)).json());
+    const numbers: number[] = [];
+    const walk = (v: unknown): void => { if (typeof v === 'number') numbers.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+    walk(seen);
+    expect(numbers.length).toBeGreaterThan(4);
+    expect(Math.max(...numbers)).toBeLessThanOrEqual(6000);
   });
 
   it('write the clock only while the app-write switch is on; reads stay open', async () => {

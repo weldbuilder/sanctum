@@ -13,7 +13,7 @@
 import { Router, type Response } from 'express';
 import { appWriteGate } from '../middleware/app-write.js';
 import {
-  ScreeningError, currentScreening, endScreening, loadScreening, pauseClock, sceneAt, sceneSince, seekClock, startClock, DEFAULT_LOOKBACK_MS,
+  ScreeningError, type Screening, currentScreening, endScreening, loadScreening, pauseClock, sceneAt, sceneSince, seekClock, startClock, DEFAULT_LOOKBACK_MS,
 } from '../services/screening.js';
 
 const STATUS = { too_large: 413, no_cues: 400, none: 404 } as const;
@@ -29,13 +29,18 @@ function reply(res: Response, run: () => unknown): void {
   }
 }
 
+/** The companion is told where the clock is and nothing derived from the cues after it, so no runtime or length. */
+const forCompanion = ({ durationMs: _durationMs, ...rest }: Screening) => rest;
+
 /** The clock route, shared by both doors: start, pause, or seek to a position. Anything else is a 400. */
-function clockRoute(req: { body?: unknown }, res: Response): void {
-  const { action, positionMs } = (req.body ?? {}) as { action?: unknown; positionMs?: unknown };
-  if (action === 'start') return reply(res, () => ({ screening: startClock() }));
-  if (action === 'pause') return reply(res, () => ({ screening: pauseClock() }));
-  if (action === 'seek' && typeof positionMs === 'number' && Number.isFinite(positionMs)) return reply(res, () => ({ screening: seekClock(positionMs) }));
-  res.status(400).json({ error: 'bad_request', message: 'action must be start, pause, or seek with a numeric positionMs (milliseconds)' });
+function clockRoute(view: (s: Screening) => unknown) {
+  return (req: { body?: unknown }, res: Response): void => {
+    const { action, positionMs } = (req.body ?? {}) as { action?: unknown; positionMs?: unknown };
+    if (action === 'start') return reply(res, () => ({ screening: view(startClock()) }));
+    if (action === 'pause') return reply(res, () => ({ screening: view(pauseClock()) }));
+    if (action === 'seek' && typeof positionMs === 'number' && Number.isFinite(positionMs)) return reply(res, () => ({ screening: view(seekClock(positionMs)) }));
+    res.status(400).json({ error: 'bad_request', message: 'action must be start, pause, or seek with a numeric positionMs (milliseconds)' });
+  };
 }
 
 export const screeningRouter = Router();
@@ -51,13 +56,13 @@ screeningRouter.post('/load', (req, res) => {
   reply(res, () => ({ screening: loadScreening(title.trim().slice(0, 120), subtitles) }));
 });
 
-screeningRouter.post('/clock', clockRoute);
+screeningRouter.post('/clock', clockRoute((s) => s));
 
 screeningRouter.delete('/', (_req, res) => reply(res, () => { endScreening(); return { screening: null }; }));
 
 export const screeningInternalRouter = Router();
 
-screeningInternalRouter.get('/', (_req, res) => reply(res, () => ({ screening: currentScreening() })));
+screeningInternalRouter.get('/', (_req, res) => reply(res, () => { const s = currentScreening(); return { screening: s && forCompanion(s) }; }));
 
 screeningInternalRouter.get('/scene', (req, res) => {
   const asked = Number(req.query.lookbackMs);
@@ -66,4 +71,4 @@ screeningInternalRouter.get('/scene', (req, res) => {
 
 screeningInternalRouter.get('/since', (_req, res) => reply(res, () => sceneSince()));
 
-screeningInternalRouter.post('/clock', appWriteGate, clockRoute);
+screeningInternalRouter.post('/clock', appWriteGate, clockRoute(forCompanion));

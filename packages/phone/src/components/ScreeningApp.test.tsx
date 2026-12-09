@@ -35,7 +35,7 @@ beforeEach(() => {
 afterEach(() => { view?.unmount(); vi.unstubAllGlobals(); });
 
 describe('with a screening loaded', () => {
-  beforeEach(() => { screening = { id: 'x', title: 'Echo and Sam', status: 'paused', positionMs: 62_000, cueCount: 2, durationMs: 3_600_000 }; });
+  beforeEach(() => { screening = { title: 'Echo and Sam', status: 'paused', positionMs: 62_000, durationMs: 3_600_000 }; });
 
   it('shows the title and the position, and play, pause-by-the-same-button and the seek box send the clock actions', async () => {
     view = mount(ScreeningApp, props);
