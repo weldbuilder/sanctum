@@ -78,7 +78,7 @@ export function mergeUi(parsed: Record<string, any>, updates: Record<string, any
     const layout = cleanLayout(u.layout);
     if (layout === null) return 'ui.layout must be "rooms" or "phone"';
     // A tenant has no phone layout: the rooms are the only answer, so an echo of that is a no-op and anything else is refused.
-    if (tenant) { if (layout !== 'rooms') return 'ui.layout: the phone layout is not available on a tenant host'; return null; }
+    if (tenant) { if (layout !== 'rooms') return 'ui.layout: the Custom layout is not available on a tenant host'; return null; }
     if (!parsed.ui || typeof parsed.ui !== 'object') parsed.ui = {};
     if (parsed.ui.layout !== layout) parsed.ui.layout = layout;
   }

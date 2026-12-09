@@ -1,6 +1,6 @@
 /**
  * Settings, Look, "Layout": the way into Sanctum, rooms or phone. Kept as `ui.layout` in the preferences, so it follows the person across devices.
- * Choosing Phone only saves the choice (an arrow key on the radio must not take anyone away): the phone layout opens from the "Open the phone layout" button that shows once Phone is saved. Not offered under a household prefix or on a tenant host (the server says so): the phone layout is for one companion.
+ * Choosing Custom (the phone-style layout at /p/, `ui.layout: phone`) only saves the choice (an arrow key on the radio must not take anyone away): it opens from the "Open the Custom layout" button that shows once Custom is saved. Not offered under a household prefix or on a tenant host (the server says so): the phone layout is for one companion.
  */
 import React, { useState } from 'react';
 import type { UiLayout } from '@sanctum/shared';
@@ -41,7 +41,7 @@ export function LayoutSection() {
 
 const OPTIONS: Array<{ value: UiLayout; label: string }> = [
   { value: 'rooms', label: 'Rooms: the painted rooms' },
-  { value: 'phone', label: 'Phone: a lock screen, a home screen and apps' },
+  { value: 'phone', label: 'Custom: a home screen you make your own' },
 ];
 
 /** The two ways in, as a pick-one (radios, not two switches: pressing the one that is on would do nothing). The look is the shared preferences radio, which
@@ -60,7 +60,7 @@ export function LayoutChoice({ layout, saving, error, onChoose, onOpen }: { layo
         ))}
       </div>
       {layout === 'phone' && !saving && (
-        <Btn variant="primary" onClick={onOpen}>Open the phone layout</Btn>
+        <Btn variant="primary" onClick={onOpen}>Open the Custom layout</Btn>
       )}
       {error && <p className="appearance-lead" role="alert">{error}</p>}
     </div>
