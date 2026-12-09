@@ -14,4 +14,13 @@ describe('parseSubtitles', () => {
     expect(parseSubtitles(src).map((c) => c.text)).toEqual(['earlier', 'later']);
     expect(subtitleDurationMs(parseSubtitles(src))).toBe(6000);
   });
+
+  it('parses a 1 MB body of unclosed brackets in well under a second (it took seconds when the strip was quadratic)', () => {
+    for (const open of ['<', '{']) {
+      const started = Date.now();
+      const cues = parseSubtitles(`1\n00:00:01,000 --> 00:00:02,000\n${open.repeat(1_000_000)}\nstill here\n`);
+      expect(cues).toHaveLength(1);
+      expect(Date.now() - started).toBeLessThan(2000);
+    }
+  });
 });

@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: markup stripping made linear on long input.
 // Subtitle parsing for the Screening Room.
 //
 // Their person watches on their own streaming service with the subtitles on, and the text
@@ -36,8 +37,8 @@ function toMs(h: string, m: string, s: string, frac: string): number {
  */
 function cleanText(raw: string): string {
   return raw
-    .replace(/<[^>]*>/g, '')
-    .replace(/\{[^}]*\}/g, '')
+    .replace(/<[^<>]*>/g, '')
+    .replace(/\{[^{}]*\}/g, '')
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean)
