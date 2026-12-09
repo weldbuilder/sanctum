@@ -18,6 +18,10 @@ interface Screening {
   durationMs: number;
 }
 
+// The server's cap and its sentence (services/screening.ts), checked here first so a big file is refused before it is read and sent.
+const SUBTITLES_MAX_BYTES = 1_000_000;
+const TOO_BIG = 'That subtitle file is over 1 MB, far more than a film needs. Check it is an .srt or .vtt file.';
+
 interface Props {
   onClose: () => void;
   themeConfig: ThemeConfig;
@@ -89,6 +93,9 @@ export function ScreeningApp({ onClose, themeConfig, themeMode }: Props) {
       if (!res.ok) { setError((out && out.message) || 'That did not go through'); return false; }
       take(out);
       return true;
+    } catch {
+      setError('That did not go through');
+      return false;
     } finally {
       setBusy(false);
     }
@@ -98,6 +105,8 @@ export function ScreeningApp({ onClose, themeConfig, themeMode }: Props) {
 
   async function pickFile(file: File | undefined) {
     if (!file) return;
+    if (file.size > SUBTITLES_MAX_BYTES) { setError(TOO_BIG); return; }
+    setError(null);
     setSubtitles(await file.text());
     if (!title.trim()) setTitle(file.name.replace(/\.(srt|vtt)$/i, ''));
   }
@@ -171,6 +180,7 @@ export function ScreeningApp({ onClose, themeConfig, themeMode }: Props) {
               className="space-y-2"
               onSubmit={(e) => {
                 e.preventDefault();
+                if (subtitles.length > SUBTITLES_MAX_BYTES) { setError(TOO_BIG); return; }
                 void send('/load', 'POST', { title, subtitles }).then((ok) => { if (ok) { setTitle(''); setSubtitles(''); setReplacing(false); } });
               }}
             >

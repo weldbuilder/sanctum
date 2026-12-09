@@ -4,8 +4,10 @@ import { mount, findAll, click, hooks, type Mounted } from '../../../frontend/sr
 
 const calls: { url: string; method: string; body: any }[] = [];
 let screening: any = null;
+let offline = false;
 vi.mock('../aerie', () => ({
   apiFetch: async (url: string, init: { method?: string; body?: string } = {}) => {
+    if (offline && init.method) throw new Error('network');
     calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : undefined });
     return { ok: true, json: async () => ({ screening }) };
   },
@@ -29,6 +31,7 @@ let view: Mounted;
 
 beforeEach(() => {
   calls.length = 0;
+  offline = false;
   vi.stubGlobal('document', { visibilityState: 'visible', addEventListener: () => {}, removeEventListener: () => {} });
   vi.stubGlobal('window', { setInterval, clearInterval });
 });
@@ -87,5 +90,22 @@ describe('with nothing loaded', () => {
     findAll(view.tree(), (e) => e.type === 'form')[0].props.onSubmit({ preventDefault() {} });
     await flush();
     expect(calls.at(-1)).toMatchObject({ url: '/api/screening/load', method: 'POST', body: { title: 'Echo and Sam', subtitles: '1\n00:00:01,000 --> 00:00:02,000\nHi\n' } });
+  });
+
+  it('refuses a file over 1 MB with the server\'s sentence before reading it, and shows a network failure as one line', async () => {
+    screening = null;
+    view = mount(ScreeningApp, props);
+    await flush();
+    const text = vi.fn(async () => 'never read');
+    findAll(view.tree(), (e) => e.type === 'input' && e.props.type === 'file')[0].props.onChange({ target: { files: [{ size: 1_000_001, name: 'big.srt', text }], value: '' } });
+    await flush();
+    expect(text).not.toHaveBeenCalled();
+    expect(textOf(view.tree())).toContain('over 1 MB, far more than a film needs');
+    offline = true;
+    findAll(view.tree(), (e) => e.type === 'input' && e.props.placeholder === 'Title')[0].props.onChange({ target: { value: 'Echo and Sam' } });
+    findAll(view.tree(), (e) => e.type === 'textarea')[0].props.onChange({ target: { value: '1\n00:00:01,000 --> 00:00:02,000\nHi\n' } });
+    findAll(view.tree(), (e) => e.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+    await flush();
+    expect(textOf(view.tree())).toContain('That did not go through');
   });
 });
