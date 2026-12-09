@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { PluginFrame, PLUGIN_SANDBOX } from './PluginFrame';
+import { PluginFrame } from './PluginFrame';
 
-const tab = { id: 'pad', label: 'Pad', url: '/plugins/pad/ui/' };
+const tab = { id: 'pad', label: 'Pad' };
 
 describe('PluginFrame', () => {
   it('is one frame on the plugin\'s page, locked as far as a same-origin page allows', () => {
@@ -10,6 +10,6 @@ describe('PluginFrame', () => {
     expect(html.match(/<iframe/g)).toHaveLength(1);
     expect(html).toMatch(/src="[^"]*\/plugins\/pad\/ui\/"/);
     expect(html).toContain('referrerPolicy="no-referrer"');
-    expect(PLUGIN_SANDBOX.split(' ').sort()).toEqual(['allow-downloads', 'allow-forms', 'allow-same-origin', 'allow-scripts']);
+    expect(html).toContain('sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"');
   });
 });

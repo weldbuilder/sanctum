@@ -275,7 +275,7 @@ function uiFile(p: LoadedPlugin, snapshot: string | undefined, rel: string): str
 }
 
 const TAB_LABEL_MAX = 20;
-export interface PluginTab { label: string; icon?: string; url: string }
+export interface PluginTab { label: string; icon?: string }
 
 /** A tab label as the menu shows it: no bidi or zero-width characters, whitespace collapsed, at most TAB_LABEL_MAX characters (not UTF-16 units, so an emoji is never split). */
 const cleanLabel = (s: string): string =>
@@ -287,7 +287,7 @@ function tabOf(p: LoadedPlugin, m: PluginManifest, snapshot: string | undefined)
   if (uiFile(p, snapshot, 'index.html') === null) { warnOnce(`[plugins] ${m.id}: "ui" is set but ui/index.html is missing; no tab`); return undefined; }
   const label = cleanLabel(m.ui.tab ?? '') || cleanLabel(m.name);
   if (label === '' || ROOM_NAMES.some((r) => r.toLowerCase() === label.toLowerCase())) { warnOnce(`[plugins] ${m.id}: the tab label is empty or the name of a room; no tab`); return undefined; }
-  return { label, ...(m.ui.icon && { icon: m.ui.icon }), url: `/plugins/${m.id}/ui/` };
+  return { label, ...(m.ui.icon && { icon: m.ui.icon }) };
 }
 
 // ── Roots ────────────────────────────────────────────────────────────────────

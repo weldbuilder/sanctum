@@ -1,25 +1,26 @@
 /** Plugin tabs in the rooms menu (docs/PLUGINS.md, "ui/"). Pure, so the menu and the list reading are testable. */
 
-export interface PluginTab { id: string; label: string; icon?: string; url: string }
+import { PLUGIN_ID_RE } from '@sanctum/shared';
 
-const ID_RE = /^[a-z0-9_-]{1,32}$/;
+export interface PluginTab { id: string; label: string; icon?: string }
 
-/** The tabs in a GET /api/plugins answer: enabled plugins whose entry carries a tab pointing at their own page. Anything else is dropped. */
+/** The tabs in a GET /api/plugins answer: enabled plugins whose entry carries a tab. Anything else is dropped. */
 export function pluginTabs(data: unknown): PluginTab[] {
   const list = (data as { plugins?: unknown } | null)?.plugins;
   if (!Array.isArray(list)) return [];
   const out: PluginTab[] = [];
-  for (const p of list as Array<{ id?: unknown; enabled?: unknown; tab?: { label?: unknown; icon?: unknown; url?: unknown } }>) {
+  for (const p of list as Array<{ id?: unknown; enabled?: unknown; tab?: { label?: unknown; icon?: unknown } }>) {
     const { id, tab } = p ?? {};
-    if (p?.enabled !== true || typeof id !== 'string' || !ID_RE.test(id) || !tab) continue;
-    if (typeof tab.label !== 'string' || !tab.label || tab.url !== `/plugins/${id}/ui/`) continue;
-    out.push({ id, label: tab.label, ...(typeof tab.icon === 'string' && { icon: tab.icon }), url: tab.url });
+    if (p?.enabled !== true || typeof id !== 'string' || !PLUGIN_ID_RE.test(id) || !tab) continue;
+    if (typeof tab.label !== 'string' || !tab.label) continue;
+    out.push({ id, label: tab.label, ...(typeof tab.icon === 'string' && { icon: tab.icon }) });
   }
   return out;
 }
 
-/** The route a plugin's tab lives at (the page itself is served at its `url`). */
+/** The route a plugin's tab lives at, and the address of the page it shows. */
 export const pluginRoute = (id: string): string => `/plugin/${id}`;
+export const pluginPage = (id: string): string => `/plugins/${id}/ui/`;
 
 /** The menu: the built-in items, then the plugins' tabs, ahead of Settings (which the rail sets apart at the foot). With no tabs, the same list. */
 export function withPluginTabs<T extends { to: string }>(items: readonly T[], tabs: readonly PluginTab[], toItem: (tab: PluginTab) => T): T[] {

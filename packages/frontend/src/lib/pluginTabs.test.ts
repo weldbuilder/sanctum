@@ -1,15 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { pluginRoute, pluginTabs, withPluginTabs } from './pluginTabs';
 
-const entry = (id: string, over: Record<string, unknown> = {}) => ({ id, enabled: true, tab: { label: 'Pad', icon: 'globe', url: `/plugins/${id}/ui/` }, ...over });
+const entry = (id: string, over: Record<string, unknown> = {}) => ({ id, enabled: true, tab: { label: 'Pad', icon: 'globe' }, ...over });
 
 describe('pluginTabs', () => {
   it('reads the tab of each enabled plugin that has one', () => {
-    expect(pluginTabs({ plugins: [entry('pad')] })).toEqual([{ id: 'pad', label: 'Pad', icon: 'globe', url: '/plugins/pad/ui/' }]);
+    expect(pluginTabs({ plugins: [entry('pad')] })).toEqual([{ id: 'pad', label: 'Pad', icon: 'globe' }]);
   });
-  it('drops a plugin that is off, has no tab, or whose tab points anywhere but its own page', () => {
-    const list = [entry('off', { enabled: false }), entry('none', { tab: undefined }), entry('away', { tab: { label: 'X', url: 'https://example.net/' } }),
-      entry('other', { tab: { label: 'X', url: '/plugins/pad/ui/' } }), entry('Bad Id'), entry('empty', { tab: { label: '', url: '/plugins/empty/ui/' } })];
+  it('drops a plugin that is off, has no tab, has no label or has an id the server would not accept', () => {
+    const list = [entry('off', { enabled: false }), entry('none', { tab: undefined }), entry('Bad Id'), entry('-lead'), entry('empty', { tab: { label: '' } })];
     expect(pluginTabs({ plugins: list })).toEqual([]);
   });
   it('answers nothing for a list that is not one', () => {

@@ -687,14 +687,14 @@ describe('pluginList and pluginHelp', () => {
     expect(warn.mock.calls.flat().join('\n').match(/the tab label is empty or the name of a room/g)).toHaveLength(3);
     warn.mockRestore();
   });
-  it('an enabled plugin with ui/index.html gets a tab (label trimmed and capped, icon, url); one without the page gets none, and a warning', () => {
+  it('an enabled plugin with ui/index.html gets a tab (label trimmed and capped, icon); one without the page gets none, and a warning', () => {
     const warn = quiet();
     plugin(h.shipped, 'pad', { ui: { tab: `  ${'x'.repeat(30)}  `, icon: 'globe' } }, { 'ui/index.html': '<p>hi</p>' });
     plugin(h.shipped, 'bare', { ui: { tab: 'Bare' } });
     plugin(h.shipped, 'off', { ui: { tab: 'Off' } }, { 'ui/index.html': '<p>hi</p>' });
     enable('pad', 'bare');
     const list = pluginList();
-    expect(list.find((p) => p.id === 'pad')?.tab).toEqual({ label: 'x'.repeat(20), icon: 'globe', url: '/plugins/pad/ui/' });
+    expect(list.find((p) => p.id === 'pad')?.tab).toEqual({ label: 'x'.repeat(20), icon: 'globe' });
     expect(list.find((p) => p.id === 'bare')?.tab).toBeUndefined();
     expect(list.find((p) => p.id === 'off')?.tab).toBeUndefined();
     expect(warn.mock.calls.flat().join('\n')).toMatch(/bare: "ui" is set but ui\/index.html is missing/);

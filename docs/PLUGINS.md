@@ -591,7 +591,7 @@ is removed after the run, as the MCP headers already do.
 - `ui/` is a plugin's own page: static files, no build step. With `"ui": { "tab": "Pad", "icon": "globe" }` in the manifest and a
   `ui/index.html`, the plugin gets a tab in the rooms menu (after the built-in rooms, ahead of Settings) whose room is one frame on
   `/plugins/<id>/ui/`. Without the `ui` block, or with the block but no `ui/index.html`, there is no tab (the second case logs one
-  warning). `GET /api/plugins` gives each enabled, working plugin with a page a `tab: { label, icon?, url }`.
+  warning). `GET /api/plugins` gives each enabled, working plugin with a page a `tab: { label, icon? }` (the page is always at `/plugins/<id>/ui/`).
   - `ui.tab` is the label, trimmed and cut to 20 characters (the manifest `name` stands in when it is empty). `ui.icon` names one
     of the glyphs the menu already draws (`home`, `chat`, `notes`, `files`, `globe`, `command`, `mind`, `settings`); anything else, or
     nothing, gets a plain page glyph. A plugin cannot supply its own icon.

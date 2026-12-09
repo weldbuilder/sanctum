@@ -8,16 +8,16 @@
 import React from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { BASE } from '../lib/base';
-import type { PluginTab } from '../lib/pluginTabs';
+import { pluginPage, type PluginTab } from '../lib/pluginTabs';
 import { usePluginTabs } from '../store/pluginTabs';
 
-export const PLUGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads';
+const PLUGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-downloads';
 
 export function PluginFrame({ tab }: { tab: PluginTab }) {
   return (
     <iframe
       className="plugin-frame"
-      src={`${BASE}${tab.url}`}
+      src={`${BASE}${pluginPage(tab.id)}`}
       title={tab.label}
       sandbox={PLUGIN_SANDBOX}
       referrerPolicy="no-referrer"
