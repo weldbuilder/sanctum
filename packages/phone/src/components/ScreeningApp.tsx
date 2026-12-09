@@ -9,7 +9,6 @@ import { AppShell } from './AppShell';
 import { apiFetch } from '../aerie';
 import { cn } from '../lib/utils';
 import type { ThemeConfig } from '../lib/theme';
-import { everyWhileShown } from '../lib/every-while-shown';
 
 interface Screening {
   title: string;
@@ -68,10 +67,13 @@ export function ScreeningApp({ onClose, themeConfig, themeMode }: Props) {
     take(await res.json().catch(() => null));
   }, [take]);
 
-  // The companion can start, pause or seek too, so look again now and then while the room is shown.
+  // The companion can start, pause or seek too, so look again now and then, and when the page is shown again, but not while it is hidden.
   useEffect(() => {
     void load();
-    return everyWhileShown(() => void load(), 5_000);
+    const again = () => { if (document.visibilityState !== 'hidden') void load(); };
+    const timer = window.setInterval(again, 5_000);
+    document.addEventListener('visibilitychange', again);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', again); };
   }, [load]);
   useEffect(() => {
     const tick = window.setInterval(() => setNow(Date.now()), 500);

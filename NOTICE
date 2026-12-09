@@ -48,8 +48,8 @@ packages/phone/src/aerie-shared/. The font families that ship with it, and their
 licences, are listed in THIRD-PARTY.md.
 
 The Screening Room is carried too. On the phone: packages/phone/src/components/ScreeningApp.tsx
-(the Screening app, cut down to pasting or uploading subtitles and the clock) and
-packages/phone/src/lib/every-while-shown.ts. On the server, these keep Aerie's copyright line as their first line, and where
+(the Screening app, cut down to pasting or uploading subtitles and the clock).
+On the server, these keep Aerie's copyright line as their first line, and where
 they were changed for Sanctum a second line says what changed:
 packages/backend/src/services/screening.ts (the clock and the two reads that stop at it;
 one screening at a time, no subtitle fetch, resync or video),
