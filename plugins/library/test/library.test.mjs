@@ -22,6 +22,7 @@ let n = 0;
 const freshDir = () => join(scratch, `d${n++}`);
 const sample = 'Chapter 1 - The Door\r\n\r\nFirst line\r\nwraps here.\r\n\r\nAnother paragraph.\r\n\r\nPART II\r\n\r\nThe next room.';
 const ingest = (dir, filename, text, extra = {}) => library.ingestBook(dir, { filename, buffer: Buffer.from(text), ...extra });
+const absent = '00000000-0000-4000-8000-000000000000';
 const up = '.'.repeat(2); // the parent-folder segment, spelled so this file has no literal path to climb out of the plugin folder
 
 describe('reading a book', () => {
@@ -77,11 +78,11 @@ describe('what is refused, each with a sentence', () => {
     const book = await ingest(dir, `${up}\\${up}/escape.txt`, 'text here');
     expect(book.filename).toBe('escape.txt');
     expect(await readdir(dir)).toEqual(['books']);
-    for (const bad of [`${up}/etc`, 'a', 'x'.repeat(90), '', undefined]) {
+    for (const bad of [`${up}/etc`, 'a', 'x'.repeat(90), '', undefined, book.id.toUpperCase()]) {
       await expect(library.getBook(dir, bad)).rejects.toMatchObject({ status: 400, message: 'That is not a book id.' });
       await expect(library.deleteBook(dir, bad)).rejects.toMatchObject({ status: 400 });
     }
-    await expect(library.getBook(dir, 'nobody-here')).rejects.toMatchObject({ status: 404 });
+    await expect(library.getBook(dir, absent)).rejects.toMatchObject({ status: 404 });
   });
 
   it('refuses an empty note, a stranger as author, and a reply that does not fit', async () => {
@@ -319,11 +320,11 @@ describe('the routes', () => {
 
   it('refuses a cross-site mutating request and lets a same-site one through', async () => {
     const { call } = await serve(() => config(freshDir()));
-    for (const [method, path] of [['POST', '/upload'], ['PATCH', '/books/abcd/meta'], ['PUT', '/books/abcd/progress'], ['DELETE', '/books/abcd'], ['POST', '/journal/p/replies']]) {
+    for (const [method, path] of [['POST', '/upload'], ['PATCH', `/books/${absent}/meta`], ['PUT', `/books/${absent}/progress`], ['DELETE', `/books/${absent}`], ['POST', '/journal/p/replies']]) {
       expect((await call(path, 403, { method, headers: { 'Sec-Fetch-Site': 'cross-site' } })).error).toMatch(/another site/);
     }
     await call('/books', 200, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
-    await call('/books/abcd', 404, { method: 'DELETE', headers: { 'Sec-Fetch-Site': 'same-origin' } });
+    await call(`/books/${absent}`, 404, { method: 'DELETE', headers: { 'Sec-Fetch-Site': 'same-origin' } });
   });
 
   it('refuses a file over 5 MB, and a second upload while one is arriving', async () => {

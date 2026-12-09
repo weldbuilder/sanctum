@@ -4,7 +4,8 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:f
 import { basename, extname, join, resolve } from 'node:path';
 
 export const ROLES = ['person', 'companion'];
-const bookIdPattern = /^[a-z0-9][a-z0-9_-]{3,80}$/i;
+// Ids are the UUIDs the server makes, in the one lowercase spelling it makes them in, so one book has one path and one lock.
+const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const textHeading = /^(?:chapter|part)\s+(?:\d+\w*|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b.*/i;
 const queues = new Map();
 export const MAX_CHAPTERS = 3000;
