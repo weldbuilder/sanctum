@@ -28,6 +28,12 @@ describe('tool help', () => {
     for (const t of TOOL_TOPICS) expect(typeof topicHelp(o, t)).toBe('string');
   });
 
+  it('the shelf topic names every verb and the skill, and the short list points at it', () => {
+    expect(shortToolList(o)).toMatch(/res pulse \| failsafe \| shelf +.*story books/);
+    const t = topicHelp(o, 'shelf');
+    for (const v of ['res shelf read BOOK_ID', 'res shelf add book.json', 'res shelf scene BOOK_ID scene.json', 'res shelf finish BOOK_ID', '.claude/skills/story-shelf/SKILL.md']) expect(t).toContain(v);
+  });
+
   it('the identity topic is read-only: status, and who ratifies', () => {
     expect(shortToolList(o)).toContain('res identity status');
     const t = topicHelp(o, 'identity');
