@@ -88,10 +88,30 @@ cors:
 
 **A phone-style layout.** **Settings → Look → Layout** offers two ways in: **Rooms**, the
 painted rooms, or **Phone**, a lock screen, a home screen and apps (at `/p/`). The choice
-follows you across devices. The phone layout has a mic in its message box for voice typing
-and a speaker button that reads a reply aloud; see **Voice** under Optional modules.
+follows you across devices. See **The phone layout** below.
 
 **Always on, without your computer.** To run it on a small cloud box (about five dollars a month) with one command, private over Tailscale by default, or as a Docker image, see [docs/HOSTING.md](docs/HOSTING.md).
+
+## The phone layout
+
+Pick **Phone** under **Settings → Look → Layout** and Sanctum opens as a phone of its own
+instead of the painted rooms. Its front end is carried from
+[Aerie](https://github.com/match-stik/Aerie) (Apache-2.0), wired to Sanctum's server.
+
+- **Lock screen**: a clock with a choice of faces, your wallpaper, cards for who has
+  written you, and a quiet line.
+- **Home screen**: widgets, shortcuts, a dock and an app drawer. Back and edge swipe work
+  as they do on a phone.
+- **Messages**: bubbles with a choice of shape and tail, reactions and quick reactions,
+  emoji, slash commands, search, a thread switcher, drafts kept per thread, voice notes,
+  voice typing and read aloud.
+- **Make it yours**: themes and colour palettes (or your own colours, saved as themes),
+  fonts, text and title sizes, wallpapers, and the look of cards, dock and drawer.
+- **Games**: nine single-player games (Memory Match, Reaction Test, System Sweeper,
+  Passcode, Ping, Signal Glide, Signal Landing, Core Defense, Firewall Breach).
+
+Switch back any time from the phone's own Settings → Layout. What was carried, file by
+file, is in [NOTICE](NOTICE) and `packages/phone/carried.json`.
 
 ## Their home folder
 
