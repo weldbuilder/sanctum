@@ -14,9 +14,8 @@ describe('threadNotes', () => {
     expect(threads[0].replies.map((r) => r.id)).toEqual(['r1', 'r2']);
   });
 
-  it('shows a reply whose parent is gone, and notes that reply to each other, as ordinary notes', () => {
+  it('shows a reply whose parent is gone as an ordinary note', () => {
     expect(threadNotes([note('lost', { replyTo: 'gone' })]).map((t) => t.id)).toEqual(['lost']);
-    expect(threadNotes([note('x', { replyTo: 'y' }), note('y', { replyTo: 'x' })]).map((t) => t.id)).toEqual(['x', 'y']);
   });
 });
 

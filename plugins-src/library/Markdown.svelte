@@ -13,7 +13,7 @@
         const link = token.match(/^\[([^\]]+)\]\(([^)]+)\)$/)
         const href = link ? link[2].trim() : ''
         // http(s), mailto, and root-relative only — never javascript:/data:
-        if (/^(https?:\/\/|mailto:|\/(?!\/))/i.test(href)) {
+        if (/^(https?:\/\/|mailto:|\/(?![\/\\]))/i.test(href)) {
           parts.push({ type: 'link', value: link[1], href })
         }
         else parts.push({ type: 'text', value: token })

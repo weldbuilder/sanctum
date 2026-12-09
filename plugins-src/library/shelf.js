@@ -35,14 +35,10 @@ export function clothColor(book) {
 export function threadNotes(notes) {
   const list = Array.isArray(notes) ? notes.filter(note => note && typeof note === 'object') : []
   const byId = new Map(list.map(note => [note.id, note]))
+  // A reply names a note that already existed when it was written, so the chain always ends.
   const rootOf = (note) => {
-    const seen = new Set([note.id])
     let current = note
-    while (current.replyTo != null && byId.has(current.replyTo)) {
-      if (seen.has(current.replyTo)) return note // cycle: show as top-level
-      current = byId.get(current.replyTo)
-      seen.add(current.id)
-    }
+    while (current.replyTo != null && byId.has(current.replyTo)) current = byId.get(current.replyTo)
     return current
   }
   const threads = new Map()

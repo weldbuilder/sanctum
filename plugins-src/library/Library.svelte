@@ -128,7 +128,8 @@
     const response = await fetch(API + path, options)
     const data = await response.json().catch(() => null)
     if (!response.ok || !data) {
-      throw Object.assign(new Error(data?.error || 'Library request failed (' + response.status + ').'), { status: response.status })
+      const message = response.status === 401 ? 'You are signed out. Sign in again and reopen the Library.' : data?.error || 'Library request failed (' + response.status + ').'
+      throw Object.assign(new Error(message), { status: response.status })
     }
     return data
   }
@@ -606,7 +607,7 @@
 {#snippet marginThread(note, inJournal)}
   <aside class="margin-note" class:from-companion={note.author === 'companion'}>
     <div class="note-heading">
-      <strong>{names[note.author]}</strong>
+      <strong><bdi>{names[note.author]}</bdi></strong>
       {#if note.createdAt}<time datetime={note.createdAt}>{dateLabel(note.createdAt)}</time>{/if}
       {#if !inJournal}
         <button
@@ -625,7 +626,7 @@
     {#each note.replies as reply (reply.id)}
       <div class="note-reply" class:from-companion={reply.author === 'companion'}>
         <div class="note-heading">
-          <strong>{names[reply.author]}</strong>
+          <strong><bdi>{names[reply.author]}</bdi></strong>
           {#if reply.createdAt}<time datetime={reply.createdAt}>{dateLabel(reply.createdAt)}</time>{/if}
           {#if !inJournal}
             <button
@@ -641,7 +642,7 @@
     {/each}
     {#if inJournal}
       <form class="inline-form reply-form" onsubmit={(event) => saveReply(event, note, journalDrafts[note.id])}>
-        <label>Reply to {names[note.author]}
+        <label>Reply to <bdi>{names[note.author]}</bdi>
           <textarea rows="2" bind:value={journalDrafts[note.id]} disabled={marginBusy || opening}></textarea>
         </label>
         <div class="actions">
@@ -650,7 +651,7 @@
       </form>
     {:else if replyFor === note.id}
       <form class="inline-form note-form reply-form" onsubmit={(event) => saveReply(event, note)}>
-        <label>Reply to {names[note.author]} <textarea rows="2" bind:value={replyDraft} disabled={marginBusy}></textarea></label>
+        <label>Reply to <bdi>{names[note.author]}</bdi> <textarea rows="2" bind:value={replyDraft} disabled={marginBusy}></textarea></label>
         <div class="actions">
           <button type="submit" class="control primary" disabled={!replyDraft.trim() || marginBusy || changingChapter}>Reply</button>
           <button type="button" class="control" disabled={marginBusy} onclick={() => { replyFor = null; replyDraft = '' }}>Cancel</button>
