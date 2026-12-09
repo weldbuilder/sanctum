@@ -25,7 +25,7 @@ interface Props {
 }
 
 /** h:mm:ss, or m:ss under an hour. */
-export function clockText(ms: number): string {
+function clockText(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);
@@ -34,7 +34,7 @@ export function clockText(ms: number): string {
 }
 
 /** "45", "42:10" or "1:02:30" into milliseconds; null for anything else. Keep in step with `res screening seek` in tools/res.mjs. */
-export function parseClock(text: string): number | null {
+function parseClock(text: string): number | null {
   const m = /^(\d+)(?::([0-5]\d))?(?::([0-5]\d))?$/.exec(text.trim());
   return m && m.slice(1).filter((p) => p !== undefined).reduce((t, p) => t * 60 + Number(p), 0) * 1000;
 }

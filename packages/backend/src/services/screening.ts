@@ -50,12 +50,7 @@ export class ScreeningError extends Error {
 }
 
 function cuesOf(row: ScreeningRow): Cue[] {
-  try {
-    const parsed = JSON.parse(row.cues_json);
-    return Array.isArray(parsed) ? parsed as Cue[] : [];
-  } catch {
-    return [];
-  }
+  return JSON.parse(row.cues_json) as Cue[];
 }
 
 /** The clock as arithmetic, not stored state: while paused the position is what was written down; while playing, that plus the time since. */

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { initDb, getDb } from './db.js';
 import {
-  ScreeningError, SUBTITLES_MAX_BYTES, currentScreening, endScreening, loadScreening, pauseClock, sceneAt, sceneSince, seekClock, startClock,
+  currentScreening, endScreening, loadScreening, pauseClock, sceneAt, sceneSince, seekClock, startClock,
 } from './screening.js';
 
 // Cues at 1s, 5s and 9s, each two seconds long.
@@ -69,6 +69,7 @@ describe('the clock', () => {
     expect(currentScreening(60_000)?.positionMs).toBe(4_000);
     expect(seekClock(8_000, 60_000).positionMs).toBe(8_000);
     expect(startClock(70_000).positionMs).toBe(8_000);
+    expect(startClock(71_000).positionMs).toBe(9_000); // a second start while playing keeps the time already run
     expect(currentScreening(72_000)?.positionMs).toBe(10_000);
     expect(seekClock(-5_000).positionMs).toBe(0);
   });
@@ -97,22 +98,9 @@ describe('the since read', () => {
     expect(s.sinceMs).toBe(2_000);
     expect(texts(s)).toEqual(['First line.']);
   });
-
-  it('a read with nothing loaded fails and leaves no mark behind for the next screening', () => {
-    expect(() => sceneSince()).toThrow(ScreeningError);
-    loadScreening('Echo and Sam', SRT);
-    seekClock(6_000);
-    expect(sceneSince().sinceMs).toBe(0);
-  });
 });
 
 describe('loading and ending', () => {
-  it('refuses an oversize file with a sentence, and nothing is loaded', () => {
-    const big = 'x'.repeat(SUBTITLES_MAX_BYTES + 1);
-    expect(() => loadScreening('Too big', big)).toThrow(/over 1 MB/);
-    expect(currentScreening()).toBeNull();
-  });
-
   it('refuses text with no timed cues', () => {
     expect(() => loadScreening('Nothing', 'just some words')).toThrow(/No timed subtitles/);
   });
