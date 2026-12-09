@@ -4,4 +4,4 @@ There is no `res library` verb and no route for you yet: the routes below answer
 
 Under /api/plugins/library: GET /books (the shelf), GET /books/:id and /books/:id/chapters/:index (a book, then one chapter), PUT /books/:id/progress, POST /books/:id/bookmarks and /notes, GET /journal and POST /journal/:id/replies. Marks carry an author, `person` or `companion`; a note may answer another with `replyTo`.
 
-Books are kept beside the app's database, in a `library` folder.
+Books are kept beside the app's database, in a `library` folder. A book may be up to 5 MB and 3000 chapters; a note or reply up to 4000 characters, a quote 1000, a bookmark label and a title 200.

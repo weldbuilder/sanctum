@@ -130,6 +130,35 @@ describe('a hostile file is parsed in the time a normal one takes', () => {
   });
 });
 
+describe('what a book may cost', () => {
+  it('refuses a book of more than 3000 chapters with a sentence, and takes one of 3000', async () => {
+    const dir = freshDir();
+    const chapters = (count) => Array.from({ length: count }, (_, i) => `# C${i}\n\nword`).join('\n\n');
+    expect((await ingest(dir, 'many.md', chapters(library.MAX_CHAPTERS))).chapterCount).toBe(library.MAX_CHAPTERS);
+    await expect(ingest(dir, 'toomany.md', chapters(library.MAX_CHAPTERS + 1))).rejects.toMatchObject({ status: 400, message: 'The book has more than 3000 chapters. Split it into smaller files.' });
+    expect(await readdir(join(dir, 'books'))).toHaveLength(1);
+  });
+
+  it('refuses a note, quote, bookmark label, title, author or file name that is too long, each with a sentence', async () => {
+    const dir = freshDir();
+    const { id } = await ingest(dir, 'book.txt', sample);
+    const tooLong = (n) => 'x'.repeat(n + 1);
+    await expect(library.addNote(dir, id, { body: tooLong(4000) })).rejects.toMatchObject({ status: 400, message: 'The note is longer than 4000 characters.' });
+    await expect(library.addNote(dir, id, { body: 'ok', quote: tooLong(1000) })).rejects.toMatchObject({ status: 400, message: 'The quote is longer than 1000 characters.' });
+    await expect(library.addBookmark(dir, id, { label: tooLong(200) })).rejects.toMatchObject({ status: 400, message: 'The bookmark label is longer than 200 characters.' });
+    await expect(library.updateBookMeta(dir, id, { title: tooLong(200) })).rejects.toMatchObject({ status: 400, message: 'The title is longer than 200 characters.' });
+    await expect(ingest(dir, 'a.txt', 'word', { title: tooLong(200) })).rejects.toMatchObject({ status: 400 });
+    await expect(ingest(dir, 'a.txt', 'word', { author: tooLong(200) })).rejects.toMatchObject({ status: 400 });
+    await expect(ingest(dir, `${'x'.repeat(252)}.txt`, 'word')).rejects.toMatchObject({ status: 400, message: 'The file name is longer than 255 characters.' });
+    expect((await library.addNote(dir, id, { body: 'x'.repeat(4000), quote: 'x'.repeat(1000) })).entry.body).toHaveLength(4000);
+  });
+
+  it('strips control, bidi and zero-width characters from the stored file name, title and author', async () => {
+    const book = await ingest(freshDir(), 'a\u202Eb\u200Bc\u0007.txt', 'word', { title: '\u2066Our\u200D Book\u2069\n', author: 'Sam\u0000\u202E' });
+    expect([book.filename, book.title, book.author]).toEqual(['abc.txt', 'Our Book', 'Sam']);
+  });
+});
+
 describe('progress, bookmarks and notes', () => {
   it('are saved, survive a reload of the module, and can be removed', async () => {
     const dir = freshDir();
@@ -275,9 +304,9 @@ describe('the routes', () => {
     await call('/books/abcd', 404, { method: 'DELETE', headers: { 'Sec-Fetch-Site': 'same-origin' } });
   });
 
-  it('refuses a file over 25 MB, and a second upload while one is arriving', async () => {
+  it('refuses a file over 5 MB, and a second upload while one is arriving', async () => {
     const { call, base } = await serve(() => config(freshDir()));
-    expect((await call('/upload', 413, upload('big.txt', Buffer.alloc(26 * 1024 * 1024, 0x20)))).error).toMatch(/25 MB/);
+    expect((await call('/upload', 413, upload('big.txt', Buffer.alloc(6 * 1024 * 1024, 0x20)))).error).toBe('The file is over the 5 MB limit.');
     const held = httpRequest(`${base}/upload`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': '1000000', 'X-Filename': 'held.txt' } });
     held.on('error', () => {});
     await once(held, 'socket');

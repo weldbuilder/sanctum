@@ -5,7 +5,7 @@ import * as library from './storage.mjs';
 
 const mutating = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const formTypes = new Set(['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']);
-const UPLOAD_LIMIT = '25mb';
+const UPLOAD_LIMIT = '5mb';
 
 function decodedHeader(req, name) {
   const value = req.get(name);

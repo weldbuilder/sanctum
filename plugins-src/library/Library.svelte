@@ -14,7 +14,7 @@
   let names = $state({ person: 'You', companion: 'Companion' })
 
   const PREFS_KEY = 'sanctum.library.prefs'
-  const MAX_UPLOAD = 25 * 1024 * 1024
+  const MAX_UPLOAD = 5 * 1024 * 1024
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
   const bookPath = (id) => '/books/' + encodeURIComponent(id)
   const plural = (number, word) => number + ' ' + word + (number === 1 ? '' : 's')
@@ -173,7 +173,7 @@
     if (!file || uploading || !shelfReady) return
     shelfError = ''
     if (file.size > MAX_UPLOAD) {
-      shelfError = 'Choose a TXT or MD file up to 25 MB.'
+      shelfError = 'Choose a TXT or MD file up to 5 MB.'
       return
     }
     uploading = true

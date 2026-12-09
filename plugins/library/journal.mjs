@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ROLES, libraryError, locked, readJson, writeJson } from './storage.mjs';
+import { LIMITS, ROLES, libraryError, locked, readJson, writeJson } from './storage.mjs';
 
 const file = (dir) => join(dir, 'journal-shared.json');
 
@@ -25,7 +25,7 @@ export async function addReply(dir, id, input) {
   const { author, text } = input ?? {};
   if (!ROLES.includes(author)) throw libraryError(400, 'The author must be person or companion.');
   if (typeof text !== 'string' || !text.trim()) throw libraryError(400, 'The reply needs some text.');
-  if (text.length > 4000) throw libraryError(400, 'The reply is longer than 4000 characters.');
+  if (text.length > LIMITS.note) throw libraryError(400, `The reply is longer than ${LIMITS.note} characters.`);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   return locked(file(dir), async () => {
     const journal = await readJournal(dir);

@@ -7,6 +7,8 @@ export const ROLES = ['person', 'companion'];
 const bookIdPattern = /^[a-z0-9][a-z0-9_-]{3,80}$/i;
 const textHeading = /^(?:chapter|part)\s+(?:\d+\w*|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b.*/i;
 const queues = new Map();
+export const MAX_CHAPTERS = 3000;
+export const LIMITS = { note: 4000, quote: 1000, label: 200, title: 200, filename: 255 };
 
 export function libraryError(status, message) {
   return Object.assign(new Error(message), { status });
@@ -65,6 +67,15 @@ async function editBook(dir, id, edit) {
 }
 
 const cleanString = (value) => (typeof value === 'string' ? value.trim() : '');
+/** Names and titles are shown as one line: no control, bidi or zero-width characters. */
+const cleanLine = (value) => cleanString(value).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim();
+
+/** The cleaned text, or a refusal that names the limit. */
+function limited(value, max, what, clean = cleanString) {
+  const text = clean(value);
+  if (text.length > max) throw libraryError(400, `The ${what} is longer than ${max} characters.`);
+  return text;
+}
 
 function role(value) {
   if (value === undefined) return 'person';
@@ -144,7 +155,9 @@ function parseText(buffer, markdown) {
   }
   function flushChapter() {
     flushParagraph();
-    if (paragraphs.length) chapters.push({ title: title || 'Introduction', paragraphs });
+    if (!paragraphs.length) return;
+    if (chapters.length >= MAX_CHAPTERS) throw libraryError(400, `The book has more than ${MAX_CHAPTERS} chapters. Split it into smaller files.`);
+    chapters.push({ title: title || 'Introduction', paragraphs });
     paragraphs = [];
   }
 
@@ -211,8 +224,10 @@ export function bookFormat(filename) {
 }
 
 export async function ingestBook(dir, { filename, buffer, title, author }) {
-  const name = basename(cleanString(filename).replaceAll('\\', '/'));
+  const name = limited(basename(cleanString(filename).replaceAll('\\', '/')), LIMITS.filename, 'file name', cleanLine);
   const format = bookFormat(filename);
+  const bookTitle = limited(title, LIMITS.title, 'title', cleanLine);
+  const bookAuthor = limited(author, LIMITS.title, 'author', cleanLine);
   if (!Buffer.isBuffer(buffer) || !buffer.length) throw libraryError(400, 'The upload is empty.');
 
   const booksDir = resolve(dir, 'books');
@@ -231,8 +246,8 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
     const book = {
       id,
       filename: name,
-      title: cleanString(title) || basename(name, extname(name)),
-      author: cleanString(author) || null,
+      title: bookTitle || basename(name, extname(name)),
+      author: bookAuthor || null,
       format,
       uploadedAt: new Date().toISOString(),
       chapterCount: chapters.length,
@@ -317,13 +332,13 @@ export function updateProgress(dir, id, input) {
 export function updateBookMeta(dir, id, input) {
   return editBook(dir, id, (book) => {
     if (input?.title !== undefined) {
-      const title = cleanString(input.title);
+      const title = limited(input.title, LIMITS.title, 'title', cleanLine);
       if (!title) throw libraryError(400, 'The book needs a title.');
       book.title = title;
     }
     if (input?.author !== undefined) {
       if (input.author !== null && typeof input.author !== 'string') throw libraryError(400, 'The author must be text.');
-      book.author = cleanString(input.author) || null;
+      book.author = limited(input.author, LIMITS.title, 'author', cleanLine) || null;
     }
     return book;
   });
@@ -352,7 +367,7 @@ function addMarginEntry(dir, id, input, collection, fields) {
     const entry = {
       id: randomUUID(),
       ...position(book, marginInput),
-      quote: cleanString(marginInput.quote),
+      quote: limited(marginInput.quote, LIMITS.quote, 'quote'),
       ...fields(input),
       ...(replyTo ? { replyTo } : {}),
       author,
@@ -364,11 +379,11 @@ function addMarginEntry(dir, id, input, collection, fields) {
 }
 
 export const addBookmark = (dir, id, input) =>
-  addMarginEntry(dir, id, input ?? {}, 'bookmarks', ({ label }) => ({ label: cleanString(label) }));
+  addMarginEntry(dir, id, input ?? {}, 'bookmarks', ({ label }) => ({ label: limited(label, LIMITS.label, 'bookmark label') }));
 
 export const addNote = (dir, id, input) =>
   addMarginEntry(dir, id, input ?? {}, 'notes', ({ body }) => {
-    const text = cleanString(body);
+    const text = limited(body, LIMITS.note, 'note');
     if (!text) throw libraryError(400, 'The note needs some text.');
     return { body: text };
   });
