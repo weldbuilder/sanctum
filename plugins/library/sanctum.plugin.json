@@ -1,0 +1,8 @@
+{
+  "id": "library",
+  "name": "Library",
+  "version": "0.1.0",
+  "routes": "routes.mjs",
+  "help": "help.md",
+  "tenant_aware": true
+}

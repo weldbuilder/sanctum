@@ -1,0 +1,394 @@
+// The Library's books: one folder per book under <dir>/books, written through one in-process queue per path.
+import { randomUUID } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, extname, join, resolve } from 'node:path';
+
+export const ROLES = ['person', 'companion'];
+const bookIdPattern = /^[a-z0-9][a-z0-9_-]{3,80}$/i;
+const textHeading = /^(?:chapter|part)\s+(?:\d+\w*|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b.*/i;
+const queues = new Map();
+
+export function libraryError(status, message) {
+  return Object.assign(new Error(message), { status });
+}
+
+/** Runs `operation` after every earlier operation on the same path has finished. Books and the journal share this. */
+export function locked(path, operation) {
+  const pending = (queues.get(path) ?? Promise.resolve()).then(operation);
+  const tail = pending.catch(() => {});
+  queues.set(path, tail);
+  return pending.finally(() => {
+    if (queues.get(path) === tail) queues.delete(path);
+  });
+}
+
+export async function readJson(path) {
+  try {
+    return JSON.parse(await readFile(path, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+}
+
+/** Temp file, then rename, so a reader never sees half a file. */
+export async function writeJson(path, value) {
+  const temporary = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporary, JSON.stringify(value), { flag: 'wx', mode: 0o600 });
+    await rename(temporary, path);
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}
+
+function bookPath(dir, id) {
+  if (typeof id !== 'string' || !bookIdPattern.test(id)) throw libraryError(400, 'That is not a book id.');
+  return resolve(dir, 'books', id);
+}
+
+async function readBook(path) {
+  const book = await readJson(join(path, 'meta.json'));
+  if (!book) throw libraryError(404, 'There is no such book.');
+  return book;
+}
+
+async function editBook(dir, id, edit) {
+  const path = bookPath(dir, id);
+  return locked(path, async () => {
+    const book = await readBook(path);
+    const result = edit(book);
+    await writeJson(join(path, 'meta.json'), book);
+    return result;
+  });
+}
+
+const cleanString = (value) => (typeof value === 'string' ? value.trim() : '');
+
+function role(value) {
+  if (value === undefined) return 'person';
+  if (!ROLES.includes(value)) throw libraryError(400, 'The author must be person or companion.');
+  return value;
+}
+
+function stripInlineMarkdown(text) {
+  const code = [];
+  return text
+    .replace(/(`+)([^`]+)\1(?!`)/g, (_, ticks, value) => `\0${code.push(value.trim()) - 1}\0`)
+    .replace(/!?\[([^\[\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+"[^"]*")?\)/g, '$1')
+    .replace(/(\*\*\*|\*\*|\*|~~)(?=\S)([^*~\n]*?\S)\1/g, '$2')
+    .replace(/(?<![\p{L}\p{N}_])(___|__|_)(?=\S)([^_\n]*?\S)\1(?![\p{L}\p{N}_])/gu, '$2')
+    .replace(/\0(\d+)\0/g, (_, index) => code[index])
+    .replace(/\\([\\`*{}_\[\]()#+.!>~-])/g, '$1');
+}
+
+function countWords(text) {
+  return text.match(/\S+/g)?.length ?? 0;
+}
+
+/** Text with no chapter headings: parts of about 2500 words, a long paragraph split where it must be. */
+function chunkParagraphs(paragraphs) {
+  const target = 2500;
+  const chunk = new RegExp(String.raw`\S+(?:\s+\S+){0,${target - 1}}`, 'g');
+  const chapters = [];
+  let section = [];
+  let count = 0;
+  function flush() {
+    if (!section.length) return;
+    chapters.push({ title: `Part ${chapters.length + 1}`, paragraphs: section });
+    section = [];
+    count = 0;
+  }
+  for (const paragraph of paragraphs) {
+    const words = countWords(paragraph);
+    if (!words) continue;
+    if (count + words > target) flush();
+    if (words > target) {
+      let remaining = words;
+      for (const [piece] of paragraph.matchAll(chunk)) {
+        section.push(piece);
+        count = Math.min(remaining, target);
+        remaining -= count;
+        if (count === target) flush();
+      }
+    } else {
+      section.push(paragraph);
+      count += words;
+      if (count === target) flush();
+    }
+  }
+  flush();
+  return chapters;
+}
+
+function parseText(buffer, markdown) {
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+  } catch {
+    throw libraryError(400, 'The file must be readable UTF-8 text.');
+  }
+  if (text.includes('\0')) throw libraryError(400, 'The file must be readable text.');
+  text = text.replace(/[\x01-\x08\x0B\x0E-\x1F\x7F-\x9F]/g, '');
+
+  const chapters = [];
+  let title;
+  let paragraphs = [];
+  let lines = [];
+  let fence;
+  function flushParagraph() {
+    const value = lines.join(' ').replace(/\s+/g, ' ').trim();
+    if (value) paragraphs.push(value);
+    lines = [];
+  }
+  function flushChapter() {
+    flushParagraph();
+    if (paragraphs.length) chapters.push({ title: title || 'Introduction', paragraphs });
+    paragraphs = [];
+  }
+
+  for (const rawLine of text.split(/\r\n?|\n/)) {
+    let line = rawLine.trim();
+    if (markdown) {
+      const marker = line.match(/^(`{3,}|~{3,})(.*)$/);
+      if (fence) {
+        if (marker && marker[1].startsWith(fence) && !marker[2].trim()) {
+          flushParagraph();
+          fence = undefined;
+        } else {
+          lines.push(line);
+        }
+        continue;
+      }
+      if (marker) {
+        flushParagraph();
+        fence = marker[1];
+        continue;
+      }
+      const heading = line.match(/^(#{1,6})(?:\s+|$)(.*)$/);
+      if (heading) {
+        line = stripInlineMarkdown(heading[2].replace(/(?:^|\s+)#+\s*$/, '')).trim();
+        if (heading[1].length <= 2) {
+          flushChapter();
+          title = line;
+        } else {
+          flushParagraph();
+          if (line) paragraphs.push(line);
+        }
+        continue;
+      }
+      line = line.replace(/^(?:>\s*)+/, '');
+      if (/^(?:[-*_]\s*){3,}$/.test(line)) line = '';
+      if (/^(?:[-+*]|\d+[.)])\s+/.test(line)) {
+        flushParagraph();
+        line = line.replace(/^(?:[-+*]|\d+[.)])\s+/, '').replace(/^\[[ xX]\]\s+/, '');
+      }
+      line = stripInlineMarkdown(line);
+    } else if (line.length <= 140 && textHeading.test(line)) {
+      flushChapter();
+      title = line;
+      continue;
+    }
+    if (line.trim()) lines.push(line);
+    else flushParagraph();
+  }
+  if (title !== undefined || chapters.length) {
+    flushChapter();
+    return chapters;
+  }
+  flushParagraph();
+  return chunkParagraphs(paragraphs);
+}
+
+/** The book format of an upload name ("txt" or "md"), or a refusal that says what is accepted. */
+export function bookFormat(filename) {
+  const name = basename(cleanString(filename).replaceAll('\\', '/'));
+  const format = extname(name).slice(1).toLowerCase();
+  if (format === 'txt' || format === 'md') return format;
+  if (format === 'epub' || format === 'pdf') throw libraryError(400, 'EPUB and PDF books are not supported yet. Upload a .txt or .md file.');
+  throw libraryError(400, 'Upload a .txt or .md file.');
+}
+
+export async function ingestBook(dir, { filename, buffer, title, author }) {
+  const name = basename(cleanString(filename).replaceAll('\\', '/'));
+  const format = bookFormat(filename);
+  if (!Buffer.isBuffer(buffer) || !buffer.length) throw libraryError(400, 'The upload is empty.');
+
+  const booksDir = resolve(dir, 'books');
+  await mkdir(booksDir, { recursive: true, mode: 0o700 });
+  const staging = await mkdtemp(join(booksDir, '.upload-'));
+  const id = randomUUID();
+  try {
+    const chapters = parseText(buffer, format === 'md').map(({ title, paragraphs }, index) => ({
+      index,
+      title,
+      paragraphs,
+      wordCount: paragraphs.reduce((sum, paragraph) => sum + countWords(paragraph), 0),
+    }));
+    const totalWords = chapters.reduce((sum, chapter) => sum + chapter.wordCount, 0);
+    if (totalWords === 0) throw libraryError(400, 'The file has no readable words in it.');
+    const book = {
+      id,
+      filename: name,
+      title: cleanString(title) || basename(name, extname(name)),
+      author: cleanString(author) || null,
+      format,
+      uploadedAt: new Date().toISOString(),
+      chapterCount: chapters.length,
+      totalWords,
+      chapters: chapters.map(({ paragraphs, ...chapter }) => ({ ...chapter, paragraphCount: paragraphs.length })),
+      progress: null,
+      bookmarks: [],
+      notes: [],
+    };
+    await writeJson(join(staging, 'chapters.json'), chapters);
+    await writeJson(join(staging, 'meta.json'), book);
+    await rename(staging, bookPath(dir, id));
+    return book;
+  } catch (error) {
+    await rm(staging, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+export async function listBooks(dir) {
+  const booksDir = resolve(dir, 'books');
+  let entries;
+  try {
+    entries = await readdir(booksDir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  const books = await Promise.all(entries
+    .filter((entry) => entry.isDirectory() && bookIdPattern.test(entry.name))
+    .map((entry) => readJson(join(booksDir, entry.name, 'meta.json'))));
+  return books.filter(Boolean)
+    .sort((a, b) => Number(Boolean(b.progress?.updatedAt)) - Number(Boolean(a.progress?.updatedAt))
+      || (b.progress?.updatedAt || b.uploadedAt).localeCompare(a.progress?.updatedAt || a.uploadedAt))
+    .map(({ chapters, bookmarks, notes, ...book }) => ({
+      ...book,
+      bookmarkCount: bookmarks.length,
+      noteCount: notes.length,
+    }));
+}
+
+export async function getBook(dir, id) {
+  return readBook(bookPath(dir, id));
+}
+
+/** One chapter, or null when the index is not a chapter of this book. */
+export async function getChapter(dir, id, index) {
+  const path = bookPath(dir, id);
+  if (typeof index === 'string' && /^\d+$/.test(index)) index = Number(index);
+  if (!Number.isInteger(index) || index < 0) return null;
+  const book = await readBook(path);
+  if (index >= book.chapterCount) return null;
+  const chapters = await readJson(join(path, 'chapters.json'));
+  if (!chapters) throw libraryError(404, 'The book has no chapters on disk.');
+  return { ...chapters[index], totalChapters: chapters.length, bookTitle: book.title, bookAuthor: book.author };
+}
+
+function clamp(value, max) {
+  if (typeof value === 'string' && value.trim()) value = Number(value);
+  return typeof value === 'number' && !Number.isNaN(value) ? Math.max(0, Math.min(value, max)) : 0;
+}
+
+function position(book, input) {
+  const chapterIndex = Math.trunc(clamp(input.chapterIndex, book.chapterCount - 1));
+  const paragraphIndex = Math.trunc(clamp(input.paragraphIndex, book.chapters[chapterIndex].paragraphCount - 1));
+  return { chapterIndex, paragraphIndex };
+}
+
+export function updateProgress(dir, id, input) {
+  input ??= {};
+  return editBook(dir, id, (book) => {
+    book.progress = {
+      ...position(book, input),
+      scrollRatio: clamp(input.scrollRatio, 1),
+      updatedAt: new Date().toISOString(),
+      updatedBy: role(input.updatedBy),
+    };
+    return book.progress;
+  });
+}
+
+export function updateBookMeta(dir, id, input) {
+  return editBook(dir, id, (book) => {
+    if (input?.title !== undefined) {
+      const title = cleanString(input.title);
+      if (!title) throw libraryError(400, 'The book needs a title.');
+      book.title = title;
+    }
+    if (input?.author !== undefined) {
+      if (input.author !== null && typeof input.author !== 'string') throw libraryError(400, 'The author must be text.');
+      book.author = cleanString(input.author) || null;
+    }
+    return book;
+  });
+}
+
+/** Adds a bookmark or a note; answers { entry, entries } (the entry and the whole list). */
+function addMarginEntry(dir, id, input, collection, fields) {
+  return editBook(dir, id, (book) => {
+    const author = role(input.author);
+    let marginInput = input;
+    let replyTo;
+    if (collection === 'notes' && input.replyTo !== undefined) {
+      const parent = book.notes.find((note) => note.id === input.replyTo);
+      if (!parent) throw libraryError(400, 'The note you reply to is not in this book.');
+      if (input.chapterIndex !== undefined && position(book, input).chapterIndex !== parent.chapterIndex) {
+        throw libraryError(400, 'A reply must be in the same chapter as the note it answers.');
+      }
+      marginInput = {
+        ...input,
+        chapterIndex: input.chapterIndex === undefined ? parent.chapterIndex : input.chapterIndex,
+        paragraphIndex: input.paragraphIndex === undefined ? parent.paragraphIndex : input.paragraphIndex,
+        quote: input.quote === undefined ? parent.quote : input.quote,
+      };
+      replyTo = parent.id;
+    }
+    const entry = {
+      id: randomUUID(),
+      ...position(book, marginInput),
+      quote: cleanString(marginInput.quote),
+      ...fields(input),
+      ...(replyTo ? { replyTo } : {}),
+      author,
+      createdAt: new Date().toISOString(),
+    };
+    book[collection].push(entry);
+    return { entry, entries: book[collection] };
+  });
+}
+
+export const addBookmark = (dir, id, input) =>
+  addMarginEntry(dir, id, input ?? {}, 'bookmarks', ({ label }) => ({ label: cleanString(label) }));
+
+export const addNote = (dir, id, input) =>
+  addMarginEntry(dir, id, input ?? {}, 'notes', ({ body }) => {
+    const text = cleanString(body);
+    if (!text) throw libraryError(400, 'The note needs some text.');
+    return { body: text };
+  });
+
+function deleteMarginEntry(dir, id, entryId, collection) {
+  return editBook(dir, id, (book) => {
+    const index = book[collection].findIndex((entry) => entry.id === entryId);
+    if (index === -1) throw libraryError(404, collection === 'notes' ? 'There is no such note.' : 'There is no such bookmark.');
+    book[collection].splice(index, 1);
+    return book[collection];
+  });
+}
+
+export const deleteBookmark = (dir, id, bookmarkId) => deleteMarginEntry(dir, id, bookmarkId, 'bookmarks');
+export const deleteNote = (dir, id, noteId) => deleteMarginEntry(dir, id, noteId, 'notes');
+
+export async function deleteBook(dir, id) {
+  const path = bookPath(dir, id);
+  await locked(path, async () => {
+    await readBook(path);
+    await rm(path, { recursive: true, force: true });
+  });
+}

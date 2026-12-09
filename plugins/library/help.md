@@ -1,0 +1,7 @@
+library: books the person reads in the app, and the shared journal. Text (.txt) and Markdown (.md) books only for now; EPUB and PDF are not supported yet.
+
+There is no `res library` verb and no route for you yet: the routes below answer the person's signed-in session (the Library page is still to come). They are listed so you know what the person's shelf holds and how a margin note is shaped.
+
+Under /api/plugins/library: GET /books (the shelf), GET /books/:id and /books/:id/chapters/:index (a book, then one chapter), PUT /books/:id/progress, POST /books/:id/bookmarks and /notes, GET /journal and POST /journal/:id/replies. Marks carry an author, `person` or `companion`; a note may answer another with `replyTo`.
+
+Books are kept beside the app's database, in a `library` folder.
