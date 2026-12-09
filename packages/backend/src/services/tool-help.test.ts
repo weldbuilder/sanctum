@@ -7,7 +7,7 @@ const o = { SC: 'res', userName: 'Alex', ccEnabled: true, telegram: false };
 describe('tool help', () => {
   it('the short list is small and names every family of tool', () => {
     const s = shortToolList(o);
-    expect(s.length).toBeLessThan(900);
+    expect(s.length).toBeLessThan(1000);
     for (const v of ['meal', 'ask', 'canvas', 'orb', 'timer', 'pulse', 'cc ']) expect(s).toContain(v);
     expect(s).toContain('res help <topic>');
     expect(shortToolList({ ...o, ccEnabled: false })).not.toContain('cc <tool>');
@@ -28,6 +28,12 @@ describe('tool help', () => {
     for (const t of TOOL_TOPICS) expect(typeof topicHelp(o, t)).toBe('string');
   });
 
+  it('the screening topic names every verb, and the short list points at it', () => {
+    const t = topicHelp(o, 'screening');
+    for (const v of ['screening scene', 'screening since', 'screening start | pause', 'screening seek']) expect(t).toContain(v);
+    expect(shortToolList(o)).toContain('res screening');
+  });
+
   it('the identity topic is read-only: status, and who ratifies', () => {
     expect(shortToolList(o)).toContain('res identity status');
     const t = topicHelp(o, 'identity');
@@ -40,7 +46,7 @@ describe('tool help', () => {
     const b = { ...o, browser: true, telegram: true };
     const s = shortToolList(b);
     expect(s).toContain('res help browser');
-    expect(s.length).toBeLessThan(1100);
+    expect(s.length).toBeLessThan(1200);
     const t = topicHelp(b, 'browser');
     for (const v of ['browser_navigate', 'browser_snapshot', 'browser_click', 'browser_type', 'browser_take_screenshot', 'res ask', '.claude/skills/browser/SKILL.md']) expect(t).toContain(v);
     expect(t).toContain('integrations.browser_url');
@@ -125,7 +131,7 @@ describe('what is not set up (the companion can say so, and is never offered it)
 
   it('both lines together stay inside the short-list budget; the full help carries them once', () => {
     const both = { ...o, image: false, voice: false };
-    expect(shortToolList(both).length).toBeLessThan(1100);
+    expect(shortToolList(both).length).toBeLessThan(1200);
     const f = fullToolHelp(both);
     expect(f.split(PICTURES)).toHaveLength(2);
     expect(f.split(VOICE)).toHaveLength(2);

@@ -232,6 +232,28 @@ switch (cmd) {
     break;
   }
 
+  // res screening                      what is loaded and where the clock is
+  // res screening scene [seconds]       what is on screen now (the last 90 seconds by default)
+  // res screening since                 what was said since the last look
+  // res screening start | pause         the clock
+  // res screening seek 42:10            set the position (m:ss, h:mm:ss or plain seconds)
+  case 'screening': {
+    const [sub, arg] = args;
+    if (!sub) { await get('screening'); break; }
+    if (sub === 'scene') { await get(`screening/scene${arg ? `?lookbackMs=${Math.round(Number(arg) * 1000)}` : ''}`); break; }
+    if (sub === 'since') { await get('screening/since'); break; }
+    if (sub === 'start' || sub === 'pause') { await post('screening/clock', { action: sub }); break; }
+    if (sub === 'seek') {
+      const parts = String(arg ?? '').split(':').map(Number);
+      if (!arg || parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) { console.error('Usage: res screening seek 42:10'); process.exitCode = 2; break; }
+      await post('screening/clock', { action: 'seek', positionMs: parts.reduce((t, n) => t * 60 + n, 0) * 1000 });
+      break;
+    }
+    console.error('Usage: res screening [scene [seconds] | since | start | pause | seek 42:10]');
+    process.exitCode = 2;
+    break;
+  }
+
   // res cc <tool> ['<json args>']   Command Center tools (care, cycle, routines, pets, countdowns, wins)
   case 'cc': {
     if (!args[0]) { console.error("Usage: res cc <tool> ['<json args>']   e.g. res cc cc_status"); process.exitCode = 2; break; }
@@ -623,7 +645,7 @@ switch (cmd) {
 
   default:
     console.log('res — Sanctum internal API CLI');
-    console.log('Commands: help, ask, meal, cc, share, canvas, voice, routine (schedule), pulse, failsafe, timer, touch, impulse, watch, search, backfill, context, orb, note, face, tg');
+    console.log('Commands: help, ask, meal, screening, cc, share, canvas, voice, routine (schedule), pulse, failsafe, timer, touch, impulse, watch, search, backfill, context, orb, note, face, tg');
     break;
 }
 

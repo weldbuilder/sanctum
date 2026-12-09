@@ -78,6 +78,15 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       `  ${SC} meal 10:30 [note]                     (or: ${SC} meal now, ${SC} meal 2pm pasta)`,
       `  ${SC} meal undo                             ("scratch that")`,
     ],
+    screening: [
+      `SCREENING ROOM (${userName} watches a film or episode on their own service; I read the subtitles in step, never past their clock):`,
+      `  ${SC} screening                     what is loaded, the clock, playing or paused`,
+      `  ${SC} screening scene [seconds]     what is on screen now and the last few seconds (default 90, at most 300)`,
+      `  ${SC} screening since               what was said since I last looked (moves my mark; use it to catch up, not to recite)`,
+      `  ${SC} screening start | pause       start or stop the clock, when ${userName} asks`,
+      `  ${SC} screening seek 42:10          set the position (m:ss or h:mm:ss, as on their screen), when ${userName} asks`,
+      '  Nothing after their clock can be read. If nothing is loaded, they load the subtitles in the Screening app.',
+    ],
     cc: o.ccEnabled ? [
       'COMMAND CENTER (care log, cycle, routines, pets, countdowns, wins):',
       `  ${SC} cc <tool> '<json args>'               tools: ${CC_TOOL_NAMES.join(', ')}`,
@@ -196,7 +205,7 @@ export function topicHelp(o: ToolHelpOptions, topic: string): string {
 }
 
 /** One line per topic: what exists and the verbs, with the help call for syntax.
- *  Rides every turn under rolling context, so it stays under about 900 characters. */
+ *  Rides every turn under rolling context, so it stays under about 1,000 characters. */
 export function shortToolList(o: ToolHelpOptions): string {
   const { SC } = o;
   const lines = [
@@ -210,6 +219,7 @@ export function shortToolList(o: ToolHelpOptions): string {
     `  ${SC} timer | routine | impulse | watch        reminders, scheduled wakes, one-shot and recurring triggers`,
     `  ${SC} pulse | failsafe                         awareness checks, inactivity escalation`,
     `  ${SC} identity status                          is my identity as the person ratified it?`,
+    `  ${SC} screening                                read ${o.userName}'s film along, never ahead of it`,
   ];
   if (o.ccEnabled) lines.push(`  ${SC} cc <tool> '<json>'                        care log, cycle, routines, pets (tools: ${CC_TOOL_NAMES.join(', ')})`);
   if (o.browser) lines.push(`  ${SC} help browser                             browser tools (navigate, snapshot, click, type) in the shared tab`);
