@@ -85,7 +85,7 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       `  ${SC} screening since               what was said since I last looked (moves my mark; use it to catch up, not to recite)`,
       `  ${SC} screening start | pause       start or stop the clock, when ${userName} asks`,
       `  ${SC} screening seek 42:10          set the position (m:ss or h:mm:ss, as on their screen), when ${userName} asks`,
-      '  Nothing after their clock can be read. If nothing is loaded, they load the subtitles in the Screening app.',
+      '  Reads never go past their clock. I can move the clock only while app-write is on, so I do it when asked, never to look ahead. If nothing is loaded, they load the subtitles in the Screening app.',
     ],
     cc: o.ccEnabled ? [
       'COMMAND CENTER (care log, cycle, routines, pets, countdowns, wins):',

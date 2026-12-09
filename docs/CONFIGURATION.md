@@ -686,7 +686,7 @@ Upload a few pictures in the Files tab (References chip; or `POST /api/reference
 
 There are no settings. In the phone layout's Screening app you load subtitles with a title and set the clock; your companion reads along with `res screening`. One screening is kept at a time (table `screenings`); subtitles come only from you (pasted, or an `.srt` or `.vtt` file) and are refused over 1 MB with a sentence. Nothing is fetched from the internet.
 
-The reads stop at the clock in code: no route or verb returns a cue that starts after the position. `since` also keeps a mark of where it last read to, and moves it only after a successful read, never past the clock.
+The reads stop at the clock in code: no read returns a cue that starts after the position, or a time, length or count taken from the cues after it. Your companion can start, pause and set the clock when `agent.app_write` is on (you tell it where you are, and it sets the clock), so the guard is only as strong as that permission; with `app_write` off for the companion it can read and nothing more. `since` also keeps a mark of where it last read to, and moves it only after a successful read, never past the clock.
 
 | Route | Who | What |
 | --- | --- | --- |
