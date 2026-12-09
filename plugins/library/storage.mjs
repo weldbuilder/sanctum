@@ -75,7 +75,7 @@ function role(value) {
 function stripInlineMarkdown(text) {
   const code = [];
   return text
-    .replace(/(`+)([^`]+)\1(?!`)/g, (_, ticks, value) => `\0${code.push(value.trim()) - 1}\0`)
+    .replace(/(?<!`)(`+)([^`]+)\1(?!`)/g, (_, ticks, value) => `\0${code.push(value.trim()) - 1}\0`)
     .replace(/!?\[([^\[\]]*)\]\((?:[^()\s]|\([^()]*\))*(?:\s+"[^"]*")?\)/g, '$1')
     .replace(/(\*\*\*|\*\*|\*|~~)(?=\S)([^*~\n]*?\S)\1/g, '$2')
     .replace(/(?<![\p{L}\p{N}_])(___|__|_)(?=\S)([^_\n]*?\S)\1(?![\p{L}\p{N}_])/gu, '$2')
@@ -168,7 +168,7 @@ function parseText(buffer, markdown) {
       }
       const heading = line.match(/^(#{1,6})(?:\s+|$)(.*)$/);
       if (heading) {
-        line = stripInlineMarkdown(heading[2].replace(/(?:^|\s+)#+\s*$/, '')).trim();
+        line = stripInlineMarkdown(heading[2].replace(/(?:^|\s)#+$/, '')).trim();
         if (heading[1].length <= 2) {
           flushChapter();
           title = line;

@@ -97,6 +97,39 @@ describe('what is refused, each with a sentence', () => {
   });
 });
 
+describe('a hostile file is parsed in the time a normal one takes', () => {
+  const MB = 1 << 20;
+  const fill = (unit) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+  // The worst input for each pattern the parser keys on, one line or many, at 1 MB.
+  const worst = {
+    'a backtick run after a letter': 'a' + '`'.repeat(MB),
+    'a heading followed by a space run': '# a' + ' '.repeat(MB) + 'b',
+    'a heading with endless closing hashes': '# a' + fill(' #'),
+    'no spaces at all': 'a'.repeat(MB),
+    'unclosed code spans': fill('`a'),
+    'two-run code spans': fill('``x`'),
+    'unclosed emphasis, strong and strike': fill('*a_b~c'),
+    'unclosed links': fill('[a]('),
+    'bracket and parenthesis runs': '[a](' + fill('(x)['),
+    'a link with a long title': '[a](x "' + 'a'.repeat(MB),
+    'a backslash run': fill('\\*'),
+    'list, quote and rule markers': fill('> - 1. [ ] '),
+    'a million one-word lines': fill('a\n'),
+    'a million empty headings': fill('#\n'),
+    'a fence that never closes': '```\n' + fill('a\n'),
+    'chapter-looking lines': fill('Chapter 1\n\na\n\n'),
+    'a chapter word with a space run': 'Chapter' + ' '.repeat(MB),
+    'control and zero-width characters': fill('\x01a\u200b\x85'),
+  };
+  it.each(Object.entries(worst))('%s', async (_, text) => {
+    for (const filename of ['hostile.md', 'hostile.txt']) {
+      const started = performance.now();
+      await ingest(freshDir(), filename, text).catch((error) => expect(error.status).toBe(400));
+      expect(performance.now() - started).toBeLessThan(2000);
+    }
+  });
+});
+
 describe('progress, bookmarks and notes', () => {
   it('are saved, survive a reload of the module, and can be removed', async () => {
     const dir = freshDir();
