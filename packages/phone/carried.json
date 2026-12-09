@@ -1,5 +1,5 @@
 {
- "note": "Every file under src/ is either carried from Aerie (path -> sha256 of Aerie's copy, cef48de) or written for Sanctum (sanctumOnly). headers.test.ts holds the first-line and second-line rules to this list. Files added in step 2 are hashed against Aerie's copy at d33f56d. components/MessageListFrame.tsx holds an element moved out of Aerie's App.tsx (its hash here is that of App.tsx at d33f56d).",
+ "note": "Every file under src/ is either carried from Aerie (path -> sha256 of Aerie's copy, cef48de) or written for Sanctum (sanctumOnly). headers.test.ts holds the first-line and second-line rules to this list. Files added in step 2 are hashed against Aerie's copy at d33f56d. components/MessageListFrame.tsx holds an element moved out of Aerie's App.tsx (its hash here is that of App.tsx at d33f56d). Files added with the Screening Room are hashed against Aerie's copy at b7c7a50.",
  "carried": {
   "App.tsx": "95fe0436105ae02a52ee94f0ef3ed23631ae9f3a151b4099f21712099698e8ed",
   "aerie-shared/index.ts": "80457199a849b0f623f5fbab52680e6b3d1a9dff8e6e3f60bf12910bf679b63f",
@@ -54,6 +54,7 @@
   "components/ModelPalette.tsx": "07b2ffba0a16a70aea7600e56e3d6f7e1e0848edc221fbd738de23cec35f3e36",
   "components/QuickReactionsSetting.tsx": "1538e7416ec7c8449fd666c042e341b6ebb76612492b452287fb06b05c8a2f90",
   "components/RateLimitBanner.tsx": "0ff2cf997ba343f61d2ed73716b099e159ddba2f992de7ed589c2cd8dac77e33",
+  "components/ScreeningApp.tsx": "721f738e9d9348128d400a4a45499beb8a6c07ccf956c8b1af597aa9229518e9",
   "components/SearchResults.tsx": "73ee04bd02342b947063870ac65a9206aaadfa3c8cc790df8e2c62b2f0cb2067",
   "components/SettingsDashboard.tsx": "b3aa2f1fd16ec0a1eb3cd35b22efd243172cce0b01500fac550636d5220fa09a",
   "components/SetupSync.tsx": "dce3aec9d147d046e5386938574a7b9a254bd02e430ba799c37f60b001e71a70",
@@ -114,6 +115,7 @@
   "lib/edge-swipe.ts": "7311e8b0bda0a565e8b101174c0cb7b35207d30f8a771729784e6df9b375bc16",
   "lib/emoji-support.ts": "5fa071c0309d3e408d6f0de6b27867a88d257dbf6040aa698482741d9ddd3433",
   "lib/emoji.ts": "b9e8fb214499e74031d2d53fc208dccf084c1df0604de1000f4783118eb858ab",
+  "lib/every-while-shown.ts": "9677a7de965925edcf1d957d647af9c9cd3cc33c8d772712ee1479d6af751078",
   "lib/fonts.test.ts": "308e520d4349e93e8d6acb3b68a4ce8b56e64d6a817148b3514bd5e0aa57b0da",
   "lib/fonts.ts": "87e80f890e9a06377853b0dc91195c30502dcecd6c653c449a5ae84796d6c12d",
   "lib/grid-place.ts": "ecd7aa38de801b60fd24bdaacdd001396a44da9ad8d3cd34567bf7ebc9e6d051",
@@ -245,6 +247,7 @@
   "lib/voice-lines.test.ts",
   "lib/voice-lines.ts",
   "lib/voice-status.test.ts",
-  "lib/voice-status.ts"
+  "lib/voice-status.ts",
+  "components/ScreeningApp.test.tsx"
  ]
 }
