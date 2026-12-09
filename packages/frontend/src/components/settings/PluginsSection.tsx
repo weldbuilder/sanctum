@@ -8,6 +8,7 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { Group, Eyebrow, Btn, Pill, EmptyState, Spinner, ToggleRow } from './primitives';
+import { usePluginTabs } from '../../store/pluginTabs';
 import {
   ratificationBadge, changeSummary, changeLine, canReview, canReload, interpretRatifyFailure,
   orderFiles, describeDisabled, interpretFileView,
@@ -175,6 +176,7 @@ export function PluginsSection({ base }: { base: string }) {
       });
       if (res.ok) {
         await load();
+        void usePluginTabs.getState().refresh(); // a plugin's tab appears or goes with its switch
       } else {
         const body = await res.json().catch(() => null);
         setNote(p.id, interpretEnabledFailure(res.status, body));
