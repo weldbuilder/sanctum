@@ -152,6 +152,11 @@ time; setup switches the others off.
 - **They ask before they overstep.** Anything that deletes, sends, spends or reaches
   outside their folder shows you an Allow / Deny card first. No answer in ten minutes
   counts as no.
+- **You decide what they may do.** **Settings → Permissions** has a switch for each kind of
+  action (writing to the app, spending on pictures or voice, files outside their home):
+  [docs/CONFIGURATION.md, "Permissions and the consent gate"](docs/CONFIGURATION.md#permissions-and-the-consent-gate)
+- **Setup asks only the essentials first.** `npm run setup -- --more` asks the rest
+  (pictures, summaries, Discord, plugins, long-conversation memory).
 - **Built-in tools** they can write to when you allow it: reminders, a meal and care log,
   cycle tracking, notes and routines.
 - **Markers show what still needs setting up.** A small ring on a room or a Settings tab
@@ -186,6 +191,12 @@ Each is off until you turn it on.
   [docs/CONFIGURATION.md, "Inline expression tags"](docs/CONFIGURATION.md#inline-expression-tags)
 - **Pictures**, your companion makes images (Runware or Replicate) and can place them in a reply:
   [UPGRADE.md, "Pictures and companion-voiced summaries"](UPGRADE.md#pictures-and-companion-voiced-summaries)
+- **Pictures of someone**, upload a few reference pictures in Files, name them, and mark
+  the ones that show your companion. They can then draw a named person or send a selfie:
+  [docs/CONFIGURATION.md, "Reference images"](docs/CONFIGURATION.md#reference-images-a-picture-of-someone-or-something)
+- **Gifs and stickers**, a Giphy key (`GIPHY_API_KEY` in `.env`) lets your companion send
+  gifs; stickers are pictures you upload in Files → Stickers:
+  [docs/CONFIGURATION.md, "Media"](docs/CONFIGURATION.md#media-media)
 - **Summaries in your companion's own voice**, written by a model you choose:
   [UPGRADE.md, "What to add"](UPGRADE.md#what-to-add)
 - **Every setting:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
