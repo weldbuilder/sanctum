@@ -15,8 +15,8 @@ export function libraryError(status, message) {
   return Object.assign(new Error(message), { status });
 }
 
-/** Runs `operation` after every earlier operation on the same path has finished. Books and the journal share this. */
-export function locked(path, operation) {
+/** Runs `operation` after every earlier operation on the same path has finished. */
+function locked(path, operation) {
   const pending = (queues.get(path) ?? Promise.resolve()).then(operation);
   const tail = pending.catch(() => {});
   queues.set(path, tail);
@@ -25,7 +25,7 @@ export function locked(path, operation) {
   });
 }
 
-export async function readJson(path) {
+async function readJson(path) {
   try {
     return JSON.parse(await readFile(path, 'utf8'));
   } catch (error) {
@@ -35,7 +35,7 @@ export async function readJson(path) {
 }
 
 /** Temp file, then rename, so a reader never sees half a file. */
-export async function writeJson(path, value) {
+async function writeJson(path, value) {
   const temporary = `${path}.${randomUUID()}.tmp`;
   try {
     await writeFile(temporary, JSON.stringify(value), { flag: 'wx', mode: 0o600 });

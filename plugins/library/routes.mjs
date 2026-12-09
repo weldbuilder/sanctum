@@ -1,6 +1,5 @@
 // The Library's routes, mounted by the plugin loader at /api/plugins/library behind the session check.
 import { dirname, join, resolve } from 'node:path';
-import * as journal from './journal.mjs';
 import * as library from './storage.mjs';
 
 const mutating = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -60,14 +59,6 @@ export default (api) => {
       buffer: req.body,
     });
     res.status(201).json({ book });
-  }));
-
-  router.get('/journal', route(async (req, res) => {
-    res.set('Cache-Control', 'no-store');
-    res.json({ pages: await journal.list(dir()) });
-  }));
-  router.post('/journal/:id/replies', json, route(async (req, res) => {
-    res.status(201).json({ page: await journal.addReply(dir(), req.params.id, req.body) });
   }));
 
   router.get('/books', route(async (req, res) => {

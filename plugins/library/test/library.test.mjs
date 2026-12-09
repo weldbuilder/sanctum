@@ -6,7 +6,6 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { afterAll, describe, expect, it } from 'vitest';
-import * as journal from '../journal.mjs';
 import makeRouter from '../routes.mjs';
 import * as library from '../storage.mjs';
 
@@ -258,41 +257,6 @@ describe('progress, bookmarks and notes', () => {
   });
 });
 
-describe('the shared journal', () => {
-  const page = { id: 'page-one', kind: 'journal', date: '2026-12-01', title: 'A day', body: 'Text', publishedAt: '2026-12-01T10:00:00Z', replies: [] };
-  async function withPages(...pages) {
-    const dir = freshDir();
-    await mkdir(dir, { recursive: true });
-    await writeFile(join(dir, 'journal-shared.json'), JSON.stringify({ pages, unpublished: [] }));
-    return dir;
-  }
-
-  it('lists newest first and keeps all 20 concurrent replies, signed by role', async () => {
-    const dir = await withPages(page, { ...page, id: 'page-two', date: '2026-12-02' });
-    expect((await journal.list(dir)).map((p) => p.id)).toEqual(['page-two', 'page-one']);
-    await Promise.all(Array.from({ length: 20 }, (_, i) => journal.addReply(dir, 'page-one', { author: i % 2 ? 'person' : 'companion', text: ` reply ${i} ` })));
-    const { replies } = (await journal.list(dir)).find((p) => p.id === 'page-one');
-    expect(replies.map((r) => r.text).sort()).toEqual(Array.from({ length: 20 }, (_, i) => `reply ${i}`).sort());
-    expect(new Set(replies.map((r) => r.author))).toEqual(new Set(['person', 'companion']));
-    expect(await readdir(dir)).toEqual(['journal-shared.json']);
-  });
-
-  it('answers a reply to a page that has no replies yet', async () => {
-    const { replies, ...bare } = page;
-    const dir = await withPages(bare);
-    expect((await journal.addReply(dir, 'page-one', { author: 'person', text: 'Hello' })).replies).toHaveLength(1);
-  });
-
-  it('refuses a reply with no page, no text, too much text, or a named author', async () => {
-    const dir = await withPages(page);
-    await expect(journal.addReply(dir, 'nope', { author: 'person', text: 'x' })).rejects.toMatchObject({ status: 404 });
-    await expect(journal.addReply(dir, 'page-one', { author: 'person', text: ' ' })).rejects.toMatchObject({ status: 400 });
-    await expect(journal.addReply(dir, 'page-one', { author: 'person', text: 'x'.repeat(4001) })).rejects.toMatchObject({ status: 400 });
-    await expect(journal.addReply(dir, 'page-one', { author: 'Sam', text: 'x' })).rejects.toMatchObject({ status: 400 });
-    expect(await journal.list(freshDir())).toEqual([]);
-  });
-});
-
 describe('the routes', () => {
   /** The router as the loader hands it out, behind the app's own JSON parser. `config` is read for every request, as in a household. */
   async function serve(getConfig) {
@@ -356,7 +320,7 @@ describe('the routes', () => {
 
   it('refuses a cross-site mutating request and lets a same-site one through', async () => {
     const { call } = await serve(() => config(freshDir()));
-    for (const [method, path] of [['POST', '/upload'], ['PATCH', `/books/${absent}/meta`], ['PUT', `/books/${absent}/progress`], ['DELETE', `/books/${absent}`], ['POST', '/journal/p/replies']]) {
+    for (const [method, path] of [['POST', '/upload'], ['PATCH', `/books/${absent}/meta`], ['PUT', `/books/${absent}/progress`], ['DELETE', `/books/${absent}`]]) {
       expect((await call(path, 403, { method, headers: { 'Sec-Fetch-Site': 'cross-site' } })).error).toMatch(/another site/);
     }
     await call('/books', 200, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
@@ -393,8 +357,6 @@ describe('the routes', () => {
     expect((await call('/books', 200)).books.map((x) => x.filename)).toEqual(['mine.txt']);
     expect(await readdir(join(a, 'library', 'books'))).toEqual([book.id]);
     expect((await readdir(join(b, 'library', 'books'))).length).toBe(1);
-    await call('/journal', 200);
-    await call('/journal/missing/replies', 404, send('POST', { author: 'person', text: 'hi' }));
     expect(await readdir(pluginDir)).toEqual(before);
     expect(JSON.parse(await readFile(join(a, 'library', 'books', book.id, 'meta.json'), 'utf8')).id).toBe(book.id);
   });
