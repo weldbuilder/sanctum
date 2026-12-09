@@ -1255,7 +1255,7 @@
     position: sticky;
     top: 0;
     z-index: 2;
-    padding: 5px 6px 0;
+    padding: 12px 6px 0;
     background: var(--reading-ground);
   }
 
@@ -1270,7 +1270,7 @@
 
   .reader-header .progress-track { height: 2px; margin: 4px -6px 0; background: var(--reading-edge); }
   .reader-book { min-width: 0; }
-  .reader-book-title { padding-inline: 7px; font-size: 13px; font-weight: 600; }
+  .reader-book-title { padding: 2px 7px 5px; font-size: 13px; font-weight: 600; line-height: 1.3; }
 
   .reader-book-title,
   .chapter-pill span:first-child {
