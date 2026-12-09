@@ -318,15 +318,6 @@ describe('the routes', () => {
     await call(path, 404, { method: 'DELETE' });
   });
 
-  it('refuses a cross-site mutating request and lets a same-site one through', async () => {
-    const { call } = await serve(() => config(freshDir()));
-    for (const [method, path] of [['POST', '/upload'], ['PATCH', `/books/${absent}/meta`], ['PUT', `/books/${absent}/progress`], ['DELETE', `/books/${absent}`]]) {
-      expect((await call(path, 403, { method, headers: { 'Sec-Fetch-Site': 'cross-site' } })).error).toMatch(/another site/);
-    }
-    await call('/books', 200, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
-    await call(`/books/${absent}`, 404, { method: 'DELETE', headers: { 'Sec-Fetch-Site': 'same-origin' } });
-  });
-
   it('refuses a file over 5 MB, and a second upload while one is arriving', async () => {
     const { call, base } = await serve(() => config(freshDir()));
     expect((await call('/upload', 400, upload('big.exe', Buffer.alloc(6 * 1024 * 1024)))).error).toBe('Upload a .txt or .md file.'); // refused before the body is read

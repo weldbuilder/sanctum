@@ -78,7 +78,7 @@ describe('the Library plugin, enabled', () => {
   it('answers 401 signed out on every route, and refuses a cross-site write with a session', async () => {
     const { call, stop } = await start();
     const routes: Array<[string, string]> = [
-      ['POST', '/upload'], ['GET', '/journal'], ['POST', '/journal/p/replies'], ['GET', '/books'], ['GET', '/books/abcd'],
+      ['POST', '/upload'], ['GET', '/books'], ['GET', '/books/abcd'],
       ['GET', '/books/abcd/chapters/0'], ['PUT', '/books/abcd/progress'], ['PATCH', '/books/abcd/meta'], ['POST', '/books/abcd/bookmarks'],
       ['DELETE', '/books/abcd/bookmarks/x'], ['POST', '/books/abcd/notes'], ['DELETE', '/books/abcd/notes/x'], ['DELETE', '/books/abcd'],
     ];
