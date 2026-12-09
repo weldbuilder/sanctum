@@ -1127,6 +1127,9 @@ class NotRatified extends Error {
 class NoRoutes extends Error {}
 const notRatifiedBody =(plugin: string, r: Ratification) =>
   ({ error: 'plugin_not_ratified', plugin, state: r.state, changes: r.changes ?? [], ...(r.detail && { detail: r.detail }) });
+/** The 503 body for a plugin that cannot be used now (what `current` threw). */
+const refusal = (plugin: string, e: unknown) =>
+  e instanceof NotRatified ? notRatifiedBody(plugin, e.ratification) : { error: 'plugin_unavailable', plugin, detail: errMsg(e) };
 
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /** The largest file GET /:id/file returns as text. */
@@ -1188,22 +1191,24 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
     if (!loaded) { servedDigest = digest; loaded = attempt(latest > 0 ? `${Date.now()}-${latest + 1}` : undefined, snapshot); }
     return loaded;
   };
-  const reload = (): Promise<PluginRouters> => {
-    let r: Ratification;
-    let manifest: PluginManifest;
+  /** The ratification and manifest a request or a reload acts on now: the live folder in companion mode, the ratified copy in person mode.
+   *  Throws NotRatified, or an Error saying why the manifest is unusable. */
+  const current = (): { r: Ratification; manifest: PluginManifest } => {
     if (companion) {
-      r = verify();
-      if (r.state !== 'ok' || !p.manifest) return Promise.reject(new Error(r.detail ?? 'manifest is unusable'));
-      manifest = p.manifest;
-    } else {
-      if (p.error !== null || !p.manifest) return Promise.reject(new Error(p.error ?? 'manifest is unusable'));
-      r = verify();
-      if (r.state !== 'ok') return Promise.reject(new NotRatified(id, r));
-      const sm = snapshotManifest(p, r.snapshot!);
-      if ('error' in sm) return Promise.reject(new Error(sm.error));
-      manifest = sm.manifest;
+      const r = verify();
+      if (r.state !== 'ok' || !p.manifest) throw new Error(r.detail ?? 'manifest is unusable');
+      return { r, manifest: p.manifest };
     }
-    if (!manifest.routes) return Promise.reject(new NoRoutes()); // the manifest names no routes: nothing to reload
+    if (p.error !== null || !p.manifest) throw new Error(p.error ?? 'manifest is unusable');
+    const r = verify();
+    if (r.state !== 'ok') throw new NotRatified(id, r);
+    const sm = snapshotManifest(p, r.snapshot!);
+    if ('error' in sm) throw new Error(sm.error);
+    return { r, manifest: sm.manifest };
+  };
+  const reload = async (): Promise<PluginRouters> => {
+    const { r, manifest } = current();
+    if (!manifest.routes) throw new NoRoutes(); // the manifest names no routes: nothing to reload
     if (reloading) return reloading; // a reload already under way answers for this one too
     servedDigest = r.digest;
     const pr = (reloading = attempt(`${Date.now()}-${latest + 1}`, r.snapshot));
@@ -1260,18 +1265,7 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
     if (req.get('service-worker')) { res.status(404).json({ error: 'Not found' }); return; } // a page that could register a worker would outlive the plugin being turned off
     let r: Ratification;
     let m: PluginManifest;
-    if (companion) {
-      r = verify();
-      if (r.state !== 'ok' || !p.manifest) { res.status(503).json({ error: 'plugin_unavailable', plugin: id, detail: r.detail }); return; }
-      m = p.manifest;
-    } else {
-      if (p.error !== null || !p.manifest) { res.status(404).json({ error: 'Not found' }); return; }
-      r = verify();
-      if (r.state !== 'ok') { res.status(503).json(notRatifiedBody(id, r)); return; }
-      const sm = snapshotManifest(p, r.snapshot!);
-      if ('error' in sm) { res.status(503).json({ error: 'plugin_unavailable', plugin: id, detail: sm.error }); return; }
-      m = sm.manifest;
-    }
+    try { ({ r, manifest: m } = current()); } catch (e) { res.status(503).json(refusal(id, e)); return; }
     let rel: string;
     try { rel = decodeURIComponent(req.path).slice(1); } catch { res.status(404).json({ error: 'Not found' }); return; }
     const file = m.ui ? uiFile(p, r.snapshot, rel === '' || rel.endsWith('/') ? `${rel}index.html` : rel) : null;
@@ -1440,8 +1434,7 @@ export function createPluginMount(deps: MountDeps): PluginMount {
       () => { res.json({ ok: true, plugin: id }); },
       (e) => {
         if (e instanceof NoRoutes) res.status(404).json({ error: 'Not found' });
-        else if (e instanceof NotRatified) res.status(503).json(notRatifiedBody(id, e.ratification));
-        else res.status(503).json({ error: 'plugin_unavailable', plugin: id, detail: errMsg(e) });
+        else res.status(503).json(refusal(id, e));
       },
     );
   });
