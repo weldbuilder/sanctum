@@ -230,7 +230,13 @@ switch (cmd) {
   // res shelf finish BOOK_ID            finish a book
   case 'shelf': {
     const [sub, a, b] = args;
-    const json = (file) => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch (e) { console.error(`Could not read JSON from ${file}: ${e.message}`); process.exitCode = 2; return null; } };
+    const json = (file) => {
+      try {
+        const value = JSON.parse(readFileSync(file, 'utf8'));
+        if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+        throw new Error('it must hold a JSON object ({ ... })');
+      } catch (e) { console.error(`Could not read JSON from ${file}: ${e.message}`); process.exitCode = 2; return null; }
+    };
     const book = (id) => `shelf/books/${encodeURIComponent(id)}`;
     let body;
     if (!sub || sub === 'list') await get('shelf');

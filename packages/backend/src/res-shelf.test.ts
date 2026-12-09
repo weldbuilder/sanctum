@@ -53,6 +53,13 @@ describe('res shelf', () => {
   it('a missing file or a missing id is refused without calling the server', async () => {
     expect((await res('shelf', 'scene', 'B1', join(dir, 'none.json'))).err).toMatch(/Could not read JSON/);
     expect((await res('shelf', 'scene', 'B1')).err).toMatch(/^Usage: res shelf/);
+    for (const content of ['null', '0', 'false', '[]']) { // valid JSON that is not an object
+      const file = join(dir, 'odd.json');
+      writeFileSync(file, content);
+      const refused = await res('shelf', 'add', file);
+      expect(refused.code, content).not.toBe(0);
+      expect(refused.err, content).toMatch(/must hold a JSON object/);
+    }
     expect(seen).toEqual([]);
   });
 });
