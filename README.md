@@ -86,7 +86,32 @@ cors:
   origins: ["https://YOUR-COMPUTER.YOUR-TAILNET.ts.net"]
 ```
 
+**A phone-style layout.** **Settings → Look → Layout** offers two ways in: **Rooms**, the
+painted rooms, or **Custom**, a home screen you make your own (at `/p/`). The choice
+follows you across devices. See **The Custom layout** below.
+
 **Always on, without your computer.** To run it on a small cloud box (about five dollars a month) with one command, private over Tailscale by default, or as a Docker image, see [docs/HOSTING.md](docs/HOSTING.md).
+
+## The Custom layout
+
+Pick **Custom** under **Settings → Look → Layout** and Sanctum opens as a phone of its own
+instead of the painted rooms. Its front end is carried from
+[Aerie](https://github.com/match-stik/Aerie) (Apache-2.0), wired to Sanctum's server.
+
+- **Lock screen**: a clock with a choice of faces, your wallpaper, cards for who has
+  written you, and a quiet line.
+- **Home screen**: widgets, shortcuts, a dock and an app drawer. Back and edge swipe work
+  as they do on a phone.
+- **Messages**: bubbles with a choice of shape and tail, reactions and quick reactions,
+  emoji, slash commands, search, a thread switcher, drafts kept per thread, voice notes,
+  voice typing and read aloud.
+- **Make it yours**: themes and colour palettes (or your own colours, saved as themes),
+  fonts, text and title sizes, wallpapers, and the look of cards, dock and drawer.
+- **Games**: nine single-player games (Memory Match, Reaction Test, System Sweeper,
+  Passcode, Ping, Signal Glide, Signal Landing, Core Defense, Firewall Breach).
+
+Switch back any time from the phone's own Settings → Layout. What was carried, file by
+file, is in [NOTICE](NOTICE) and `packages/phone/carried.json`.
 
 ## Their home folder
 
@@ -127,8 +152,20 @@ time; setup switches the others off.
 - **They ask before they overstep.** Anything that deletes, sends, spends or reaches
   outside their folder shows you an Allow / Deny card first. No answer in ten minutes
   counts as no.
+- **You decide what they may do.** **Settings → Permissions** lists each kind of action
+  (writing to the app, spending on pictures or voice, files outside their home). Everything
+  is on by default and leaves a receipt; switch any one off, or put it on a time limit:
+  [docs/CONFIGURATION.md, "Permissions and the consent gate"](docs/CONFIGURATION.md#permissions-and-the-consent-gate)
+- **Setup asks only the essentials first.** `npm run setup -- --more` asks the rest
+  (pictures, summaries, Discord, plugins, long-conversation memory).
 - **Built-in tools** they can write to when you allow it: reminders, a meal and care log,
   cycle tracking, notes and routines.
+- **Markers show what still needs setting up.** A small ring on a room or a Settings tab
+  means it is not finished; a filled dot means it is set up but not working right now.
+  Opening the room says what it needs in one line. `npm run doctor` prints the same in a
+  terminal.
+- **Hide what you don't use.** **Settings → Look → What shows** has one switch per room.
+  Nothing hides on its own.
 - **The only thing the app sends out on its own** is one update check every six hours.
   Turn it off with `updates.check: false` in `sanctum.yaml`.
 
@@ -144,8 +181,24 @@ Each is off until you turn it on.
   [docs/DISCORD-PLAN.md](docs/DISCORD-PLAN.md)
 - **Several people on one install**, each with their own login and companion:
   [docs/MULTI-TENANT.md](docs/MULTI-TENANT.md)
+- **Voice**, speak instead of typing, and hear replies. Voice typing needs only a Groq key
+  (`GROQ_API_KEY` in `.env`); a spoken voice needs ElevenLabs:
+  [docs/CONFIGURATION.md, "voice"](docs/CONFIGURATION.md#voice--spoken-audio)
+- **A fallback brain**, a second model (OpenRouter, DeepSeek, a local server) that answers
+  when the main one is down, out of credit or rate limited, so your companion is not silent:
+  [docs/CONFIGURATION.md, "fallback"](docs/CONFIGURATION.md#fallback--the-brain-that-takes-over)
+- **Expression tags**, your companion can drop a picture, a selfie, a gif, a sticker or a
+  voice note into a reply by writing a short tag (`[image: ...]`, `[selfie: ...]`,
+  `[gif: ...]`, `[sticker: ...]`, `[voice]`). Each works only while its feature is on:
+  [docs/CONFIGURATION.md, "Inline expression tags"](docs/CONFIGURATION.md#inline-expression-tags)
 - **Pictures**, your companion makes images (Runware or Replicate) and can place them in a reply:
   [UPGRADE.md, "Pictures and companion-voiced summaries"](UPGRADE.md#pictures-and-companion-voiced-summaries)
+- **Pictures of someone**, upload a few reference pictures in Files, name them, and mark
+  the ones that show your companion. They can then draw a named person or send a selfie:
+  [docs/CONFIGURATION.md, "Reference images"](docs/CONFIGURATION.md#reference-images-a-picture-of-someone-or-something)
+- **Gifs and stickers**, a Giphy key (`GIPHY_API_KEY` in `.env`) lets your companion send
+  gifs; stickers are pictures you upload in Files → Stickers:
+  [docs/CONFIGURATION.md, "Media"](docs/CONFIGURATION.md#media-media)
 - **Summaries in your companion's own voice**, written by a model you choose:
   [UPGRADE.md, "What to add"](UPGRADE.md#what-to-add)
 - **Every setting:** [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
@@ -207,7 +260,7 @@ noncommercial-organization use is free. Commercial use needs a license from
 weldbuilder. The portions that come from Resonant stay under the Apache License
 2.0 ([LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)); [NOTICE](NOTICE) says which, and
 [LICENSE.md](LICENSE.md) explains how the two fit.
-`packages/phone` (the phone layout) carries code from [Aerie](https://github.com/match-stik/Aerie),
+`packages/phone` (the Custom layout) carries code from [Aerie](https://github.com/match-stik/Aerie),
 Copyright 2026 Aerie Systems, so that package is Apache-2.0 too
 ([packages/phone/LICENSE](packages/phone/LICENSE)); Sanctum's own work around it stays
 PolyForm Noncommercial. Its fonts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
@@ -215,5 +268,6 @@ PolyForm Noncommercial. Its fonts are listed in [THIRD-PARTY.md](THIRD-PARTY.md)
 ## Credits
 
 Began as a fork of [Resonant](https://github.com/codependentai/resonant) by Codependent AI
+(Apache-2.0). The Custom layout carries code from [Aerie](https://github.com/match-stik/Aerie)
 (Apache-2.0). Built with the rolling-context core from Theora (Apache-2.0), DeepSeek
 Harness, the Codex CLI, Claude Code, Playwright MCP and neko.

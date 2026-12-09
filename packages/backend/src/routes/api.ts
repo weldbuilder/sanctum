@@ -2131,7 +2131,8 @@ function settleWrittenKeys(orig: Record<string, any>, parsed: Record<string, any
     if (sameYamlValue(a, b)) {
       // an empty-for-empty change ('' for a missing key) is no change: keep the file's spelling
       if (a === undefined && b !== undefined) setYamlPath(parsed, path, undefined);
-      else if (b === undefined && a !== undefined) setYamlPath(parsed, path, a);
+      // (not over a section the merge filled in: `ui:` left empty in the file is null there, and an object with keys now)
+      else if (b === undefined && a !== undefined && ![...after.keys()].some((k) => k.startsWith(`${path}.`))) setYamlPath(parsed, path, a);
       else if (a !== undefined && b !== undefined) setYamlPath(parsed, path, a);
       continue;
     }

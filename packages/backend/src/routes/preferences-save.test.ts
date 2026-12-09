@@ -375,6 +375,12 @@ describe('ui.layout: which layout the app opens in', () => {
     expect((await get('/preferences')).ui).toEqual({ hidden: ['mind'], layout: 'rooms' });
   });
 
+  it('a section the file names but leaves empty (`ui:` with nothing under it) still takes the saved layout', async () => {
+    writeFileSync(file(), YAML + 'ui:\n');
+    expect((await put({ ui: { layout: 'phone' } })).written).toEqual(['ui.layout']);
+    expect((await get('/preferences')).ui.layout).toBe('phone');
+  });
+
   it('a hand-edited value that is not a layout reads as the rooms', async () => {
     writeFileSync(file(), YAML + 'ui:\n  layout: tablet\n');
     expect((await get('/preferences')).ui.layout).toBe('rooms');

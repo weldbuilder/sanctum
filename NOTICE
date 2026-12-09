@@ -17,7 +17,18 @@ context, a Revien memory plug-in, a companion home template (companion-home/), t
 plugin loader with code ratification (packages/backend/src/services/plugins*.ts,
 plugins/), the shared-browser MCP filter (examples/browser-seat-neko/), the
 two-lane Discord module (packages/backend/src/services/discord/), a setup guide
-(README.md), and the "Hedge Witch" frontend theme. The original README is kept at
+(README.md), and the "Hedge Witch" frontend theme. Later additions: setup markers
+and a "What shows" list (packages/backend/src/services/setup-status.ts, ui.hidden),
+a phone layout served at /p/ with a layout choice (packages/phone, credited below;
+packages/backend/src/routes/phone-compat.ts, ui.layout), voice typing and read aloud
+on that layout, one text cleaner for speech shared by the server and the phone
+(packages/shared/src/speech-text.ts), fixed limits on voice recordings and on
+connections (packages/backend/src/services/voice-recording.ts, ws.ts), single-pass
+scans where a regular expression could stall on long input
+(packages/backend/src/services/markdown-links.ts,
+packages/frontend/src/utils/markdownGuard.ts), error reports from the app's screens
+(packages/backend/src/routes/client-errors.ts), and notice strips that wear each
+skin's surface and keep clear of the last message. The original README is kept at
 docs/RESONANT.md. Original work (c) Codependent AI, licensed under Apache-2.0; its
 full text is in LICENSE-APACHE-2.0.
 
@@ -38,19 +49,21 @@ Includes code from Aerie (https://github.com/match-stik/Aerie), Copyright 2026 A
 What was carried: the phone layout's front end, which lives in packages/phone:
 the phone shell (lock screen and clock faces, home screen and its widgets, app
 drawer, dock, back stack and edge swipe, app shell), Messages (input, bubbles,
-thread switcher, search, and the voice dictation recorder with its audio-level
-worklet), the client layer that talks to the server (api, socket,
+thread switcher, search, and the voice dictation recorder), the client layer
+that talks to the server (api, socket,
 store, adapter, protocol), settings and look-and-feel (themes, palettes, fonts,
 bubble look), and the arcade's single-player games. Each carried file keeps
 Aerie's copyright line as its first line; a file changed for Sanctum has a second
 line saying so. The Aerie shared types the carried code reads are in
 packages/phone/src/aerie-shared/. The font families that ship with it, and their
-licences, are listed in THIRD-PARTY.md.
+licences, are listed in THIRD-PARTY.md. The voice-call parts of Aerie's recorder
+(keeping the microphone open between turns, silence detection and its audio worklet)
+are not carried.
 
 Includes work from Byte-Light, Copyright 2026 the Byte-Light project, licensed under the Apache License 2.0 (LICENSE-APACHE-2.0), by way of Aerie, whose NOTICE credits it. Of what Aerie credits to Byte-Light, only the slash-command UI is carried here: packages/phone/src/components/CommandPalette.tsx, which says so in its own header comment, with Aerie's copyright line as its first line. The rest of what Aerie credits to it (an X-Ray panel, CSRF protection, PM2 memory, WebSocket stability) is not claimed here. Aerie does not say where its WebSocket stability work lives, so none of the carried WebSocket client is claimed as Byte-Light's.
 
-packages/phone/src/lib/tts.ts is Aerie's file of that name, rewritten for Sanctum: it keeps Aerie's copyright line as its first line, and only its function name, its call
-shape and its placeholder restore remain from the original; its rules are Sanctum's.
+Read aloud on the phone layout is Sanctum's own (packages/phone/src/lib/read-aloud.ts,
+over the shared cleaner above); Aerie's lib/tts.ts is not carried.
 
 packages/phone is offered under the Apache License 2.0 (see its package.json and
 LICENSE). The rest of Sanctum Mobile stays under the PolyForm Noncommercial

@@ -617,7 +617,7 @@ is removed after the run, as the MCP headers already do.
     The page carries the app's Content-Security-Policy with only `frame-ancestors` opened to the
     app itself, so a page loads scripts from, and connects to, the app only. (In household mode the app's own service worker still has one scope for the
     whole house; that gap is older than plugin pages and is not closed here.)
-  - Rooms layout only. The phone layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
+  - Rooms layout only. The Custom layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
     separate "What shows" switch for it.
 
 ## The Library plugin (shipped, off)

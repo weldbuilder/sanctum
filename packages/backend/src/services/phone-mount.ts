@@ -4,8 +4,8 @@ import express, { Router, type Request, type Response } from 'express';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-export const PHONE_TENANT_LINE = 'The phone layout is not available for households yet.';
-export const PHONE_NOT_BUILT_LINE = 'The phone layout has not been built on this server. Run npm run build.';
+export const PHONE_TENANT_LINE = 'The Custom layout is not available for households yet.';
+export const PHONE_NOT_BUILT_LINE = 'The Custom layout has not been built on this server. Run npm run build.';
 
 const line = (res: Response, status: number, text: string): void => {
   res.status(status).type('text/plain').send(text);
