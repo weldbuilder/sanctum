@@ -43,10 +43,23 @@ describe('reading a book', () => {
   it('divides markdown at headings and strips the inline marks', async () => {
     const dir = freshDir();
     const book = await ingest(dir, 'Notes.md', '# Opening\n\nA **bright** [star](https://example.com).\n\n## Another room ##\n\n### A smaller heading\n\n> One thought.\n\n- A second thought with `x_y`.');
-    expect(book.title).toBe('Notes');
+    expect(book.title).toBe('Opening');
     expect(book.chapters.map((c) => c.title)).toEqual(['Opening', 'Another room']);
     expect((await library.getChapter(dir, book.id, 0)).paragraphs).toEqual(['A bright star.']);
     expect((await library.getChapter(dir, book.id, 1)).paragraphs).toEqual(['A smaller heading', 'One thought.', 'A second thought with x_y.']);
+  });
+
+  it('takes the title from the first heading, else from the file name, and an explicit title wins', async () => {
+    const dir = freshDir();
+    const title = async (filename, text, extra) => (await ingest(dir, filename, text, extra)).title;
+    expect(await title('x.md', '\n# The *Long* Walk ##\n\n## One\n\nText.')).toBe('The Long Walk');
+    expect(await title('echo-and-sam.md', '## Chapter one\n\nText.')).toBe('Echo And Sam');
+    expect(await title('x.txt', 'Echo and Sam\n\nOnce there was a door.')).toBe('Echo and Sam');
+    expect(await title('echo_and-sam.v2.txt', 'Once there was a door, and it was open.\n\nMore.')).toBe('Echo And Sam V2');
+    expect(await title('echo-and-sam.txt', 'Chapter 1\n\nText.')).toBe('Echo And Sam');
+    expect(await title('echo-and-sam.txt', 'A line that ends like a sentence.\n\nText.')).toBe('Echo And Sam');
+    expect(await title('echo-and-sam.txt', 'Echo and Sam\nno blank line follows.')).toBe('Echo And Sam');
+    expect(await title('x.md', '# From the heading\n\nText.', { title: 'Mine' })).toBe('Mine');
   });
 
   it('splits text with no chapters into parts, even one long paragraph', async () => {

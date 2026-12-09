@@ -134,7 +134,7 @@ function chunkParagraphs(paragraphs) {
   return chapters;
 }
 
-function parseText(buffer, markdown) {
+function decodeText(buffer) {
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
@@ -142,8 +142,25 @@ function parseText(buffer, markdown) {
     throw libraryError(400, 'The file must be readable UTF-8 text.');
   }
   if (text.includes('\0')) throw libraryError(400, 'The file must be readable text.');
-  text = text.replace(/[\x01-\x08\x0B\x0E-\x1F\x7F-\x9F]/g, '');
+  return text.replace(/[\x01-\x08\x0B\x0E-\x1F\x7F-\x9F]/g, '');
+}
 
+const headingText = (raw) => stripInlineMarkdown(raw.replace(/(?:^|\s)#+$/, '')).trim();
+
+/**
+ * The book's own title, or '' when it has none. Markdown: the first non-empty line is a `# Title` heading.
+ * Text: the first non-empty line is at most 80 characters, is not a Chapter or Part heading, does not end like
+ * a sentence (. , ; :), and is followed by a blank line. The line stays in the text.
+ */
+function headingTitle(text, markdown) {
+  const [first, second] = text.trimStart().slice(0, 2000).split(/\r\n?|\n/, 2);
+  const line = first.trim();
+  if (markdown) return /^#(?:\s+|$)/.test(line) ? headingText(line.slice(1)) : '';
+  const short = line.length <= 80 && !textHeading.test(line) && !/[.,;:]$/.test(line);
+  return short && second !== undefined && !second.trim() ? line : '';
+}
+
+function parseText(text, markdown) {
   const chapters = [];
   let title;
   let paragraphs = [];
@@ -182,7 +199,7 @@ function parseText(buffer, markdown) {
       }
       const heading = line.match(/^(#{1,6})(?:\s+|$)(.*)$/);
       if (heading) {
-        line = stripInlineMarkdown(heading[2].replace(/(?:^|\s)#+$/, '')).trim();
+        line = headingText(heading[2]);
         if (heading[1].length <= 2) {
           flushChapter();
           title = line;
@@ -215,6 +232,12 @@ function parseText(buffer, markdown) {
   return chunkParagraphs(paragraphs);
 }
 
+/** "echo-and-sam_part.1.txt" becomes "Echo And Sam Part 1". */
+function titleFromName(name) {
+  const words = basename(name, extname(name)).replace(/[\s_.-]+/g, ' ').trim();
+  return words.replace(/(^| )(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase()) || 'Untitled';
+}
+
 /** The book format of an upload name ("txt" or "md"), or a refusal that says what is accepted. */
 export function bookFormat(filename) {
   const name = basename(cleanString(filename).replaceAll('\\', '/'));
@@ -236,7 +259,8 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
   const staging = await mkdtemp(join(booksDir, '.upload-'));
   const id = randomUUID();
   try {
-    const chapters = parseText(buffer, format === 'md').map(({ title, paragraphs }, index) => ({
+    const text = decodeText(buffer);
+    const chapters = parseText(text, format === 'md').map(({ title, paragraphs }, index) => ({
       index,
       title,
       paragraphs,
@@ -247,7 +271,7 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
     const book = {
       id,
       filename: name,
-      title: bookTitle || basename(name, extname(name)),
+      title: bookTitle || cleanLine(headingTitle(text, format === 'md')).slice(0, LIMITS.title) || titleFromName(name),
       author: bookAuthor || null,
       format,
       uploadedAt: new Date().toISOString(),
