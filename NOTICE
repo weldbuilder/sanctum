@@ -49,12 +49,13 @@ licences, are listed in THIRD-PARTY.md.
 
 The Screening Room is carried too. On the phone: packages/phone/src/components/ScreeningApp.tsx
 (the Screening app, cut down to pasting or uploading subtitles and the clock) and
-packages/phone/src/lib/every-while-shown.ts. On the server, with Aerie's copyright line as
-the first line of each and a second line saying what changed for Sanctum:
+packages/phone/src/lib/every-while-shown.ts. On the server, these keep Aerie's copyright line as their first line, and where
+they were changed for Sanctum a second line says what changed:
 packages/backend/src/services/screening.ts (the clock and the two reads that stop at it;
-one screening at a time, no subtitle fetch, resync or video) and
-packages/backend/src/services/subtitles.ts (the SRT and WebVTT parser, with its markup strip made linear). The
-routes, the migration, the `res screening` verbs and the tests around them are written for Sanctum.
+one screening at a time, no subtitle fetch, resync or video),
+packages/backend/src/services/subtitles.ts (the SRT and WebVTT parser, with its markup strip made linear) and
+packages/backend/migrations/007_screenings.sql (a cut-down copy of Aerie's 011_screening_room.sql). The
+routes, the `res screening` verbs and the tests around them are written for Sanctum.
 
 Includes work from Byte-Light, Copyright 2026 the Byte-Light project, licensed under the Apache License 2.0 (LICENSE-APACHE-2.0), by way of Aerie, whose NOTICE credits it. Of what Aerie credits to Byte-Light, only the slash-command UI is carried here: packages/phone/src/components/CommandPalette.tsx, which says so in its own header comment, with Aerie's copyright line as its first line. The rest of what Aerie credits to it (an X-Ray panel, CSRF protection, PM2 memory, WebSocket stability) is not claimed here. Aerie does not say where its WebSocket stability work lives, so none of the carried WebSocket client is claimed as Byte-Light's.
 
