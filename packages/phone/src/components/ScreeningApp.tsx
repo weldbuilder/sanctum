@@ -33,13 +33,10 @@ export function clockText(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}` : `${m}:${String(s).padStart(2, '0')}`;
 }
 
-/** "1:02:30", "62:30" or "45" into milliseconds; null when it is not a time. */
+/** "45", "42:10" or "1:02:30" into milliseconds; null for anything else. Keep in step with `res screening seek` in tools/res.mjs. */
 export function parseClock(text: string): number | null {
-  const parts = text.trim().split(':').map((p) => p.trim());
-  if (!parts.length || parts.some((p) => !/^\d+$/.test(p)) || parts.length > 3) return null;
-  const n = parts.map(Number);
-  const seconds = n.length === 3 ? n[0] * 3600 + n[1] * 60 + n[2] : n.length === 2 ? n[0] * 60 + n[1] : n[0];
-  return seconds * 1000;
+  const m = /^(\d+)(?::([0-5]\d))?(?::([0-5]\d))?$/.exec(text.trim());
+  return m && m.slice(1).filter((p) => p !== undefined).reduce((t, p) => t * 60 + Number(p), 0) * 1000;
 }
 
 export function ScreeningApp({ onClose, themeConfig, themeMode }: Props) {

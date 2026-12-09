@@ -52,6 +52,19 @@ describe('with a screening loaded', () => {
     expect(calls.at(-1)?.body).toEqual({ action: 'seek', positionMs: 2_530_000 });
   });
 
+  it('sends no seek for a time that is not S, M:SS or H:MM:SS, and says so', async () => {
+    view = mount(ScreeningApp, props);
+    await flush();
+    for (const bad of ['0x10', '1e3', '42:99', '1:']) {
+      calls.length = 0;
+      findAll(view.tree(), (e) => e.type === 'input')[0].props.onChange({ target: { value: bad } });
+      findAll(view.tree(), (e) => e.type === 'form')[0].props.onSubmit({ preventDefault() {} });
+      await flush();
+      expect(calls.filter((c) => c.method === 'POST'), bad).toEqual([]);
+      expect(textOf(view.tree())).toContain('Type the time on your screen');
+    }
+  });
+
   it('ends the screening', async () => {
     view = mount(ScreeningApp, props);
     await flush();

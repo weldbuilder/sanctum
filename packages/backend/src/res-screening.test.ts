@@ -49,10 +49,13 @@ describe('res screening', () => {
     expect(seen[0].body.positionMs).toBe(90_000);
   });
 
-  it('says the usage and sends nothing for a bad seek', async () => {
-    const r = await res('screening', 'seek', 'soon');
-    expect(r.code).toBe(2);
-    expect(r.err).toContain('Usage: res screening seek 42:10');
+  it('says the usage and sends nothing for anything that is not S, M:SS or H:MM:SS', async () => {
+    for (const bad of ['soon', ' ', ':', '0x10', '1e3', '42:99', '1.5:30', '1:', '1:2:3', '1:60:00', '-5']) {
+      const r = await res('screening', 'seek', bad);
+      expect(r.code, bad).toBe(2);
+      expect(r.err, bad).toContain('Usage: res screening seek 42:10');
+    }
+    expect((await res('screening', 'seek')).code).toBe(2);
     expect(seen).toEqual([]);
   });
 });

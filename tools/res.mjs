@@ -236,7 +236,7 @@ switch (cmd) {
   // res screening scene [seconds]       what is on screen now (the last 90 seconds by default)
   // res screening since                 what was said since the last look
   // res screening start | pause         the clock
-  // res screening seek 42:10            set the position (m:ss, h:mm:ss or plain seconds)
+  // res screening seek 42:10            set the position (S, M:SS or H:MM:SS)
   case 'screening': {
     const [sub, arg] = args;
     if (!sub) { await get('screening'); break; }
@@ -244,9 +244,10 @@ switch (cmd) {
     if (sub === 'since') { await get('screening/since'); break; }
     if (sub === 'start' || sub === 'pause') { await post('screening/clock', { action: sub }); break; }
     if (sub === 'seek') {
-      const parts = String(arg ?? '').split(':').map(Number);
-      if (!arg || parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) { console.error('Usage: res screening seek 42:10'); process.exitCode = 2; break; }
-      await post('screening/clock', { action: 'seek', positionMs: parts.reduce((t, n) => t * 60 + n, 0) * 1000 });
+      // One strict rule, the same as the phone's: S, M:SS or H:MM:SS, with minutes and seconds under 60 beside a larger unit.
+      const m = /^(\d+)(?::([0-5]\d))?(?::([0-5]\d))?$/.exec(arg ?? '');
+      if (!m) { console.error('Usage: res screening seek 42:10   (seconds, m:ss or h:mm:ss; "' + (arg ?? '') + '" is not a time)'); process.exitCode = 2; break; }
+      await post('screening/clock', { action: 'seek', positionMs: m.slice(1).filter((p) => p !== undefined).reduce((t, p) => t * 60 + Number(p), 0) * 1000 });
       break;
     }
     console.error('Usage: res screening [scene [seconds] | since | start | pause | seek 42:10]');
