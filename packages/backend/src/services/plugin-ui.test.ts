@@ -66,8 +66,8 @@ async function start(extra: Partial<Parameters<typeof createPluginMount>[0]> = {
   app.get('*', (_q, res) => { res.send('ROOMS SHELL'); }); // the catch-all behind it
   await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); });
   const port = (server!.address() as AddressInfo).port;
-  const get = (path: string, session = true) => new Promise<{ status: number; type: string; headers: http.IncomingHttpHeaders; text: string }>((ok, fail) => {
-    http.get({ host: '127.0.0.1', port, path, headers: session ? { 'x-session': 'yes' } : {} }, (res) => {
+  const get = (path: string, session = true, extra: http.OutgoingHttpHeaders = {}) => new Promise<{ status: number; type: string; headers: http.IncomingHttpHeaders; text: string }>((ok, fail) => {
+    http.get({ host: '127.0.0.1', port, path, headers: session ? { 'x-session': 'yes', ...extra } : {} }, (res) => {
       let text = ''; res.setEncoding('utf8'); res.on('data', (c) => { text += c; });
       res.on('end', () => ok({ status: res.statusCode ?? 0, type: String(res.headers['content-type']), headers: res.headers, text }));
     }).on('error', fail);
@@ -92,6 +92,13 @@ describe('the page', () => {
     const bare = await get('/plugins/pad/ui?x=1');
     expect(bare.status).toBe(302);
     expect(bare.headers.location).toBe('/plugins/pad/ui/?x=1');
+  });
+
+  it('never answers a service worker script request, so a plugin page cannot register one that outlives the plugin', async () => {
+    page('pad');
+    const { get } = await start();
+    expect((await get('/plugins/pad/ui/app.js', true, { 'service-worker': 'script' })).status).toBe(404);
+    expect((await get('/plugins/pad/ui/app.js')).status).toBe(200);
   });
 
   it('signed out is refused, and the file is not in the answer', async () => {

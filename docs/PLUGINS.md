@@ -603,7 +603,8 @@ is removed after the run, as the MCP headers already do.
     503 `plugin_not_ratified` until you ratify again). Read a plugin's `ui/` as you read its `routes.mjs` before you ratify it or let
     your companion write it.
   - Only files inside `ui/` are served: a path that climbs out, a link that leaves `ui/` and any file or folder whose name starts with
-    a dot are 404. `/plugins/<id>/ui` redirects to the slash form so relative links work.
+    a dot are 404. `/plugins/<id>/ui` redirects to the slash form so relative links work. A request that carries a `Service-Worker` header is
+    404 too, so a page can never register a worker that would outlive the plugin being turned off.
   - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"` and `referrerPolicy="no-referrer"`: it cannot
     navigate the app, open windows or pop out. Because the page is same-origin, the sandbox is not a wall between it and the app; the
     trust rule above is what protects you. The page carries the app's Content-Security-Policy with only `frame-ancestors` opened to the

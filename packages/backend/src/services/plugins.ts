@@ -1257,6 +1257,7 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
   /** A file of the plugin's ui/ page, after the session gate. Same checks as a route request: the plugin must be in state ok, and in
    *  person mode the bytes come from the ratified copy, so a file changed after ratification is never sent. */
   const serveUi = (req: Request, res: Response): void => {
+    if (req.get('service-worker')) { res.status(404).json({ error: 'Not found' }); return; } // a page that could register a worker would outlive the plugin being turned off
     let r: Ratification;
     let m: PluginManifest;
     if (companion) {
