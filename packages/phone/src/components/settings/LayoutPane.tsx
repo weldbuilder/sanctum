@@ -17,7 +17,7 @@ export function LayoutPane({ s }: { s: SettingsState }) {
     <section className={cn('space-y-4 p-4 rounded-2xl border', colors.panelBg, colors.panelBorder)}>
       <h3 className={cn('micro-label', colors.accentText)}>Layout</h3>
       <p className={cn('text-xs', colors.textMuted)}>
-        You are using the phone layout. The rooms layout is Sanctum's painted rooms. Your messages and settings are the same in both.
+        You are using the Custom layout. The rooms layout is Sanctum's painted rooms. Your messages and settings are the same in both.
       </p>
       <button
         type="button"

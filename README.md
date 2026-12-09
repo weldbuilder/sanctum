@@ -87,14 +87,14 @@ cors:
 ```
 
 **A phone-style layout.** **Settings → Look → Layout** offers two ways in: **Rooms**, the
-painted rooms, or **Phone**, a lock screen, a home screen and apps (at `/p/`). The choice
-follows you across devices. See **The phone layout** below.
+painted rooms, or **Custom**, a home screen you make your own (at `/p/`). The choice
+follows you across devices. See **The Custom layout** below.
 
 **Always on, without your computer.** To run it on a small cloud box (about five dollars a month) with one command, private over Tailscale by default, or as a Docker image, see [docs/HOSTING.md](docs/HOSTING.md).
 
-## The phone layout
+## The Custom layout
 
-Pick **Phone** under **Settings → Look → Layout** and Sanctum opens as a phone of its own
+Pick **Custom** under **Settings → Look → Layout** and Sanctum opens as a phone of its own
 instead of the painted rooms. Its front end is carried from
 [Aerie](https://github.com/match-stik/Aerie) (Apache-2.0), wired to Sanctum's server.
 
@@ -259,7 +259,7 @@ noncommercial-organization use is free. Commercial use needs a license from
 weldbuilder. The portions that come from Resonant stay under the Apache License
 2.0 ([LICENSE-APACHE-2.0](LICENSE-APACHE-2.0)); [NOTICE](NOTICE) says which, and
 [LICENSE.md](LICENSE.md) explains how the two fit.
-`packages/phone` (the phone layout) carries code from [Aerie](https://github.com/match-stik/Aerie),
+`packages/phone` (the Custom layout) carries code from [Aerie](https://github.com/match-stik/Aerie),
 Copyright 2026 Aerie Systems, so that package is Apache-2.0 too
 ([packages/phone/LICENSE](packages/phone/LICENSE)); Sanctum's own work around it stays
 PolyForm Noncommercial. Its fonts are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
@@ -267,6 +267,6 @@ PolyForm Noncommercial. Its fonts are listed in [THIRD-PARTY.md](THIRD-PARTY.md)
 ## Credits
 
 Began as a fork of [Resonant](https://github.com/codependentai/resonant) by Codependent AI
-(Apache-2.0). The phone layout carries code from [Aerie](https://github.com/match-stik/Aerie)
+(Apache-2.0). The Custom layout carries code from [Aerie](https://github.com/match-stik/Aerie)
 (Apache-2.0). Built with the rolling-context core from Theora (Apache-2.0), DeepSeek
 Harness, the Codex CLI, Claude Code, Playwright MCP and neko.
