@@ -1,4 +1,4 @@
-// Modified for Sanctum, 2026: print the sign-in address, and keep listening if no browser opens.
+// Modified for Sanctum, 2026: print the sign-in address, keep listening if no browser opens or it blocks, and say plainly when the port is busy.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -121,7 +121,9 @@ export function createOAuthFlow({ fetch, now = () => Date.now(), openUrl = openS
       settle({ code, refreshToken, accessToken: tokenData?.access_token ?? null, expiresIn: tokenData?.expires_in ?? null });
     });
 
-    await new Promise((resolve) => server.listen(Number(parsed.port), '127.0.0.1', resolve));
+    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(Number(parsed.port), '127.0.0.1', resolve); }).catch((error) => {
+      throw new Error(error?.code === 'EADDRINUSE' ? `Port ${parsed.port} is already in use. Close what is using it, or store a redirect-uri with a free port (and add that address to your Spotify app).` : `Cannot listen on 127.0.0.1:${parsed.port}: ${error?.code ?? 'unknown error'}`);
+    });
     timer = setTimeout(() => fail('OAuth timeout'), timeoutMs);
     const authUrl = new URL('https://accounts.spotify.com/authorize');
     authUrl.searchParams.set('response_type', 'code');
@@ -131,12 +133,10 @@ export function createOAuthFlow({ fetch, now = () => Date.now(), openUrl = openS
     authUrl.searchParams.set('state', state);
     const opener = openUrl === null ? openSystemBrowser : openUrl;
     process.stderr.write(`Sign in at this address (a browser that can reach 127.0.0.1:${parsed.port} will do):\n${authUrl}\n`);
-    try {
-      await opener(authUrl.toString());
-    } catch (err) {
-      process.stderr.write(`No browser could be opened here (${String(err?.message ?? err).split('\n')[0]}). Open the address above yourself; still listening.\n`);
-    }
-    return result.finally(() => clearTimeout(timer));
+    // Not awaited: a browser that stays open (a text browser) must not hold up the listener, and it is closed once sign-in ends.
+    const opening = Promise.resolve(opener(authUrl.toString()));
+    opening.catch((err) => process.stderr.write(`No browser could be opened here (${String(err?.message ?? err).split('\n')[0]}). Open the address above yourself; still listening.\n`));
+    return result.finally(() => { clearTimeout(timer); opening.child?.kill(); });
   }
 
   return { parseRedirectUri, start, openSystemBrowser };
