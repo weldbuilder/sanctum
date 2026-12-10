@@ -1,3 +1,14 @@
+# Skills and commands reach Claude as text only
+
+- Before each Claude run the app now copies the home's `.claude/skills/` and `.claude/commands/` into its own data folder (`data/home-plugin/.claude`) and hands Claude that copy instead of the home's `.claude`. Skills and slash commands work as before and keep their names.
+- Nothing in a skill or command runs by itself any more: inline shell in them is switched off and broken in the copy, and a skill's frontmatter `hooks` are removed. A skill that relied on inline shell now shows the command as text.
+- Everything else in the home's `.claude` is ignored: `hooks/hooks.json`, `agents/`, `output-styles/`, `themes/`, `monitors/`, `bin/`, `.claude-plugin/`, `settings.json`, `.mcp.json`, `.lsp.json`. If your home has any of them, the first run logs one warning naming them and `npm run doctor` shows a WARN. Skill folders whose names start with `_` are left out, and so are links.
+- With the shipped `agent.cwd: "."` the repository's own `.claude/CLAUDE.md` and `.claude/skills/_fenced/` no longer reach the companion.
+
+Nothing to edit. docs/CONFIGURATION.md, "What a Claude run takes from the home's `.claude`", has the details.
+
+---
+
 # The companion's door into plugins
 
 - Your companion can now use a plugin that has `internal` routes: `res plugin <id> <METHOD> </path> ['<json>' | file.json]` calls that plugin's internal routes and nothing else. Writes (`POST`, `PUT`, `PATCH`, `DELETE`) go through the same `agent.app_write` switch and consent gate as the companion's other writes; reads do not. `res help plugin` tells the companion how.

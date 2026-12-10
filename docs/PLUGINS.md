@@ -263,7 +263,7 @@ holds against a confined companion, and a confined companion is what person mode
   setting for them), so with Claude the ledger is within the companion's reach. For the gate to hold, run
   Codex or dsh in `workspace-write` or `read-only`: those confine file writes to the roots the app
   knows about, and the roots check and the ledger rule keep the plugin roots and the ledger out of
-  them. Claude's write gate covers only `Write` and `Edit`, not `MultiEdit`, `NotebookEdit` or MCP tools.
+  them. Claude's write gate covers `Write`, `Edit`, `MultiEdit` and `NotebookEdit`, not MCP tools (and `Bash`, which is `shell`, writes wherever the app's user can).
 - Keep **the companion's home, the plugin roots and the ledger folder in separate folders** (none
   inside another). The app refuses a layout where one contains the other.
 - Reading a plugin's files in Settings before you ratify it is the check that no tool can do for you.
