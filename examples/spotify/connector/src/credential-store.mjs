@@ -1,8 +1,10 @@
+// Modified for Sanctum, 2026: other platforms get a credential file store (file-store.mjs) instead of an error.
 import { spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { createKeychainAdapter } from './keychain.mjs';
+import { createFileCredentialAdapter } from './file-store.mjs';
 
 const ACCOUNTS = {
   clientId: 'client-id',
@@ -129,5 +131,5 @@ export function createCredentialAdapter(options = {}) {
   const platform = options.platform || process.platform;
   if (platform === 'darwin') return createKeychainAdapter(options);
   if (platform === 'win32') return createWindowsCredentialAdapter(options);
-  throw new Error('Credential storage supports macOS Keychain and Windows DPAPI. Use the remote MCP server on hosted Linux.');
+  return createFileCredentialAdapter(options);
 }

@@ -1,3 +1,4 @@
+// Modified for Sanctum, 2026: print the sign-in address, and keep listening if no browser opens.
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -129,10 +130,11 @@ export function createOAuthFlow({ fetch, now = () => Date.now(), openUrl = openS
     authUrl.searchParams.set('redirect_uri', redirectUri);
     authUrl.searchParams.set('state', state);
     const opener = openUrl === null ? openSystemBrowser : openUrl;
+    process.stderr.write(`Sign in at this address (a browser that can reach 127.0.0.1:${parsed.port} will do):\n${authUrl}\n`);
     try {
       await opener(authUrl.toString());
     } catch (err) {
-      fail(`Browser open failed: ${String(err?.message ?? err)}`);
+      process.stderr.write(`No browser could be opened here (${String(err?.message ?? err).split('\n')[0]}). Open the address above yourself; still listening.\n`);
     }
     return result.finally(() => clearTimeout(timer));
   }
