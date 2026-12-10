@@ -88,3 +88,7 @@ over the shared cleaner above); Aerie's lib/tts.ts is not carried.
 packages/phone is offered under the Apache License 2.0 (see its package.json and
 LICENSE). The rest of Sanctum Mobile stays under the PolyForm Noncommercial
 License 1.0.0.
+
+---
+Includes the Spotify Local-First Connector 1.1.3 (MIT) in examples/spotify/connector/, carried with its licence and
+changed in two files; see THIRD-PARTY.md.

@@ -1411,6 +1411,8 @@ A couple more things worth knowing:
   request, so if your AI suddenly can't reply after you edited
   `.mcp.json`, that file is the first place to look.
 - After editing `.mcp.json`, restart the app so it re-reads the server list.
+- A ready-made entry for Spotify (a third-party connector, with its setup and risks) is in
+  [examples/spotify](../examples/spotify/README.md).
 
 ---
 
