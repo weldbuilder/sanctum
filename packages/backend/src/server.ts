@@ -439,7 +439,8 @@ if (!TENANT_MODE) startOutlookPoller({ agent: agentService, orchestrator });
 // circling". Its OWN lifecycle, NOT coupled to the logistics poller's tick;
 // errors back off (15m) and never crash the process (timer .unref'd). The
 // poller folds the authored output (presence/topics/needsYou) into the snapshot.
-if (!TENANT_MODE) startOutlookAuthor();
+// It follows the scheduler's switch: orchestrator.enabled off means no model run starts on its own (a refresh you ask for still works).
+if (!TENANT_MODE && config.orchestrator.enabled) startOutlookAuthor();
 
 // Start the Daily Handoff schedule — a 12:10am croner that, when enabled, runs a
 // Sonnet-4.6 subagent (the user's subscription, same guarded path as the outlook

@@ -1,0 +1,32 @@
+{
+ "note": "Files under connector/ are carried from the Spotify Local-First Connector 1.1.3 (MIT; LICENSE is the author's, unchanged). carried: byte-identical, path -> sha256 of the original. changed: edited for Sanctum, path -> sha256 of the original, and the file's first line says so. written: new for Sanctum. Left out: the hosted mode (mcp/remote-server.mjs, its test, Dockerfile, railway.json, render.yaml, CLAUDE_AI_REMOTE.txt), package.json, the connector's README, SETUP_GUIDE.txt, CLAUDE_LOCAL_MCP.txt, SECURITY.txt, CHANGELOG.txt, examples/, .gitignore. scripts/spotify-recipe.test.mjs recomputes every hash.",
+ "carried": {
+  "LICENSE": "ddb713b46c2bd3af9528578a4911eb5d574fd8ec696902128cb94bce1001fa0c",
+  "OPERATIONS.txt": "e6d12f2e499ba6c288f9cd9a3a5c5fea61eee2d38287322c2d96cdfe72168f9f",
+  "bin/spotify.mjs": "63729fd1de35303a2926ddcd9353e51fe2cd0a268621f6fbf57318381a7ad192",
+  "scripts/setup-macos.sh": "7af07abd7212010265d763aa9f8d628d551b31c09143e5d2b311492c0c159a72",
+  "scripts/setup-windows.ps1": "35474233c28c5a0475dcfc75e95939fd99f69a2142c08a543aa8e77eaa6786aa",
+  "scripts/store-credential.mjs": "6072d65142fcc10a4f4909ce8c812fc0ebec70f54a130262fdb7e1870218ffe1",
+  "src/extended.mjs": "fbdddaffd4219f1ed86b5729e715bc1fa979fe64f36f466f5efdd00da4900e20",
+  "src/keychain.mjs": "38035a39e5ad11d53891e7d540179a20485b121b5e8ff4d85f30636bde3ef0f4",
+  "test/cli.test.mjs": "9fa2f03203e262d2a022eab412e3a1fec3a6eecced85f99fc0cc43281ea9b54a",
+  "test/client.test.mjs": "7c4a98fb58dd2d653a29bb9fd0c9a615b627aaefe88e289d77db483ab2299e70",
+  "test/credential-store.test.mjs": "e5b33c722f14056503167ec5151ddeda49ecd3ec04f998be4997faf587ac9274",
+  "test/extended.test.mjs": "eddabb964fde983d381ea6fd299f53558448be06440225ada5576bbd8affb972",
+  "test/mcp.test.mjs": "406049560b33506b9548617ab37cc15de341fcde287e291545d51300157cc359",
+  "test/oauth.test.mjs": "3d3270a76a226a1f06d5ca6d215a063a7fa1881e6bac917d40625c1006cb656d"
+ },
+ "changed": {
+  "mcp/server.mjs": "22c581dae9f66405fbe508c025b96265eefd3d070472674a9d10530e6606b152",
+  "src/cli.mjs": "3331340ece1b33314ad3db0196bf870674ec6ed3facdf0eba4f2a3a743fe0a78",
+  "src/client.mjs": "7e9542239c507d36637e5bb5dd1654db93997f2af5bc5450b3b9681708c9555f",
+  "src/credential-store.mjs": "22875dd732a9edee50202b50d7cf92039b0bc7467df93c3d82936a36366f5a29",
+  "src/oauth.mjs": "b206afa78330ff31c87fa17c9a2226e750173d2e7a247fe366a62aa4cd75b7c0"
+ },
+ "written": [
+  "src/file-store.mjs",
+  "test/file-store.test.mjs",
+  "test/mcp-args.test.mjs",
+  "test/oauth-headless.test.mjs"
+ ]
+}

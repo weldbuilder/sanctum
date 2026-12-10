@@ -179,6 +179,8 @@ Each is off until you turn it on.
 - **A Library**, a shelf of `.txt`, `.md` and `.epub` books (EPUB needs Python 3 on the machine) with progress, bookmarks and margin notes (the `library` plugin, off until named in `plugins.enabled`): [docs/PLUGINS.md](docs/PLUGINS.md#the-library-plugin-shipped-off)
 - **A shared browser** you both see and drive (read its warning first):
   [examples/browser-seat-neko](examples/browser-seat-neko/README.md)
+- **Spotify**, so the companion can see what you play and change playback and playlists (read its risks first):
+  [examples/spotify](examples/spotify/README.md)
 - **Discord**, a private owner channel and an optional sealed public lane:
   [docs/DISCORD-PLAN.md](docs/DISCORD-PLAN.md)
 - **Several people on one install**, each with their own login and companion:
