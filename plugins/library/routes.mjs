@@ -4,7 +4,7 @@ import * as library from './storage.mjs';
 
 const mutating = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const formTypes = new Set(['application/x-www-form-urlencoded', 'multipart/form-data', 'text/plain']);
-const UPLOAD_LIMIT = '5mb';
+const megabytes = (bytes) => `${bytes / (1 << 20)} MB`;
 
 function decodedHeader(req, name) {
   const value = req.get(name);
@@ -37,7 +37,7 @@ export default (api) => {
     if (!type || formTypes.has(type)) return res.status(415).json({ error: 'Send the file itself as the body, not a form.' });
     try {
       res.locals.filename = decodedHeader(req, 'X-Filename');
-      library.bookFile(res.locals.filename);
+      res.locals.limit = library.bookFile(res.locals.filename).format === 'epub' ? library.MAX_EPUB_BYTES : library.MAX_TEXT_BYTES;
     } catch (error) {
       return next(error);
     }
@@ -51,7 +51,7 @@ export default (api) => {
     next();
   });
 
-  router.post('/upload', textBook, oneUploadAtATime, api.express.raw({ type: '*/*', limit: UPLOAD_LIMIT }), route(async (req, res) => {
+  router.post('/upload', textBook, oneUploadAtATime, (req, res, next) => api.express.raw({ type: '*/*', limit: res.locals.limit })(req, res, next), route(async (req, res) => {
     const book = await library.ingestBook(dir(), {
       filename: res.locals.filename,
       title: decodedHeader(req, 'X-Title'),
@@ -100,7 +100,7 @@ export default (api) => {
 
   router.use((error, _req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error.type === 'entity.too.large') return res.status(413).json({ error: `The file is over the ${UPLOAD_LIMIT.toUpperCase().replace('MB', ' MB')} limit.` });
+    if (error.type === 'entity.too.large') return res.status(413).json({ error: `The file is over the ${megabytes(res.locals.limit)} limit.` });
     const status = error.status >= 400 && error.status < 500 ? error.status : 500;
     if (status === 500) api.log('library request failed', error);
     res.status(status).json({ error: status === 500 ? 'The library could not do that.' : error.message });
