@@ -70,11 +70,14 @@ function isHomePath(rel: string): boolean {
 
 /** The server names Sanctum itself registered in this run (services/mcp-servers.ts decides, by how an entry got there, never by its name). */
 const ownServers = tenantLocal<Set<string>>(() => new Set());
-export const setOwnServers = (names: Iterable<string>): void => ownServers.set(new Set(names));
+export const setOwnServers = (names: Iterable<string>): void => ownServers.set(new Set([...names].map(mcpServerName)));
+
+/** A server's name as the SDK writes it into `mcp__<server>__<tool>`: every character outside [A-Za-z0-9_-] becomes `_`. */
+export const mcpServerName = (name: string): string => name.replace(/[^A-Za-z0-9_-]/g, '_');
 
 /** An outside server is any MCP server Sanctum did not register itself (its own servers, the Mind's entry) and that is not the browser seat
  *  (`web`). The one rule for both the classifier below and the server lists Codex and dsh are launched with. */
-export const isOutsideServer = (server: string): boolean => !(server === 'browser' || ownServers.get().has(server));
+export const isOutsideServer = (server: string): boolean => { const n = mcpServerName(server); return !(n === 'browser' || ownServers.get().has(n)); };
 
 export interface ToolMapOpts { agentCwd: string; installDir: string }
 
@@ -131,6 +134,11 @@ export function toolCapability(tool: string, input: Record<string, unknown> | un
     const server = input?.server;
     return typeof server === 'string' && server && !isOutsideServer(server) ? null : 'outside_tools';
   }
-  if (tool.startsWith('mcp__') && isOutsideServer(tool.slice(5).split('__')[0])) return 'outside_tools';
+  if (tool.startsWith('mcp__')) {
+    // The tool name cannot say where the server's name ends if the name has `__` (the loader refuses such entries); none of Sanctum's own
+    // tools has `__` in its name, so a `__` after the server segment is never an own server.
+    const [server, ...rest] = tool.slice(5).split('__');
+    if (isOutsideServer(server) || rest.length > 1) return 'outside_tools';
+  }
   return null;
 }

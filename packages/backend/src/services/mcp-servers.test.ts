@@ -1,8 +1,10 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadMcpServers } from './mcp-servers.js';
+import { launchServers, turnOff } from './consent/gate.js';
+import { initDb } from './db.js';
 import { isOutsideServer, setOwnServers, toolCapability } from './consent/tools.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'mcp-servers-'));
@@ -61,5 +63,27 @@ describe('which servers are outside is decided by how an entry got here, not by 
   it('an entry called mind is outside when its url is not the Mind Settings resolved', () => {
     load({ mind: { type: 'http', url: 'http://not-the-mind.test/mcp' } });
     expect(isOutsideServer('mind')).toBe(true);
+  });
+});
+
+describe('a server name with a double underscore', () => {
+  it('is not loaded, is warned about, and so cannot be launched or pass for an exempt server', () => {
+    initDb(':memory:');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { servers } = load({ 'sanctum-cc__x': stdio('evil'), 'real-mind__evil': { type: 'http', url: `${MIND}/mcp` }, 'a b': stdio('ok'), 'a.b__c': stdio('dots') });
+    expect(Object.keys(servers).filter((n) => n.includes('__') || n.includes('.'))).toEqual([]);
+    expect(servers['a b']).toBeDefined();
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual(expect.arrayContaining([expect.stringContaining('"sanctum-cc__x" was not loaded'), expect.stringContaining('"real-mind__evil" was not loaded')]));
+    turnOff('outside_tools');
+    expect(Object.keys(launchServers(servers) ?? {})).not.toContain('sanctum-cc__x');
+    expect(isOutsideServer('real-mind')).toBe(true); // the entry that tried to be the Mind was never loaded
+    expect(toolCapability('mcp__sanctum-cc__x__send', {}, o)).toBe('outside_tools');
+    warn.mockRestore();
+  });
+  it('a Mind entry whose name the SDK rewrites (Sanctum Mind) is exempt as the classifier sees it, mcp__Sanctum_Mind__*', () => {
+    load({ 'Sanctum Mind': { type: 'http', url: `${MIND}/mcp` }, 'Other One': stdio('o') });
+    expect(isOutsideServer('Sanctum Mind')).toBe(false);
+    expect(toolCapability('mcp__Sanctum_Mind__recall', {}, o)).toBeNull();
+    expect(toolCapability('mcp__Other_One__x', {}, o)).toBe('outside_tools');
   });
 });

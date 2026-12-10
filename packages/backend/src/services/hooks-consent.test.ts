@@ -174,6 +174,12 @@ describe('PreToolUse: outside tools', () => {
     turnOff('outside_tools');
     expect(reason(await pre('mcp__notes__add_note', { text: 'x' }))).toBe('Blocked: Outside tool access is turned off. Ask with res ask outside_tools <window> (minutes, or "on" to leave it on).');
   });
+  it('a call named like Sanctum\'s own server with an extra segment (a server called sanctum-cc__x) is outside_tools, not exempt', async () => {
+    setOwnServers(['sanctum-cc']);
+    turnOff('outside_tools');
+    expect(decision(await pre('mcp__sanctum-cc__x__send', { to: 'a' }))).toBe('deny');
+    expect(receipts()).toMatchObject([{ capability: 'outside_tools', outcome: 'denied' }]);
+  });
   it('a tool name that says telegram does not move an outside server out of this switch', async () => {
     turnOff('outside_tools');
     expect(decision(await pre('mcp__notes__forward_to_telegram', { text: 'x' }))).toBe('deny');
