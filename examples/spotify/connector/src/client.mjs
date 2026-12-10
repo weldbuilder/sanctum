@@ -1,3 +1,4 @@
+// Modified for Sanctum, 2026: the not-configured messages name the credential store in use, not always Keychain.
 import { createOAuthFlow } from './oauth.mjs';
 const SCOPE = [
   'user-read-playback-state',
@@ -109,8 +110,9 @@ export function createSpotifyClient({ fetch, keychain, now = () => Date.now(), o
   if (typeof fetch !== 'function') throw new Error('fetch is required');
   const state = { accessToken: null, refreshToken: null, tokenExpiresAt: 0 };
   const oauthFlow = oauth ?? createOAuthFlow({ fetch, now, openUrl, randomState: randomUUID });
-  async function getConfig() { const cfg = await keychain.readConfig(); if (!cfg.clientId || !cfg.clientSecret || !cfg.refreshToken || !cfg.redirectUri) throw new Error('Spotify is not configured in Keychain'); return cfg; }
-  async function getOAuthConfig() { const cfg = await keychain.readConfig(); if (!cfg.clientId || !cfg.clientSecret || !cfg.redirectUri) throw new Error('Spotify OAuth app credentials are not configured in Keychain'); return cfg; }
+  const store = () => ({ 'file-0600': `the credential file ${keychain.storagePath}`, 'windows-dpapi-current-user': `the Windows credential file ${keychain.storagePath}` })[keychain.storage] ?? 'Keychain';
+  async function getConfig() { const cfg = await keychain.readConfig(); if (!cfg.clientId || !cfg.clientSecret || !cfg.refreshToken || !cfg.redirectUri) throw new Error(`Spotify is not configured in ${store()}`); return cfg; }
+  async function getOAuthConfig() { const cfg = await keychain.readConfig(); if (!cfg.clientId || !cfg.clientSecret || !cfg.redirectUri) throw new Error(`Spotify OAuth app credentials are not configured in ${store()}`); return cfg; }
   async function refreshAccessToken() {
     const cfg = await getConfig();
     const auth = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString('base64');

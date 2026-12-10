@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile, chmod, chown, symlink, utimes } from 'node:fs/promises';
 import { createCredentialAdapter } from '../src/credential-store.mjs';
 import { createFileCredentialAdapter } from '../src/file-store.mjs';
+import { createSpotifyClient } from '../src/client.mjs';
 
 const posix = process.platform === 'win32' ? { skip: 'file modes are a POSIX matter' } : {};
 
@@ -177,3 +178,10 @@ test('the platform switch keeps Keychain on macOS and DPAPI on Windows, and uses
     for (const platform of ['linux', 'freebsd']) assert.equal(createCredentialAdapter({ platform }).storage, 'file-0600');
   } finally { if (saved !== undefined) process.env.SPOTIFY_ACCESS_TOKEN = saved; }
 });
+
+test('the not-configured message names the store in use: the credential file here, Keychain for the Keychain adapter', posix, () => withFolder(async (directory) => {
+  const file = createFileCredentialAdapter({ directory });
+  await assert.rejects(() => createSpotifyClient({ fetch: async () => {}, keychain: file }).reauth(), (error) => error.message.includes(file.storagePath) && !/Keychain/.test(error.message));
+  const empty = { readConfig: async () => ({}) }; // the Keychain adapter has no storage field
+  await assert.rejects(() => createSpotifyClient({ fetch: async () => {}, keychain: empty }).reauth(), /configured in Keychain/);
+}));
