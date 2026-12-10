@@ -33,7 +33,7 @@ const FM_KEYS = ['name', 'description', 'when_to_use', 'argument-hint', 'argumen
 /** A value as one printable line: control and format characters become spaces (so no escape but \" and \\ is ever written), and a run of
  *  three hyphens is shortened, since the CLI ends frontmatter at the first `---` anywhere. */
 const plain = (v: unknown): string | null => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
-  ? String(v).replace(/[\p{C}\u0085\u2028\u2029]/gu, ' ').replace(/-{3,}/g, '--') : null;
+  ? String(v).replace(/[\p{C}\u2028\u2029]/gu, ' ').replace(/-{3,}/g, '--') : null;
 
 /** The allowlisted keys of a frontmatter block, read by js-yaml, or, when js-yaml refuses it, line by line as `key: rest of the line`. */
 function fmValues(block: string): Record<string, string | string[]> {
