@@ -147,6 +147,7 @@ beforeEach(() => {
     internal.get('/away', (_q, r) => r.redirect(302, 'http://127.0.0.1:${stubPort}/stolen'));
     internal.post('/rewrite', (_q, r) => r.redirect(307, '/api/plugins/lib/internal/mark'));
     internal.post('/mark', (_q, r) => { globalThis.__marks = (globalThis.__marks ?? 0) + 1; r.json({}); });
+    internal.get('/header', (q, r) => r.json({ saw: q.headers['x-internal-token'] !== undefined }));
     internal.get('/marks', (_q, r) => r.json({ marks: globalThis.__marks ?? 0 }));
     return { public: pub, internal };
   };`);
@@ -223,6 +224,12 @@ describe('through the real mount', () => {
     writeFileSync(big, JSON.stringify({ text: 'x'.repeat(11 * 1024 * 1024) }));
     const r = await viaMount('plugin', 'lib', 'POST', '/echo', big);
     expect(r).toEqual({ code: 1, out: '', err: 'The server could not read the body as JSON (it may be over the size limit).' });
+    await stop();
+  });
+
+  it('the plugin is not handed the internal token', async () => {
+    const stop = await mount();
+    expect(JSON.parse((await viaMount('plugin', 'lib', 'GET', '/header')).out)).toEqual({ saw: false });
     await stop();
   });
 
