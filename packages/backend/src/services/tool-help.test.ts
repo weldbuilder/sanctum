@@ -87,6 +87,12 @@ describe('tool help', () => {
     expect(topicHelp(p, 'constructor')).toMatch(/^Topics: /);
   });
 
+  it('the budgets hold with no plugins; each plugin with a help topic adds one row, the first also the door line', () => {
+    const withN = (n: number) => shortToolList({ ...o, pluginHelp: Object.fromEntries(Array.from({ length: n }, (_, i) => [`plug${i}`, 'x'.repeat(200)])) }).length;
+    expect(withN(1) - withN(0)).toBeLessThanOrEqual(225); // 220 measured: the door line and one row
+    expect((withN(5) - withN(1)) / 4).toBeLessThanOrEqual(140); // 138 measured: one row, its help line clipped at 90 characters
+  });
+
   it('SHOULD-FIX 4: a plugin line aligns with the built-in rows under a realistic long SC, not a fixed 49', () => {
     const SC = 'node /Users/someone/Documents/sanctum-mobile/tools/res.mjs';
     const p = { ...o, SC, pluginHelp: { hello: 'hello: example plugin.', 'longer-plugin-id': 'longer: another.' } };
