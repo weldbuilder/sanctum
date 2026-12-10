@@ -1,7 +1,7 @@
 # The companion's door into plugins
 
 - Your companion can now use a plugin that has `internal` routes: `res plugin <id> <METHOD> </path> ['<json>' | file.json]` calls that plugin's internal routes and nothing else. Writes (`POST`, `PUT`, `PATCH`, `DELETE`) go through the same `agent.app_write` switch and consent gate as the companion's other writes; reads do not. `res help plugin` tells the companion how.
-- Nothing ships that uses it yet, so there is nothing to turn on. A plugin of your own that returns an `internal` router from `routes.mjs` is now reachable by the companion, so read its internal routes as you would any write access you give it. The fallback brain (no shell) cannot call it. docs/PLUGINS.md, "The companion's door", has the rules and an example.
+- Nothing ships that uses it yet, so there is nothing to turn on. A plugin of your own that returns an `internal` router from `routes.mjs` is now reachable by the companion, so read its internal routes as you would any write access you give it: a plugin's server code is fully trusted, only `POST`, `PUT`, `PATCH` and `DELETE` are gated by `app_write` (a `GET` or `HEAD`, or a handler registered with `all` or `use`, is not), and the web, Telegram, Discord, Google and voice permissions are not consulted for what a route does. The fallback brain (no shell) cannot call it. docs/PLUGINS.md, "The companion's door", has the rules and an example.
 
 Nothing to edit.
 

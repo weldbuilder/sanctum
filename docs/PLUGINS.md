@@ -634,7 +634,11 @@ res plugin <id> <METHOD> </path> ['<json>' | file.json]
 (long text breaks a shell string, so write the file first, as for `res shelf`); a `GET` takes none. Whatever the path, the
 request goes to `SANCTUM_HOST` and to `/api/plugins/<id>/internal<path>`, with the internal token, and nowhere else:
 a path that does not start with `/`, climbs out of the plugin's prefix (`..`, `%2e%2e`, a
-backslash) or names another host is refused before anything is sent. A query string is passed on. The plugin's public routes, the
+backslash) is refused before anything is sent. A path that names another host (`//host/x`, `@host/x`) is not refused: it is sent as part of
+the path under the plugin's own prefix on Sanctum, never to that host. A query string is passed on. A redirect from a plugin
+route is never followed: the verb says the plugin tried to redirect, exits non-zero and sends nothing on, so the token reaches no
+one else. The token is also taken out of the router's request before the plugin sees it, and `res plugin` prints `[token]` for
+any occurrence of its value. An answer over 5 MB is cut off with a sentence; extra arguments after the body are refused. The plugin's public routes, the
 app's own routes and other plugins are not reachable through it.
 
 - The reply JSON is printed and the exit code is 0. Anything else is one sentence on stderr and a non-zero exit: an unknown, not
@@ -648,8 +652,13 @@ app's own routes and other plugins are not reachable through it.
   The short tool list names the verb only while some plugin has a topic.
 - The fallback brain (plain chat-completions, no shell) offers a fixed list of functions, each one route under `/api/internal`
   (`services/providers/openai-compat-tools.ts`). It cannot call this verb, and does not.
-- A plugin whose routes change data must put the change behind `POST`, `PUT`, `PATCH` or `DELETE`: the gate looks at the method
-  only, so a `GET` handler that writes is not gated.
+- What the door does not protect. A plugin's server code is fully trusted. The only gate in front of its internal routes is
+  `app_write`, and only for `POST`, `PUT`, `PATCH` and `DELETE`; `GET`, `HEAD` and `OPTIONS` are never gated. A route that changes
+  something must not answer to them, and a handler registered with `all` or `use` runs for those ungated. The
+  capability permissions (web, sending to Telegram or Discord, Google, voice) are not consulted for what a plugin route does.
+  A write through the door leaves the `app_write` receipt naming the route; a read leaves none.
+- A plugin's `help.md` first line rides every turn in the short tool list and is clipped at 90 characters. Each plugin with a
+  help topic adds one row of at most about 140 characters to a list that is about 900 without plugins, so keep it to one short line.
 
 A worked example. The plugin returns both routers; the companion reads and writes through the door:
 
