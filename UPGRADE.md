@@ -1,3 +1,12 @@
+# The companion's door into plugins
+
+- Your companion can now use a plugin that has `internal` routes: `res plugin <id> <METHOD> </path> ['<json>' | file.json]` calls that plugin's internal routes and nothing else. Writes (`POST`, `PUT`, `PATCH`, `DELETE`) go through the same `agent.app_write` switch and consent gate as the companion's other writes; reads do not. `res help plugin` tells the companion how.
+- Nothing ships that uses it yet, so there is nothing to turn on. A plugin of your own that returns an `internal` router from `routes.mjs` is now reachable by the companion, so read its internal routes as you would any write access you give it. The fallback brain (no shell) cannot call it. docs/PLUGINS.md, "The companion's door", has the rules and an example.
+
+Nothing to edit.
+
+---
+
 # The Library page
 
 - The `library` plugin now has its page: a Library tab in the rooms layout with a shelf, a reader, bookmarks and margin notes. It is off until you name it in `plugins.enabled` (or turn it on in Settings, and ratify it in person mode). Books live in `data/library/`, next to the database.

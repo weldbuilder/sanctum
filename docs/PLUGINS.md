@@ -76,7 +76,7 @@ Neither root loads anything by itself: see Enabling.
 
 - `id` — 1-32 lowercase letters, digits, `-` or `_`, and not the name of a built-in
   `res help` topic (`chat`, `meal`, `cc`, `presence`, `routine`, `pulse`, `failsafe`,
-  `timer`, `impulse`, `watch`, `ask`, `browser`, `tg`; the list is `TOOL_TOPICS`). `res help <id>`
+  `timer`, `impulse`, `watch`, `ask`, `browser`, `plugin`, `tg`; the list is `TOOL_TOPICS`). `res help <id>`
   answers a built-in topic first, so a plugin with one of those ids could never be
   shown; the manifest is rejected with "id collides with a built-in help topic".
 - `harness` — which harnesses the plugin's dsh rows apply to. Rows are only
@@ -559,11 +559,12 @@ is removed after the run, as the MCP headers already do.
   inside its own folder (`node_modules/<pkg>`, which the hash covers); `api.Router` needs no package at
   all. **Planned, not built:** `db` (read-only handle),
   `broadcast(message)`, `wake(prompt, opts)`, `approvals`, `timers`. Routes mount at `/api/plugins/<id>` behind session auth; a
-  plugin may mark a sub-router `internal` to mount it behind the internal token
-  instead (for its own dsh half to call back).
-- `appWriteGate` (the companion's write switch, `agent.app_write`) guards the internal
-  (token) sub-router only, as it does `/internal/*` in `api.ts`. The person's own
-  session-authenticated requests to a public route are not the companion writing.
+  plugin may return an `internal` sub-router (see below) that mounts at `/api/plugins/<id>/internal` behind the internal token
+  instead, for its own dsh half to call back and for the companion (see "The companion's door").
+- The write switch guards the internal (token) sub-router only: on `POST`, `PUT`, `PATCH` and `DELETE` the mount runs
+  `appWriteGate` (`agent.app_write` and the consent gate's `app_write`) before the plugin's router, as `/internal/*` in `api.ts`
+  does, so no plugin has to do it. `GET`, `HEAD` and `OPTIONS` pass. The person's own session-authenticated requests to a
+  public route are not the companion writing.
 - `routes.mjs` must return an `express.Router()` (or `{public, internal}` of them).
   An `express()` sub-app, a bare function or anything else is rejected at import with
   a clear `error` and a 503.
@@ -619,6 +620,61 @@ is removed after the run, as the MCP headers already do.
     whole house; that gap is older than plugin pages and is not closed here.)
   - Rooms layout only. The Custom layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
     separate "What shows" switch for it.
+
+### The companion's door
+
+A companion reaches a plugin only through `res`, and `res` has a fixed list of verbs. One generic verb calls a plugin's
+`internal` routes, so a plugin can be used by the companion without a verb of its own:
+
+```
+res plugin <id> <METHOD> </path> ['<json>' | file.json]
+```
+
+`METHOD` is `GET`, `POST`, `PUT`, `PATCH` or `DELETE`. The body is inline JSON (starts with `{` or `[`) or the path of a JSON file
+(long text breaks a shell string, so write the file first, as for `res shelf`); a `GET` takes none. Whatever the path, the
+request goes to `SANCTUM_HOST` and to `/api/plugins/<id>/internal<path>`, with the internal token, and nowhere else:
+a path that does not start with `/`, climbs out of the plugin's prefix (`..`, `%2e%2e`, a
+backslash) or names another host is refused before anything is sent. A query string is passed on. The plugin's public routes, the
+app's own routes and other plugins are not reachable through it.
+
+- The reply JSON is printed and the exit code is 0. Anything else is one sentence on stderr and a non-zero exit: an unknown, not
+  enabled or internal-less plugin, or a path the plugin does not handle, is one answer (`404`, as every internal route answers a wrong
+  token, so it does not say which); a plugin that is not ratified (person trust) says so and where to ratify; a write with
+  `app_write` off prints the app's own sentence; a body that is not JSON, or over the app's JSON limit (10 MB, `express.json` in
+  `server.ts`, no second parser), is refused.
+- Writes need `app_write` like every other write of the companion. In Guard mode `res` is a shell command like any other:
+  only `res ask` and `res help` are exempt (CONFIGURATION.md, the consent gate), and this verb is not.
+- The plugin's own `help.md` is where the companion learns what the routes are: `res help <id>`. `res help plugin` explains the verb.
+  The short tool list names the verb only while some plugin has a topic.
+- The fallback brain (plain chat-completions, no shell) offers a fixed list of functions, each one route under `/api/internal`
+  (`services/providers/openai-compat-tools.ts`). It cannot call this verb, and does not.
+- A plugin whose routes change data must put the change behind `POST`, `PUT`, `PATCH` or `DELETE`: the gate looks at the method
+  only, so a `GET` handler that writes is not gated.
+
+A worked example. The plugin returns both routers; the companion reads and writes through the door:
+
+```js
+// plugins/notes/routes.mjs
+export default (api) => {
+  const pub = api.Router();
+  pub.get('/', (_req, res) => res.json({ page: 'for the person' }));            // the person, with a session
+  const internal = api.Router();
+  internal.get('/notes', (_req, res) => res.json({ notes: [] }));               // the companion, read
+  internal.post('/notes', (req, res) => res.json({ saved: String(req.body.text) })); // the companion, write: gated
+  return { public: pub, internal };
+};
+```
+
+```
+$ res plugin notes GET /notes
+{ "notes": [] }
+$ res plugin notes POST /notes '{"text":"Sam likes the lamp"}'
+{ "saved": "Sam likes the lamp" }
+$ res plugin notes POST /notes note.json          # app_write off
+The companion's write access to the app's features is off (Settings → permissions, or agent.app_write in sanctum.yaml).
+```
+
+In a household each companion's `res` talks to its own host and token, and the request reaches that tenant's mount only.
 
 ## The Library plugin (shipped, off)
 
@@ -847,8 +903,8 @@ desires, appraisal. It owns none of the heartbeat. Nothing waits for it.
 
 - Second root: decided. `plugins.dir`, default none. In person mode it must be outside the companion's folders
   (the loader refuses one under `agent.cwd`); in companion mode (the default) it may be anywhere.
-- Should a plugin be allowed to add a `res` verb, or is `res <id> ...` as a generic
-  passthrough enough?
+- A plugin `res` verb: decided against. The generic `res plugin <id> <METHOD> <path>` is the door ("The companion's door"); a
+  plugin is described to the companion by its `help.md`, not by a verb of its own.
 - Authorship record: decided. A ledger and journal in their own folder
   (`identity.ledger_dir`, default `data/identity`), not a git repository in the home
   and not a file beside `identity/`: the home is writable by the companion, so a
