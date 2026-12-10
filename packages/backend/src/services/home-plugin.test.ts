@@ -34,7 +34,7 @@ describe('the options a Claude run gets', () => {
     const path = join(data, 'home-plugin', '.claude');
     expect(o.plugins).toEqual([{ type: 'local', path: path.replace(/\\/g, '/') }]);
     // Exactly these keys: nothing that could switch off the app's own hooks (no disableAllHooks, no managed-hooks policy).
-    expect(o.settings).toEqual({ autoCompactEnabled: false, autoMemoryEnabled: true, disableSkillShellExecution: true });
+    expect(o.settings).toEqual({ autoCompactEnabled: false, autoMemoryEnabled: true, disableSkillShellExecution: true, includeGitInstructions: false });
     expect(inside(home, path)).toBe(false);
     for (const w of writableRoots({ agent: { cwd: home }, hooks: {} })) expect(inside(w.path, path)).toBe(false);
     expect(fileWriteCapability(join(path, 'skills', 'notes', 'SKILL.md'), { agentCwd: home, installDir: REPO })).not.toBeNull();

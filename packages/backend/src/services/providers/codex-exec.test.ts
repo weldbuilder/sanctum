@@ -15,6 +15,7 @@ vi.mock('../../config.js', async (orig) => ({
   getSanctumConfig: () => ({ server: { db_path: h.dbPath } }),
 }));
 import { buildExecArgs, codexChildEnv, materializeBaseInstructions } from './codex-exec.js';
+import { childEnv } from './child-env.js';
 
 const base = { sandboxMode: 'workspace-write' as const, cwd: 'C:\\home', networkAccess: true };
 const cfgs = (a: string[]) => a.flatMap((x, i) => (a[i - 1] === '--config' ? [x] : []));
@@ -80,9 +81,9 @@ describe('buildExecArgs', () => {
 });
 
 describe('the codex child environment', () => {
-  it('leaves out MIND_API_KEY and passes everything else through', () => {
+  it('leaves out MIND_API_KEY and passes everything else through (with the git lock, child-env.test.ts)', () => {
     const env = codexChildEnv({ MIND_API_KEY: 'mind-secret', OPENAI_API_KEY: 'o', PATH: '/bin' });
-    expect(env).toEqual({ OPENAI_API_KEY: 'o', PATH: '/bin' });
+    expect(env).toEqual({ ...childEnv({}), OPENAI_API_KEY: 'o', PATH: '/bin' });
   });
 });
 

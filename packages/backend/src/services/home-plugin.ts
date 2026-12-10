@@ -141,7 +141,8 @@ export function buildHomePlugin(home: string, dataDir: string): string | null {
 }
 
 /** The part of a Claude run's options that decides what the CLI takes from the home. Inline shell in skills and commands is switched off by the CLI's own
- *  setting as well (read from the merged settings, which `settings` joins as the flag layer). A failed build runs the turn with no plugin, never the home's. */
+ *  setting as well, and so are its git instructions and the git status it gathers at session start (read from the merged settings, which `settings`
+ *  joins as the flag layer; child-env.ts sets the matching variable). A failed build runs the turn with no plugin, never the home's. */
 export function homeRunOptions(agentCwd: string, dbPath: string, agent: { auto_compact?: boolean; harness_memory?: boolean }): Pick<Options, 'plugins' | 'settings'> {
   let path: string | null = null;
   try {
@@ -152,7 +153,7 @@ export function homeRunOptions(agentCwd: string, dbPath: string, agent: { auto_c
     else path = buildHomePlugin(agentCwd, dataDir);
   } catch (e) { console.warn(`[home-plugin] could not build the skills copy; this run has no skills: ${(e as Error).message}`); }
   return {
-    settings: { autoCompactEnabled: !!agent.auto_compact, autoMemoryEnabled: !!agent.harness_memory, disableSkillShellExecution: true },
+    settings: { autoCompactEnabled: !!agent.auto_compact, autoMemoryEnabled: !!agent.harness_memory, disableSkillShellExecution: true, includeGitInstructions: false },
     plugins: path ? [{ type: 'local', path: path.replace(/\\/g, '/') }] : [],
   };
 }
