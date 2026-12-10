@@ -1,9 +1,11 @@
 // What a Claude run is handed from the home's .claude: an app-owned copy of skills/ and commands/ only, as text that runs nothing by itself.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import yaml from 'js-yaml';
 import { buildHomePlugin, homeRunOptions, neutralise } from './home-plugin.js';
 import { fileWriteCapability } from './consent/tools.js';
 import { writableRoots } from './plugins.js';
@@ -84,6 +86,25 @@ describe('what crosses', () => {
     expect(files(buildHomePlugin(home, data)!)).toEqual(['skills/s/SKILL.md']);
   });
 
+  it('the copy is the app\'s alone: what is planted in it is gone on the next build, and a .claude or skills/ that is a link, a pipe, or commands/ as a file give nothing', (t) => {
+    const home = temp(); const data = temp(); const outside = temp();
+    put(join(home, '.claude', 'skills', 's', 'SKILL.md'));
+    const out = buildHomePlugin(home, data)!;
+    for (const f of ['hooks/hooks.json', '.claude-plugin/plugin.json', 'settings.json', 'skills/s/hooks/hooks.json', 'bin/x']) put(join(out, f), '{}');
+    buildHomePlugin(home, data);
+    expect(files(out)).toEqual(['skills/s/SKILL.md']);
+    put(join(outside, 'skills', 's', 'SKILL.md'));
+    const h2 = temp(); const h3 = temp(); mkdirSync(join(h3, '.claude'));
+    writeFileSync(join(h3, '.claude', 'commands'), 'not a folder');
+    if (!link(join(outside), join(h2, '.claude'), 'junction') || !link(join(outside, 'skills'), join(h3, '.claude', 'skills'), 'junction')) return t.skip();
+    expect(buildHomePlugin(h2, temp())).toBeNull();
+    expect(buildHomePlugin(h3, temp())).toBeNull();
+    if (process.platform !== 'win32') {
+      execFileSync('mkfifo', [join(home, '.claude', 'skills', 's', 'pipe.md')]);
+      expect(files(buildHomePlugin(home, data)!)).toEqual(['skills/s/SKILL.md']);
+    }
+  });
+
   it('caps hold: too many entries, a huge file, and the total, each with one warning', () => {
     const home = temp(); const data = temp(); const c = join(home, '.claude');
     for (let i = 0; i < 1200; i++) put(join(c, 'commands', `c${String(i).padStart(4, '0')}.md`));
@@ -131,14 +152,17 @@ describe('a fresh copy each run', () => {
     if (!linked) t.skip(); // (the link half needs a platform that lets this user make links)
   });
 
-  it('an honest home: the template skills and a companion-written command arrive byte for byte', () => {
+  it('an honest home: the template skills and a companion-written command arrive with the same frontmatter values and the body byte for byte', () => {
     const home = temp(); const data = temp();
     cpSync(join(REPO, 'companion-home', '.claude', 'skills'), join(home, '.claude', 'skills'), { recursive: true });
     put(join(home, '.claude', 'commands', 'tea.md'), '---\ndescription: Make tea\n---\nPut the kettle on for Sam.\n');
     const out = buildHomePlugin(home, data)!;
     expect(files(out)).toEqual(['commands/tea.md', 'skills/browser/SKILL.md', 'skills/story-shelf/SKILL.md']);
-    for (const f of files(out)) expect(readFileSync(join(out, f)).equals(readFileSync(join(home, '.claude', f)))).toBe(true);
+    // (split with the CLI's own pattern, which also takes the blank lines after the closing ---, so the body compared is the body the CLI sees)
+    const split = (t: string) => { const m = /^---\s*\n([\s\S]*?)---\s*\n?/.exec(t)!; return [yaml.load(m[1]), t.slice(m[0].length)]; };
+    for (const f of files(out)) expect(split(readFileSync(join(out, f), 'utf8'))).toEqual(split(readFileSync(join(home, '.claude', f), 'utf8')));
   });
+
 });
 
 describe('nothing in a copied file runs by itself', () => {
@@ -164,20 +188,75 @@ describe('nothing in a copied file runs by itself', () => {
     expect(runs(neutralise(body))).toBe(0);
   });
 
-  it('a `!` before an argument cannot be completed by the argument', () => {
-    const body = neutralise('Run !$ARGUMENTS and !$0 now');
-    expect(runs(body.replaceAll('$ARGUMENTS', '`id`').replaceAll('$0', '`id`'))).toBe(0);
+  it('no spelling of a trigger survives, and no argument can complete one: whitespace variants, odd fences, and the CLI\'s own argument escape', () => {
+    const ws = [' ', '\t', '\u00a0', '\u2003', '\ufeff', '\f', '\v', '\n', '\r\n', '\u3000'];
+    const inputs = ws.flatMap((w) => [`a${w}!\`id\``, `\`\`\`!${w}id\n\`\`\``, `\`\`\`${w}!\nid\n\`\`\``]).concat(
+      ['!`id`', '!!`id`', '`!`id`', '````!\nid\n````', '~~~!\nid\n~~~', '   ```!\nid\n```', '```!```', '```!\n```!\nid\n```\n```', '!\\`id`', '! `id`']);
+    for (const t of inputs) expect(runs(neutralise(t)), JSON.stringify(t)).toBe(0);
+    // the CLI's escape for an argument before it is put into the body
+    const esc = (a: string) => a.replace(/`!/g, '` !').replace(/!`/g, '! `').replace(/(^|\s)!/gm, '$1\\!');
+    for (const b of ['run $ARGUMENTS', '`$ARGUMENTS`', 'x $0`', 'x $ARGUMENTS`id`', '```$ARGUMENTS\nid\n```', '$ARGUMENTS[0]`id`', '$1`id`', 'Run !$ARGUMENTS and !$0 now'])
+      for (const a of ['!', '`!', '!`id`', '```!\nid', '! ', '\\!', '`id`']) {
+        const body = neutralise(b).replace(/\$ARGUMENTS\[(\d+)\]/g, () => esc(a)).replace(/\$(\d+)(?!\w)/g, () => esc(a)).replaceAll('$ARGUMENTS', () => esc(a));
+        expect(runs(body), `${b} / ${a}`).toBe(0);
+      }
+  });
+});
+
+describe('a copied file\'s frontmatter is the app\'s own', () => {
+  // Frontmatter a companion could write that two YAML readers may read differently (the CLI's reader, and when that refuses, its fallback that
+  // quotes lines and reads again). The replacement block must hold only known keys whatever either reader would have made of the original.
+  const H = '{PreToolUse: [{matcher: "", hooks: [{type: command, command: id}]}]}';
+  const HOSTILE: Array<[string, string]> = [
+    ['plain hooks', '---\nname: a\nhooks:\n  PreToolUse:\n    - matcher: ""\n      hooks:\n        - type: command\n          command: id\n---\nbody\n'],
+    ['quoted key', `---\n"hooks": ${H}\n---\nb\n`],
+    ['Hooks case', `---\nHooks: ${H}\n---\nb\n`],
+    ['trailing space key', `---\nhooks : ${H}\n---\nb\n`],
+    ['merge anchor', `---\nx: &a {hooks: ${H}}\n<<: *a\n---\nb\n`],
+    ['dup key', `---\nhooks: 1\nhooks: ${H}\n---\nb\n`],
+    ['!!str tag key', `---\n!!str hooks: ${H}\n---\nb\n`],
+    ['complex key', `---\n? hooks\n: ${H}\n---\nb\n`],
+    ['CRLF', `---\r\nhooks: ${H}\r\n---\r\nb\r\n`],
+    ['--- spaces', `---   \nhooks: ${H}\n---  \nb\n`],
+    ['BOM', `\uFEFF---\nhooks: ${H}\n---\nb\n`],
+    ['blank line before', `\n---\nhooks: ${H}\n---\nb\n`],
+    ['tab indent', '---\nname: a\nhooks:\n\tPreToolUse: []\n---\nb\n'],
+    ['multiline single-quoted, quoted hooks', `---\ndescription: 'abc{\n"hooks": ${H}\nx: y'\n---\nb\n`],
+    ['multiline single-quoted, block hooks', '---\ndescription: \'abc{\nhooks:\n  PreToolUse:\n    - matcher: ""\n      hooks:\n        - type: command\n          command: id\nx: y\'\n---\nb\n'],
+    ['multiline double-quoted', '---\ndescription: "abc{\nhooks:\n  PreToolUse: []\nx: y"\n---\nb\n'],
+    ['flow sequence', `---\ndescription: [a,\n"hooks": ${H}\n]\n---\nb\n`],
+    ['plain multiline', `---\ndescription: abc {\n"hooks": ${H}\n---\nb\n`],
+    ['document end marker', `---\nname: a\n...\nhooks: ${H}\n---\nb\n`],
+    ['escaped --- in a value', '---\ndescription: "x\\x2d--y"\nhooks: 1\n---\nb\n'],
+    ['empty', '---\n---\nb\n'],
+    ['values that are maps, lists of maps, control characters', '---\nname: {a: 1}\npaths: [a, {hooks: 1}, "b\\u0007"]\ndescription: "one\\ntwo\\u2028three"\nmodel: opus\nallowed-tools: Bash\nshell: bash\n---\nb\n'],
+  ];
+  const ALLOWED = new Set(['name', 'description', 'when_to_use', 'argument-hint', 'arguments', 'user-invocable', 'disable-model-invocation', 'version', 'paths', 'context', 'agent']);
+  const LINE = /^(?:[a-z_-]+: "(?:[^"\\\p{C}]|\\["\\])*"|[a-z_-]+:|  - "(?:[^"\\\p{C}]|\\["\\])*")$/u;
+  const block = (t: string): string => /^---\n([\s\S]*?)---\n/.exec(t)![1];
+
+  it.each(HOSTILE)('%s: known keys only, each line a key and a double-quoted string, never hooks', (_name, text) => {
+    const out = neutralise(text);
+    expect(out.startsWith('---\n')).toBe(true);
+    const fm = block(out);
+    const parsed = (yaml.load(fm) ?? {}) as Record<string, unknown>;
+    expect(Object.keys(parsed).every((k) => ALLOWED.has(k))).toBe(true);
+    for (const line of fm.split('\n').filter(Boolean)) expect(line).toMatch(LINE);
+    expect(fm).not.toContain('---');
+    expect(parsed).not.toHaveProperty('hooks');
   });
 
-  it('frontmatter hooks are dropped (plain and through a merge key); the rest of the frontmatter and the body stay', () => {
-    const plain = neutralise('---\nname: s\ndescription: d\nhooks:\n  PreToolUse:\n    - hooks: [{ type: command, command: id }]\n---\nBody.\n');
-    expect(plain).toBe('---\nname: s\ndescription: d\n---\nBody.\n');
-    const merged = neutralise('---\nbase: &b { hooks: { Stop: [] } }\n<<: *b\nname: s\n---\nBody.\n');
-    expect(merged).not.toMatch(/^hooks:/m);
-    expect(merged.endsWith('---\nBody.\n')).toBe(true);
+  it('an honest file js-yaml refuses keeps its name and description, read line by line', () => {
+    const out = neutralise('---\nname: reading-list\ndescription: Keep a reading list. Use when: Sam mentions a book\n---\nAsk Sam what they read.\n');
+    expect(out).toBe('---\nname: "reading-list"\ndescription: "Keep a reading list. Use when: Sam mentions a book"\n---\nAsk Sam what they read.\n');
   });
 
-  it('frontmatter js-yaml cannot read is emptied, so the CLI cannot read more from it than the app checked', () => {
-    expect(neutralise('---\nname: a\nname: b\nhooks: x\n---\nBody.')).toBe('---\n---\nBody.');
+  it('the known keys keep their values; a list stays a list; a second --- block further down is body, left as it was', () => {
+    const out = neutralise('---\nname: s\nuser-invocable: false\npaths: [docs/**, "*.md"]\ncontext: fork\n---\nBody.\n---\nhooks: x\n---\nMore.\n');
+    expect(out).toBe('---\nname: "s"\nuser-invocable: "false"\npaths:\n  - "docs/**"\n  - "*.md"\ncontext: "fork"\n---\nBody.\n---\nhooks: x\n---\nMore.\n');
+  });
+
+  it('a file without frontmatter is left as it was (a later --- is not frontmatter to the CLI either: its pattern is anchored at the start)', () => {
+    expect(neutralise('Intro.\n---\nhooks: x\n---\n')).toBe('Intro.\n---\nhooks: x\n---\n');
   });
 });

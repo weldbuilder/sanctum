@@ -20,24 +20,50 @@ const MAX_TOTAL_BYTES = 16 << 20;
 const DIR_MODE = process.platform === 'win32' ? {} : { mode: 0o700 };
 const FILE_MODE = process.platform === 'win32' ? {} : { mode: 0o600 };
 
-/** The CLI's own frontmatter pattern (its skill and command loader). */
-const FRONTMATTER = /^---\s*\n([\s\S]*?)---\s*\n?/;
+/** The CLI's own frontmatter pattern (its skill and command loader), widened to also take a BOM or blank lines before the first `---`. */
+const FRONTMATTER = /^\s*---\s*\n([\s\S]*?)---\s*\n?/;
 
-/** A Markdown file with nothing left in it that runs by itself. A frontmatter `hooks` key is dropped (a skill's hooks register commands when it is invoked);
- *  frontmatter js-yaml cannot read is emptied, since the CLI may still read it. The CLI's inline-shell triggers (a `!` and a backtick together, which also opens a
- *  fenced block) are broken by a space, the way the CLI escapes a skill's arguments, and so is a `!` before a `$`, so an argument cannot complete one. */
+/** The frontmatter keys a copied file keeps: what the CLI reads that is plain data about the skill. Left out: `hooks` (registers commands),
+ *  `shell` (picks the shell for inline shell, which is off), `allowed-tools` (permission rules: the app's consent hook decides), `model` and
+ *  `effort` (the person picks those in Settings; a file the companion writes does not change what a turn costs). */
+const FM_KEYS = ['name', 'description', 'when_to_use', 'argument-hint', 'arguments', 'user-invocable', 'disable-model-invocation', 'version', 'paths', 'context', 'agent'];
+
+/** A value as one printable line: control and format characters become spaces (so no escape but \" and \\ is ever written), and a run of
+ *  three hyphens is shortened, since the CLI ends frontmatter at the first `---` anywhere. */
+const plain = (v: unknown): string | null => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+  ? String(v).replace(/[\p{C}\u0085\u2028\u2029]/gu, ' ').replace(/-{3,}/g, '--') : null;
+
+/** The allowlisted keys of a frontmatter block, read by js-yaml, or, when js-yaml refuses it, line by line as `key: rest of the line`. */
+function fmValues(block: string): Record<string, string | string[]> {
+  let src: Record<string, unknown> = {};
+  try {
+    const v = yaml.load(block, { schema: yaml.CORE_SCHEMA });
+    if (v && typeof v === 'object' && !Array.isArray(v)) src = v as Record<string, unknown>;
+  } catch {
+    for (const m of block.matchAll(/^([A-Za-z_-]+):[ \t]+(.*?)\s*$/gm)) if (FM_KEYS.includes(m[1])) src[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2');
+  }
+  const out: Record<string, string | string[]> = {};
+  for (const k of FM_KEYS) {
+    const v = src[k];
+    const list = Array.isArray(v) ? v.map(plain).filter((x): x is string => x !== null) : null;
+    const one = list ? null : plain(v);
+    if (list?.length) out[k] = list;
+    else if (one !== null) out[k] = one;
+  }
+  return out;
+}
+
+/** A Markdown file with nothing left in it that runs by itself. Its frontmatter is replaced by one the app writes: only FM_KEYS, every value a
+ *  double-quoted string or a list of them, so the CLI's YAML reader and its fallback cannot read anything else out of it. The CLI's inline-shell
+ *  triggers (a `!` and a backtick together, which also opens a fenced block) are broken by a space, the way the CLI escapes a skill's arguments,
+ *  and so is a `!` before a `$`, so an argument cannot complete one. */
 export function neutralise(text: string): string {
   const m = FRONTMATTER.exec(text);
   let out = text;
   if (m) {
-    let fm: unknown;
-    try { fm = yaml.load(m[1]); } catch { fm = undefined; }
-    const keys = fm && typeof fm === 'object' && !Array.isArray(fm) ? fm as Record<string, unknown> : null;
-    if (!keys && m[1].trim()) out = `---\n---\n${text.slice(m[0].length)}`;
-    else if (keys && 'hooks' in keys) {
-      const { hooks: _dropped, ...rest } = keys;
-      out = `---\n${yaml.dump(rest)}---\n${text.slice(m[0].length)}`;
-    }
+    const fm = fmValues(m[1]);
+    const block = Object.keys(fm).length ? yaml.dump(fm, { forceQuotes: true, quotingType: '"', lineWidth: -1, noRefs: true }) : '';
+    out = `---\n${block}---\n${text.slice(m[0].length)}`;
   }
   return out.replace(/`!/g, '` !').replace(/!`/g, '! `').replace(/!\$/g, '! $');
 }
