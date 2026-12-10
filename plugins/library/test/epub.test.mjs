@@ -336,7 +336,9 @@ describe('the child process', () => {
       expect(info.argv[1]).toBe('epub');
       expect(basename(dirname(info.argv[2])).startsWith('.upload-')).toBe(true);
       expect(info.inStaging).toBe(true);
-      expect(info.env.filter((name) => /KEY|TOKEN|SECRET|ANTHROPIC|HOME|USER/i.test(name))).toEqual([]);
+      // Windows gives every process its user's profile names (USERPROFILE, HOMEPATH...) whatever environment it is handed.
+      const kept = process.platform === 'win32' ? /KEY|TOKEN|SECRET|ANTHROPIC/i : /KEY|TOKEN|SECRET|ANTHROPIC|HOME|USER/i;
+      expect(info.env.filter((name) => kept.test(name))).toEqual([]);
       expect(info.env.map((name) => name.toUpperCase())).toContain('PATH');
     } finally {
       for (const [name, value] of Object.entries(saved)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
