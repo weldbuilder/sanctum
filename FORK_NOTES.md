@@ -19,6 +19,7 @@ three-layer files are. (Claude gets the same harness text as its frame,
 
 ## What changed from upstream
 - `services/providers/index.ts` — provider switch; all `query()` callers import from here
+- `services/home-plugin.ts` — a Claude run gets an app-owned copy of the home's `.claude/skills` and `.claude/commands` (regular files with plain names; Markdown frontmatter rewritten to the known descriptive keys, inline shell broken) as its plugin, never the home's `.claude` itself; the run turns off the CLI's git status gathering, and `providers/child-env.ts` gives every harness child a few forced git settings (fsmonitor off, bare repositories explicit); `consent/tools.ts` classes a write into a `.git` as `shell`
 - `services/providers/codex.ts` — Codex events → Claude-SDK-shaped messages, and the three-layer join
 - `services/providers/codex.test.ts` — adapter tests (mocked Codex)
 - `config.ts`, `sanctum.example.yaml` — `agent.provider` + `agent.codex.*`

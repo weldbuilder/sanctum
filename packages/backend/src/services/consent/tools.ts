@@ -3,7 +3,7 @@
 //   Bash                                                    shell, except `res ask ...` / `res help ...` (the ask channel, see askChannelCommand)
 //   Write / Edit / MultiEdit / NotebookEdit
 //     inside the Sanctum install, and not the companion home  self_code_edit
-//     inside agent.cwd (the companion's home)                 ungated
+//     inside agent.cwd (the companion's home)                 ungated, except into a `.git` folder or a file named `.git`: shell
 //     anywhere else                                           files_outside_home
 //   WebFetch, WebSearch, mcp__browser__*                    web
 //   mcp__sanctum-workspace__google, write actions           google_write
@@ -81,8 +81,17 @@ export const isOutsideServer = (server: string): boolean => { const n = mcpServe
 
 export interface ToolMapOpts { agentCwd: string; installDir: string }
 
-/** The capability a file write falls under. */
+/** A path with a `.git` segment, spelled any way a disk may open as `.git` (any letter case; Windows also drops trailing dots and spaces and
+ *  reads `name:stream` as `name`, and may answer to the short name `git~1`). Git runs commands its config or hooks there name, so a write there is as strong as a shell command. */
+const inGit = (p: string): boolean => p.split(/[\\/]/).some((s) => /^(\.git|git~\d+)$/i.test(s.split(':')[0].replace(/[. ]+$/, '')));
+
+/** The capability a file write falls under. A write the companion could otherwise make without a gate is `shell` when it lands in a `.git`. */
 export function fileWriteCapability(filePath: string, o: ToolMapOpts): Capability | null {
+  const cap = homeWriteCapability(filePath, o);
+  return cap === null && inGit(realish(resolve(o.agentCwd, filePath))) ? 'shell' : cap;
+}
+
+function homeWriteCapability(filePath: string, o: ToolMapOpts): Capability | null {
   const cwd = realish(o.agentCwd);
   const install = realish(o.installDir);
   const target = realish(resolve(o.agentCwd, filePath));

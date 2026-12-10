@@ -1050,3 +1050,9 @@ export function identityPlaceholders(text) {
   const body = text.replace(/<!--[\s\S]*?-->/g, '').replace(/```[\s\S]*?(```|$)/g, '').replace(/`[^`\n]*`/g, '');
   return [...body.matchAll(/<<\s*([^<>\n][^\n]*?)\s*>>/g)].map((m) => m[1].trim() || '...');
 }
+
+/** What a Claude CLI plugin folder can hold besides skills/ and commands/. The Claude run is handed only a copy of the home's .claude/skills and
+ *  .claude/commands (packages/backend/src/services/home-plugin.ts), so these in the home's .claude are ignored. The app and `npm run doctor` both name them. */
+const PLUGIN_ONLY = ['.claude-plugin', '.lsp.json', '.mcp.json', 'agents', 'bin', 'hooks', 'monitors', 'output-styles', 'settings.json', 'themes'];
+/** The names among `names` (the entries of a home's .claude) that are now ignored, sorted. */
+export const ignoredInHomeClaude = (names) => names.filter((n) => PLUGIN_ONLY.includes(n.toLowerCase())).sort();

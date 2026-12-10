@@ -6,3 +6,4 @@ export function upsertEnv(text: string, values: Record<string, string>): string;
 export function identityPlaceholders(text: string): string[];
 export const AUTH_KEY_IGNORED_LINE: string;
 export function authKeyIgnored(authMode: string | null | undefined, envKey: string | null | undefined): boolean;
+export function ignoredInHomeClaude(names: string[]): string[];

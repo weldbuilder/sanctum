@@ -130,6 +130,20 @@ describe('PreToolUse: a write the old prefix rule denies leaves no allowed recei
   });
 });
 
+describe('PreToolUse: a write into the home\'s .git is a shell action', () => {
+  const gitConfig = { file_path: '/srv/companion-home/.git/config', content: '[core]\n' };
+  it('shell off: denied, with a receipt; shell on: allowed, with a receipt; an ordinary file in the home stays ungated', async () => {
+    turnOff('shell');
+    expect(reason(await pre('Write', gitConfig))).toMatch(/^Blocked: Shell access is turned off/);
+    grant('shell', 30);
+    expect(decision(await pre('Write', gitConfig))).toBeUndefined();
+    expect(receipts()).toMatchObject([{ capability: 'shell', outcome: 'denied', tool_or_route: 'Write' }, { capability: 'shell', outcome: 'allowed', tool_or_route: 'Write' }]);
+    turnOff('shell');
+    expect(decision(await pre('Write', { file_path: '/srv/companion-home/journal/today.md', content: 'x' }))).toBeUndefined();
+    expect(receipts()).toHaveLength(2);
+  });
+});
+
 describe('PreToolUse: the mapping, end to end', () => {
   const cases: Array<[string, Record<string, unknown>, string | null]> = [
     ['WebFetch', { url: 'https://example.com' }, 'web'],

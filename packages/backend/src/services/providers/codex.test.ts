@@ -619,7 +619,7 @@ describe('codex SDK child environment', () => {
     vi.unstubAllEnvs();
     const env = captured.clientOpts?.env;
     expect(env).toBeTruthy();
-    { expect('MIND_API_KEY' in env).toBe(false); expect(env.KEEP_ME).toBe('yes'); expect(Object.keys(env).sort()).toEqual(expectedKeys); }
+    { expect('MIND_API_KEY' in env).toBe(false); expect(env.KEEP_ME).toBe('yes'); expect(Object.keys(env)).toEqual(expect.arrayContaining(expectedKeys)); }
     expect(JSON.stringify(captured.clientOpts ?? {})).not.toContain('mind-secret-2');
   });
 });
