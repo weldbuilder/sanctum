@@ -8,6 +8,7 @@
 //   WebFetch, WebSearch, mcp__browser__*                    web
 //   mcp__sanctum-workspace__google, write actions           google_write
 //   mcp__*telegram*                                         outward_telegram
+//   mcp__<any other server>__*                              outside_tools (isOutsideServer decides which servers are "other")
 //
 // When agent.cwd is a separate folder (the wizard's companion-home), everything inside it is the home and the install is self_code_edit.
 // When agent.cwd is the install folder itself (the shipped `cwd: "."`) the two are the same folder, so the rule is inverted: HOME is an
@@ -65,6 +66,15 @@ function isHomePath(rel: string): boolean {
   });
 }
 
+/** The Mind's entry in .mcp.json is the first server whose name matches this (mind-client.ts reads it by the same rule). */
+export const MIND_ENTRY = /mind/i;
+const OWN_SERVERS = new Set(['sanctum-cc', 'sanctum-workspace']); // registered by agent.ts
+
+/** An outside server is any MCP server that Sanctum did not register itself and that no other capability already covers (the browser seat is
+ *  `web`, a Telegram bridge is `outward_telegram`). The one rule for both the classifier below and the server lists Codex and dsh are launched with. */
+export const isOutsideServer = (server: string): boolean =>
+  !(OWN_SERVERS.has(server) || server === 'browser' || /telegram/i.test(server) || MIND_ENTRY.test(server));
+
 export interface ToolMapOpts { agentCwd: string; installDir: string }
 
 /** The capability a file write falls under. */
@@ -116,5 +126,6 @@ export function toolCapability(tool: string, input: Record<string, unknown> | un
     return GOOGLE_WRITE_ACTIONS.has(action) ? 'google_write' : null;
   }
   if (tool.startsWith('mcp__') && /telegram/i.test(tool)) return 'outward_telegram';
+  if (tool.startsWith('mcp__') && isOutsideServer(tool.slice(5).split('__')[0])) return 'outside_tools';
   return null;
 }

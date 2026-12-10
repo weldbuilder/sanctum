@@ -18,6 +18,7 @@ import { envFor } from '../tenancy/context.js';
 import { existsSync } from 'node:fs';
 import { readOwnText } from '../tenancy/own-files.js';
 import { getConfig } from './db.js';
+import { MIND_ENTRY } from './consent/tools.js';
 import { getSanctumConfig } from '../config.js';
 import { resolveSetting, resolveSecret, resolveSettingFrom, resolveSecretFrom, type Layers } from './settings/index.js';
 
@@ -49,7 +50,7 @@ export function mindFromMcpJson(path: string | undefined, readText: (p: string) 
     const raw = readText(path);
     if (!raw) return null;
     const servers = (JSON.parse(raw) as { mcpServers?: Record<string, { url?: string; headers?: Record<string, string> }> }).mcpServers || {};
-    const key = Object.keys(servers).find(k => /mind/i.test(k));
+    const key = Object.keys(servers).find(k => MIND_ENTRY.test(k));
     const entry = key ? servers[key] : undefined;
     if (!entry?.url) return null;
     const auth = Object.entries(entry.headers || {}).find(([h]) => h.toLowerCase() === 'authorization')?.[1] || '';
