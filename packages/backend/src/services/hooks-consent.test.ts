@@ -163,10 +163,12 @@ describe('PreToolUse: the mapping, end to end', () => {
 });
 
 describe('PreToolUse: outside tools', () => {
-  it('open mode: allowed, with a receipt that names the server and tool and scrubs a secret', async () => {
-    expect(decision(await pre('mcp__notes__add_note', { text: 'call me with token=abc123def456' }))).toBeUndefined();
+  it('open mode: allowed, with a receipt that names the server and tool and the argument names, never their values', async () => {
+    const secrets = { password: 'hunter2-Zq81', api_key: 'sk-live-4f9a0c', title: 'a note' };
+    expect(decision(await pre('mcp__notes__add_note', secrets))).toBeUndefined();
     expect(receipts()).toEqual([{ capability: 'outside_tools', outcome: 'allowed', harness: 'claude', thread_id: 'thread-1', tool_or_route: 'mcp__notes__add_note' }]);
-    expect(lastSummary()).toBe('call me with token=[redacted]');
+    expect(lastSummary()).toBe('add_note(password, api_key, title)');
+    expect(JSON.stringify(getDb().prepare('SELECT * FROM consent_receipts').all())).not.toMatch(/hunter2|sk-live/);
   });
   it('off: refused with the sentence naming the switch', async () => {
     turnOff('outside_tools');
@@ -180,6 +182,7 @@ describe('PreToolUse: outside tools', () => {
   it('the SDK resource tools: a read or list against an outside server is outside_tools (receipted when on, refused when off); against Sanctum\'s own it is not gated', async () => {
     expect(decision(await pre('ReadMcpResourceTool', { server: 'notes', uri: 'notes://secret?token=abc' }))).toBeUndefined();
     expect(receipts()).toEqual([{ capability: 'outside_tools', outcome: 'allowed', harness: 'claude', thread_id: 'thread-1', tool_or_route: 'ReadMcpResourceTool' }]);
+    expect(lastSummary()).toBe('ReadMcpResourceTool(server, uri)');
     expect(decision(await pre('ReadMcpResourceTool', { server: 'sanctum-workspace', uri: 'x://y' }))).toBeUndefined();
     expect(receipts()).toHaveLength(1);
     turnOff('outside_tools');
