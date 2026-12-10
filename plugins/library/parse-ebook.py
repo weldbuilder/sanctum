@@ -15,6 +15,10 @@ import zipfile
 MAX_ARCHIVE = 30 * 1024 * 1024
 MAX_TEXT = 60 * 1024 * 1024
 MAX_ENTRIES = 1000
+MAX_ELEMENTS = 100_000  # in one XML file; a real book's package, nav or NCX has thousands, not millions
+MAX_DEPTH = 100
+MEMORY_LIMIT = 512 * 1024 * 1024
+CPU_LIMIT = 35  # seconds, a little over the 30 second wall clock the server allows, so an orphaned child ends by itself
 # XML may declare nothing but a plain DOCTYPE line: an internal subset can define entities or attribute defaults that multiply into gigabytes.
 DECLARATIONS = re.compile(rb"<!(?:ENTITY|ATTLIST|ELEMENT|NOTATION)|<!DOCTYPE[^>]*\[")
 HTML_EXTENSIONS = (".xhtml", ".html", ".htm")
@@ -67,6 +71,23 @@ def element_text(element):
     return clean("".join(element.itertext())) if element is not None else ""
 
 
+class BoundedTree(ET.TreeBuilder):
+    """ElementTree's builder, refusing a file with more elements or deeper nesting than a book has."""
+
+    count = depth = 0
+
+    def start(self, tag, attrs):
+        self.count += 1
+        self.depth += 1
+        if self.count > MAX_ELEMENTS or self.depth > MAX_DEPTH:
+            raise ValueError("EPUB XML has too many elements or is nested too deeply")
+        return super().start(tag, attrs)
+
+    def end(self, tag):
+        self.depth -= 1
+        return super().end(tag)
+
+
 class ChapterHTML(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -89,6 +110,8 @@ class ChapterHTML(HTMLParser):
         if tag in HIDDEN:
             if not self.hidden:
                 self.flush()
+            if len(self.hidden) >= MAX_DEPTH:
+                raise ValueError("EPUB page is nested too deeply")
             self.hidden.append(tag)
         elif tag == "title" and self.hidden == ["head"] and not self.document_title:
             self.title_tag = tag
@@ -203,8 +226,10 @@ def parse_epub(path):
             # NULs out first: in UTF-16 the ASCII letters of a declaration are spread with them.
             if DECLARATIONS.search(data.replace(b"\x00", b"")):
                 raise ValueError("EPUB XML must not define entities or attributes of its own")
+            parser = ET.XMLParser(target=BoundedTree())
             try:
-                return ET.fromstring(data)
+                parser.feed(data)
+                return parser.close()
             except ET.ParseError:
                 return None
 
@@ -260,7 +285,18 @@ def parse_epub(path):
         return {"title": title or None, "author": author or None, "chapters": chapters}
 
 
+def limit_resources():
+    try:
+        import resource
+
+        for kind, limit in ((resource.RLIMIT_AS, MEMORY_LIMIT), (resource.RLIMIT_CPU, CPU_LIMIT)):
+            resource.setrlimit(kind, (limit, limit))
+    except (ImportError, ValueError, OSError):
+        pass  # Windows has no resource module, and some systems refuse a limit: then only the server's 30 second clock applies
+
+
 def main():
+    limit_resources()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("format", choices=("epub",))
     parser.add_argument("file_path")
@@ -268,6 +304,9 @@ def main():
     try:
         book = parse_epub(args.file_path)
         sys.stdout.buffer.write(json.dumps(book, ensure_ascii=False).encode("utf-8") + b"\n")
+    except MemoryError:
+        print("EPUB needs more memory than the Library allows", file=sys.stderr)
+        return 1
     except (ValueError, UnicodeError, OSError, EOFError, RuntimeError, zipfile.BadZipFile) as error:
         print(str(error), file=sys.stderr)
         return 1

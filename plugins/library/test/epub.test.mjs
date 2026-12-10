@@ -172,6 +172,24 @@ describe('a hostile archive', () => {
     expect((await ingest(freshDir(), withSubset('OEBPS/toc.ncx', '', plain))).chapterCount).toBe(3);
   });
 
+  // Each shape cost gigabytes before the limits; now each is refused, quickly, by the element and depth caps or by the memory limit.
+  const flooded = (target, pieces) => zip(files.map(([name, content]) => [name, name === target ? content.replace(/<\/(\w+)>$/, `${pieces}</$1>`) : content]));
+  needsPython.each([
+    ['millions of empty elements in the package file', flooded('OEBPS/content.opf', '<x/>'.repeat(2_000_000)), /too many elements/],
+    ['a quarter of a million navPoints that are never closed', flooded('OEBPS/toc.ncx', '<navPoint>'.repeat(250_000)), /too many elements or is nested too deeply/],
+    ['an XHTML page of nested SVG', zip(files.map(([name, content]) => [name, name === 'OEBPS/c1.xhtml' ? `<html><body><p>x</p>${'<svg>'.repeat(1_000_000)}` : content])), /nested too deeply/],
+  ])('refuses %s', async (_, buffer, reason) => {
+    const started = performance.now();
+    await expect(ingest(freshDir(), buffer)).rejects.toMatchObject(refused(reason));
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+  // 512 MB of address space is the child's ceiling on Linux and macOS; Windows has no such limit, only the 30 seconds.
+  it.skipIf(!python || process.platform === 'win32')('stops a 59 MB paragraph of wide characters with a sentence about memory', async () => {
+    const paragraph = '\u4f60\u597d\u{1F600} text '.repeat(Math.ceil(59 * 1024 * 1024 / 22));
+    await expect(ingest(freshDir(), zip(files.map(([name, content]) => [name, name === 'OEBPS/c1.xhtml' ? `<html><body><p>${paragraph}</p></body></html>` : content])))).rejects.toMatchObject(refused(/needs more memory than the Library allows/));
+  });
+
   needsPython('reads a spine of 10,000 items in the time a normal book takes, and keeps each page once', async () => {
     const spine = Array.from({ length: 10_000 }, (_, i) => `<itemref idref="c${(i % 3) + 1}"/>`).join('');
     const started = performance.now();
@@ -180,12 +198,12 @@ describe('a hostile archive', () => {
     expect(performance.now() - started).toBeLessThan(5000);
   });
 
-  needsPython('reads a 5 MB XHTML chapter with no tag closed in the time a normal book takes', async () => {
-    const chapters = [{ title: 'Open', paragraphs: [] }];
+  needsPython('reads a 5 MB XHTML chapter with no tag closed as one chapter of short paragraphs, in the time a normal book takes', async () => {
     const unclosed = '<div><b><i><p>word '.repeat(Math.ceil(5 * 1024 * 1024 / 20));
     const started = performance.now();
-    const archive = zip(epubFiles({ chapters }).map(([name, content]) => [name, name.endsWith('c1.xhtml') ? `<html><body>${unclosed}` : content]));
-    await ingest(freshDir(), archive).catch((error) => expect(error.status).toBe(400));
+    const archive = zip(epubFiles({ chapters: [{ title: 'Open', paragraphs: [] }] }).map(([name, content]) => [name, name.endsWith('c1.xhtml') ? `<html><body>${unclosed}` : content]));
+    const stored = await ingest(freshDir(), archive);
+    expect([stored.chapterCount, stored.chapters[0].title]).toEqual([1, 'Open']);
     expect(performance.now() - started).toBeLessThan(10_000);
   });
 });
