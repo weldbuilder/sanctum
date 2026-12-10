@@ -73,10 +73,15 @@ const warnOnce = (msg: string): void => { if (!warned.has(msg)) { warned.add(msg
 
 interface Walk { entries: number; bytes: number; files: Array<{ rel: string; data: Buffer | string }>; skipped: string[] }
 
+/** A name the copy keeps: letters, marks, digits, space, `.`, `_` and `-`. The CLI puts a skill's folder path into its text before it looks for
+ *  inline shell, so a name with a backtick, `!`, `$`, a quote, a backslash or a control character is left out. */
+const PLAIN_NAME = /^[\p{L}\p{M}\p{N} ._-]+$/u;
+
 function walk(dir: string, rel: string, w: Walk): void {
   for (const e of ownReadDir(dir, { withFileTypes: true }) as Dirent[]) {
     if (rel === 'skills' && e.name.startsWith('_')) continue;
     const r = `${rel}/${e.name}`;
+    if (!PLAIN_NAME.test(e.name)) { w.skipped.push(`${JSON.stringify(r)} (name not plain)`); continue; }
     if (++w.entries > MAX_ENTRIES) { if (w.entries === MAX_ENTRIES + 1) w.skipped.push(`everything after the first ${MAX_ENTRIES} entries`); return; }
     if (e.isDirectory()) walk(join(dir, e.name), r, w);
     else if (e.isFile()) readOne(join(dir, e.name), r, w); // a link, pipe or socket is never copied

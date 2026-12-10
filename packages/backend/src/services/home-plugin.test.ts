@@ -163,6 +163,16 @@ describe('a fresh copy each run', () => {
     for (const f of files(out)) expect(split(readFileSync(join(out, f), 'utf8'))).toEqual(split(readFileSync(join(home, '.claude', f), 'utf8')));
   });
 
+  it('a skill or command whose file or folder name is not plain text is left out, with one warning', (t) => {
+    const home = temp(); const data = temp(); const c = join(home, '.claude');
+    put(join(c, 'skills', 'ok', 'SKILL.md')); put(join(c, 'skills', 'café notes', 'SKILL.md'));
+    try {
+      for (const n of ['x !`id`', 'y\n```!\nid\n```']) put(join(c, 'skills', n, 'SKILL.md'), '---\nname: s\n---\nUse ${CLAUDE_SKILL_DIR}/ref.txt\n');
+      put(join(c, 'commands', 'deep', 'a$b.md')); put(join(c, 'skills', 'ok', "it's.md"));
+    } catch { return t.skip(); } // (a platform that refuses such names has nothing to leave out)
+    expect(files(buildHomePlugin(home, data)!)).toEqual(['skills/café notes/SKILL.md', 'skills/ok/SKILL.md']);
+    expect(warn.mock.calls.map((a) => String(a[0])).filter((l) => l.includes('name not plain'))).toHaveLength(1);
+  });
 });
 
 describe('nothing in a copied file runs by itself', () => {
