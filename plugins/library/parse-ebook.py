@@ -21,6 +21,8 @@ MEMORY_LIMIT = 512 * 1024 * 1024
 CPU_LIMIT = 35  # seconds, a little over the 30 second wall clock the server allows, so an orphaned child ends by itself
 # XML may declare nothing but a plain DOCTYPE line: an internal subset can define entities or attribute defaults that multiply into gigabytes.
 DECLARATIONS = re.compile(rb"<!(?:ENTITY|ATTLIST|ELEMENT|NOTATION)|<!DOCTYPE[^>]*\[")
+# The text encodings a book may name for itself; anything else is read as UTF-8, so no slow or odd codec (punycode, idna, zip) ever runs.
+ENCODINGS = re.compile(r"utf-?8|utf-?16(?:-?[bl]e)?|us-ascii|ascii|latin-?1|iso-?8859-\d+|(?:windows-|cp)125\d|gbk|gb2312|gb18030|big5|shift_jis|euc-jp|euc-kr", re.I)
 HTML_EXTENSIONS = (".xhtml", ".html", ".htm")
 BLOCKS = {"p", "div", "blockquote", "li", "section", "article", "pre", "dt", "dd", "tr"}
 BLOCKS.update(f"h{number}" for number in range(1, 7))
@@ -156,10 +158,12 @@ def decode_html(data):
         return data.decode("utf-16", errors="replace")
     encoding = re.search(rb"""(?:encoding|charset)\s*=\s*["']?([\w-]+)""", data[:1024], re.I)
     if encoding:
-        try:
-            return data.decode(encoding[1].decode("ascii"), errors="replace")
-        except (LookupError, UnicodeError):
-            pass
+        name = encoding[1].decode("ascii")
+        if ENCODINGS.fullmatch(name):
+            try:
+                return data.decode(name, errors="replace")
+            except LookupError:
+                pass
     return data.decode("utf-8-sig", errors="replace")
 
 

@@ -236,6 +236,28 @@ describe('what the server still enforces on an EPUB', () => {
   });
 });
 
+describe('the text of a chapter', () => {
+  const page = (body, head = '') => `<html xmlns="http://www.w3.org/1999/xhtml"><head>${head}</head><body>${body}</body></html>`;
+  const chapterPages = (pages) => zip(epubFiles().map(([name, content]) => [name, pages[name.slice(6, 8)] === undefined || !name.endsWith('.xhtml') ? content : pages[name.slice(6, 8)]]));
+  const paragraphsOf = async (dir, stored, index) => (await library.getChapter(dir, stored.id, index)).paragraphs;
+
+  needsPython('is read with the encodings a book may name, and never runs a slow or odd codec named by the page', async () => {
+    const text = 'Echo and Sam. ';
+    const started = performance.now();
+    const dir = freshDir();
+    const stored = await ingest(dir, chapterPages({
+      c1: Buffer.concat([Buffer.from('<html><head><meta charset="iso-8859-1"/></head><body><p>Caf'), Buffer.from([0xe9]), Buffer.from('</p></body></html>')]),
+      c2: page(`<p>${text.repeat(Math.ceil(3 * 1024 * 1024 / text.length))}</p>`, '<meta charset="punycode"/>'),
+      c3: page(`<p>${text}</p>`, '<meta charset="hex"/>'),
+    }));
+    expect(await paragraphsOf(dir, stored, 0)).toContain('Café');
+    expect((await paragraphsOf(dir, stored, 1))[0].startsWith(text.trim())).toBe(true);
+    expect(await paragraphsOf(dir, stored, 2)).toEqual([text.trim()]);
+    expect(performance.now() - started).toBeLessThan(5000);
+  });
+
+});
+
 describe('the child process', () => {
   needsPython('gets a fixed argument list, Python\'s isolated mode, and none of the app\'s secrets', async () => {
     const secrets = { LIBRARY_TEST_API_KEY: 'a', LIBRARY_TEST_TOKEN: 'b', LIBRARY_TEST_SECRET: 'c', ANTHROPIC_API_KEY: 'd', ANTHROPIC_BASE_URL: 'e' };
