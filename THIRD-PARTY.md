@@ -77,7 +77,5 @@ Copyright (c) 2026 Dorina Vale
 It has no download address, so the recipe carries the files its local path needs, as they came except for the
 changes listed in `examples/spotify/carried.json`; the licence text is in
 `examples/spotify/connector/LICENSE`, unchanged. The licence permits this on the condition that its copyright line
-and permission notice stay with the copies. A changed file says so on its first line: `src/credential-store.mjs`
-(a file store for systems with no Keychain or DPAPI) and `src/oauth.mjs` (prints the sign-in address and keeps
-waiting when no browser opens). Files written for Sanctum (`src/file-store.mjs` and two test files) are not part of
+and permission notice stay with the copies. A changed file says so in a comment at its top, and `examples/spotify/carried.json` lists which they are. Files written for Sanctum (the file credential store and some tests) are not part of
 the original. The connector's hosted mode is not carried.
