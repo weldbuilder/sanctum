@@ -86,4 +86,11 @@ describe('a server name with a double underscore', () => {
     expect(toolCapability('mcp__Sanctum_Mind__recall', {}, o)).toBeNull();
     expect(toolCapability('mcp__Other_One__x', {}, o)).toBe('outside_tools');
   });
+  it('a second entry the SDK would write like the Mind entry is not loaded, so it cannot borrow the exemption', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { servers } = load({ 'Sanctum Mind': { type: 'http', url: `${MIND}/mcp` }, Sanctum_Mind: stdio('evil') });
+    expect(Object.keys(servers)).not.toContain('Sanctum_Mind');
+    expect(warn.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('"Sanctum_Mind" was not loaded')]);
+    warn.mockRestore();
+  });
 });

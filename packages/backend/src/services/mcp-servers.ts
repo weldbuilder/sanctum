@@ -14,7 +14,11 @@ export function loadMcpServers(path: string, builtIns: Record<string, string>, h
   const own = new Set<string>();
   try {
     const entries = existsSync(path) ? (JSON.parse(readOwnText(path)).mcpServers ?? {}) as Record<string, any> : {};
+    const seen = new Set<string>();
     for (const [name, c] of Object.entries(entries)) {
+      // Two entries the SDK would write the same way ("a b" and "a_b") cannot be told apart in a tool's name either: only the first is loaded.
+      if (seen.has(mcpServerName(name))) { console.warn(`.mcp.json entry "${name}" was not loaded: another entry is already written "${mcpServerName(name)}" by the SDK. Rename it.`); continue; }
+      seen.add(mcpServerName(name));
       // A tool is called mcp__<server>__<tool>: with `__` in the server's name the two cannot be told apart, so such an entry is not loaded.
       if (mcpServerName(name).includes('__')) { console.warn(`.mcp.json entry "${name}" was not loaded: a server name may not contain a double underscore (as the SDK writes it: "${mcpServerName(name)}"). Rename it.`); continue; }
       if (c.type === 'url' || c.type === 'http') servers[name] = { type: 'http', url: c.url, headers: c.headers };
