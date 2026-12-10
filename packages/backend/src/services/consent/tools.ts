@@ -8,6 +8,7 @@
 //   WebFetch, WebSearch, mcp__browser__*                    web
 //   mcp__sanctum-workspace__google, write actions           google_write
 //   mcp__<server>__*, server not registered by Sanctum      outside_tools, whatever the tool is called (isOutsideServer decides which servers are "other")
+//   ListMcpResourcesTool / ReadMcpResourceTool             outside_tools, unless the server they name is Sanctum's own (or the browser seat)
 //   (Sanctum's Telegram bridge is not an MCP server: its sends are gated where they are made, services/telegram)
 //
 // When agent.cwd is a separate folder (the wizard's companion-home), everything inside it is the home and the install is self_code_edit.
@@ -124,6 +125,11 @@ export function toolCapability(tool: string, input: Record<string, unknown> | un
   if (tool === 'mcp__sanctum-workspace__google' && !isOutsideServer('sanctum-workspace')) {
     const action = typeof input?.action === 'string' ? input.action.toLowerCase() : '';
     return GOOGLE_WRITE_ACTIONS.has(action) ? 'google_write' : null;
+  }
+  // The SDK's own resource tools name the server in their input; a list with no server asks every server, the outside ones included.
+  if (tool === 'ListMcpResourcesTool' || tool === 'ReadMcpResourceTool') {
+    const server = input?.server;
+    return typeof server === 'string' && server && !isOutsideServer(server) ? null : 'outside_tools';
   }
   if (tool.startsWith('mcp__') && isOutsideServer(tool.slice(5).split('__')[0])) return 'outside_tools';
   return null;

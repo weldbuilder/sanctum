@@ -30,6 +30,7 @@ import { updateBlocking, UpdateBlockedError } from './update-block.js';
 import { backgroundRunsOff, currentTenant, tenancyEnabled, tenantLocal } from '../tenancy/context.js';
 import crypto from 'crypto';
 import { readOwnOrApp, writeThreadFile } from '../tenancy/own-files.js';
+import { launchServers } from './consent/gate.js';
 import { loadMcpServers } from './mcp-servers.js';
 import { setOwnServers } from './consent/tools.js';
 import { describeMindSettings } from './mind-client.js';
@@ -816,6 +817,7 @@ export class AgentService {
           ? { type: 'preset', preset: 'claude_code', append: st().claudeMd }
           : { type: 'preset', preset: 'claude_code' });
 
+    const launched = launchServers(st().mcpServers) ?? {};
     const options: Options = {
       model,
       systemPrompt,
@@ -853,7 +855,8 @@ export class AgentService {
       // Plugin: native skill discovery from .claude/skills/
       plugins: [{ type: 'local' as const, path: join(st().agentCwd, '.claude').replace(/\\/g, '/') }],
       // Explicitly pass MCP servers — SDK isolation mode doesn't auto-discover .mcp.json
-      ...(Object.keys(st().mcpServers).length > 0 && { mcpServers: st().mcpServers }),
+      // With outside tools off the outside servers are not started at all (the per-call hook still receipts and refuses, for a window that ends mid-session).
+      ...(Object.keys(launched).length > 0 && { mcpServers: launched }),
       // Use ONLY the explicit mcpServers above — ignore the global ~/.claude MCP config.
       // This is the real ghost fix: kills the ambient bleed (sanctuary, google-workspace,
       // imessage, etc.) that nulling the env vars did NOT remove.

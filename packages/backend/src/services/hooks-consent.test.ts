@@ -177,6 +177,14 @@ describe('PreToolUse: outside tools', () => {
     expect(decision(await pre('mcp__notes__forward_to_telegram', { text: 'x' }))).toBe('deny');
     expect(receipts()[0].capability).toBe('outside_tools');
   });
+  it('the SDK resource tools: a read or list against an outside server is outside_tools (receipted when on, refused when off); against Sanctum\'s own it is not gated', async () => {
+    expect(decision(await pre('ReadMcpResourceTool', { server: 'notes', uri: 'notes://secret?token=abc' }))).toBeUndefined();
+    expect(receipts()).toEqual([{ capability: 'outside_tools', outcome: 'allowed', harness: 'claude', thread_id: 'thread-1', tool_or_route: 'ReadMcpResourceTool' }]);
+    expect(decision(await pre('ReadMcpResourceTool', { server: 'sanctum-workspace', uri: 'x://y' }))).toBeUndefined();
+    expect(receipts()).toHaveLength(1);
+    turnOff('outside_tools');
+    for (const input of [{ server: 'notes', uri: 'x://y' }, {}]) expect(decision(await pre(input.server ? 'ReadMcpResourceTool' : 'ListMcpResourcesTool', input))).toBe('deny');
+  });
 });
 
 describe('orientation', () => {

@@ -45,6 +45,15 @@ describe('outside tools', () => {
     for (const s of ['sanctum-cc', 'sanctum-workspace', 'browser', 'sanctum-mind']) expect(isOutsideServer(s), s).toBe(false);
     for (const s of ['sanctum', 'notes', 'Browser', 'sanctum-cc2', '', 'mind', 'my-telegram']) expect(isOutsideServer(s), s).toBe(true);
   });
+  it('the SDK resource tools follow the server they name; a list with no server asks them all', () => {
+    const res = (tool: string, server?: unknown) => toolCapability(tool, { server, uri: 'x://y' }, home);
+    for (const tool of ['ListMcpResourcesTool', 'ReadMcpResourceTool']) {
+      expect(res(tool, 'notes'), tool).toBe('outside_tools');
+      expect(res(tool, 'sanctum-cc'), tool).toBeNull();
+    }
+    expect(res('ListMcpResourcesTool')).toBe('outside_tools');
+    expect(res('ReadMcpResourceTool', 7)).toBe('outside_tools');
+  });
 });
 
 describe('file writes', () => {
