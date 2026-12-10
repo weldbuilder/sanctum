@@ -1254,6 +1254,7 @@ function makeRouteState(p: LoadedPlugin, deps: MountDeps, ledgerFile: () => stri
         else next();
       };
       if (!r) { miss(); return; }
+      if (side === 'internal') delete req.headers['x-internal-token']; // the gate has passed; the plugin is not handed the token
       guardRouter(r); // every time: routes registered after import are wrapped too
       const enter = <T,>(fn: () => T): T => (owner ? runInTenant(owner, fn) : fn());
       enter(() => pluginCtx.run({ pluginId: id, res }, () => {
