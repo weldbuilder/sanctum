@@ -256,6 +256,25 @@ describe('the text of a chapter', () => {
     expect(performance.now() - started).toBeLessThan(5000);
   });
 
+  needsPython('leaves out a first heading that repeats the chapter title, and keeps every other heading', async () => {
+    const dir = freshDir();
+    const stored = await ingest(dir, chapterPages({
+      c1: page('<h1>The Door</h1><p>Echo knocked.</p><h2>The Door</h2><p>Sam answered.</p>'),
+      c2: page('<h2>Chapter 2 The Stair</h2><p>Down.</p>'),
+      c3: page('<p>Before the title.</p><h1>The Lamp Room</h1><p>Lit.</p>'),
+    }));
+    expect(await paragraphsOf(dir, stored, 0)).toEqual(['Echo knocked.', 'The Door', 'Sam answered.']);
+    expect(await paragraphsOf(dir, stored, 1)).toEqual(['Down.']);
+    expect(await paragraphsOf(dir, stored, 2)).toEqual(['Before the title.', 'The Lamp Room', 'Lit.']);
+  });
+
+  needsPython('keeps the only heading of a chapter that has nothing else, and a heading that is not the title', async () => {
+    const dir = freshDir();
+    const stored = await ingest(dir, chapterPages({ c1: page('<h1>The Door</h1>'), c2: page('<h1>Another name</h1><p>Down.</p>') }));
+    expect(stored.chapterCount).toBe(3);
+    expect(await paragraphsOf(dir, stored, 0)).toEqual(['The Door']);
+    expect(await paragraphsOf(dir, stored, 1)).toEqual(['Another name', 'Down.']);
+  });
 });
 
 describe('the child process', () => {

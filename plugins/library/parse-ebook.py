@@ -69,6 +69,10 @@ def child(element, name):
     return next(iter(children(element, name)), None)
 
 
+def repeats(heading, title):
+    return heading == title or title.endswith(" " + heading) or heading.endswith(" " + title)
+
+
 def element_text(element):
     return clean("".join(element.itertext())) if element is not None else ""
 
@@ -100,10 +104,14 @@ class ChapterHTML(HTMLParser):
         self.title_parts = []
         self.heading = ""
         self.document_title = ""
+        self.in_heading = False
+        self.starts_with_heading = False
 
     def flush(self):
         paragraph = clean("".join(self.parts))
         if paragraph:
+            if not self.paragraphs:
+                self.starts_with_heading = self.in_heading
             self.paragraphs.append(paragraph)
         self.parts.clear()
 
@@ -120,6 +128,7 @@ class ChapterHTML(HTMLParser):
         elif not self.hidden:
             if tag in BLOCKS:
                 self.flush()
+                self.in_heading = tag in HEADINGS
             if tag in HEADINGS and not self.heading:
                 self.title_tag = tag
             if tag in ("br", "td", "th"):
@@ -145,6 +154,7 @@ class ChapterHTML(HTMLParser):
             return
         if tag in BLOCKS:
             self.flush()
+            self.in_heading = False
 
     def handle_data(self, data):
         if self.title_tag and (not self.hidden or self.title_tag == "title"):
@@ -280,7 +290,11 @@ def parse_epub(path):
                 parser.flush()
                 if parser.paragraphs:
                     label = titles.get(name) or parser.heading or parser.document_title or f"Chapter {len(chapters) + 1}"
-                    chapters.append({"title": label, "paragraphs": parser.paragraphs})
+                    paragraphs = parser.paragraphs
+                    # The reader shows the chapter title above the text, so a first heading that repeats it is left out (unless it is all the chapter has).
+                    if parser.starts_with_heading and len(paragraphs) > 1 and repeats(paragraphs[0], label):
+                        paragraphs = paragraphs[1:]
+                    chapters.append({"title": label, "paragraphs": paragraphs})
             return chapters
 
         chapters = chapters_from(manifest.get(item.get("idref")) for item in children(spine, "itemref"))
