@@ -7,6 +7,7 @@ import { join } from 'node:path';
 
 const h = vi.hoisted(() => ({
   home: '',
+  data: '',
   ledgerDir: '',
   reply: 'the reply',
   created: [] as any[],
@@ -79,9 +80,10 @@ vi.mock('../config.js', () => ({
     identity: { companion_name: 'Echo', user_name: 'Pat', timezone: 'UTC', profile_path: '', companion_md_path: '', ledger_dir: h.ledgerDir },
     agent: { cwd: h.home, model: h.model, model_autonomous: h.model, claude_md_path: '', mcp_json_path: '/nonexistent/.mcp.json', system_prompt_file: h.frameFile, app_write: false, auto_compact: false, harness_memory: false },
     command_center: { enabled: false },
-    server: { host: '127.0.0.1', port: 1, db_path: join(h.home, 'data', 'sanctum.db') },
+    server: { host: '127.0.0.1', port: 1, db_path: join(h.data, 'sanctum.db') },
     hooks: {},
   }),
+  PROJECT_ROOT: '/nonexistent-install',
   internalBaseUrl: () => 'http://127.0.0.1:1',
 }));
 vi.mock('./auth-preferences.js', () => ({ applyAuthToEnv: () => {}, effectiveModel: (_k: string, d: string) => d, getAuthPreferences: () => ({}) }));
@@ -99,6 +101,7 @@ const turn = () => new AgentService().processMessage('t1', 'hello', { name: 'T',
 
 beforeEach(() => {
   h.home = mkdtempSync(join(tmpdir(), 'sanctum-agent-home-'));
+  h.data = mkdtempSync(join(tmpdir(), 'sanctum-agent-data-'));
   h.ledgerDir = join(mkdtempSync(join(tmpdir(), 'sanctum-agent-ledger-')), 'identity');
   h.created = []; h.options = null; h.broadcasts = []; h.prompts = []; h.historyOpts = []; h.historyLines = [];
   h.frameFile = '';
@@ -114,6 +117,16 @@ describe('the Claude harness identity', () => {
     expect(p).toContain('Prior turns of this conversation. Lines marked Echo: are your own earlier words.\n\n[Conversation so far]\nPat: good morning\nEcho: morning, Pat');
     expect(p.indexOf('[Context]')).toBeLessThan(p.indexOf('[Conversation so far]'));
     expect(p.indexOf('[Conversation so far]')).toBeLessThan(p.indexOf('[Current message]\nhello'));
+  });
+
+  it('hands the CLI the app-owned copy of the home\'s skills beside the database, never the home\'s own .claude', async () => {
+    await turn(); // (the service keeps the home it started with: put the skill there)
+    const home = h.options.cwd as string;
+    mkdirSync(join(home, '.claude', 'skills', 'notes'), { recursive: true });
+    writeFileSync(join(home, '.claude', 'skills', 'notes', 'SKILL.md'), '---\nname: notes\n---\nNotes.');
+    await turn();
+    expect(h.options.plugins).toEqual([{ type: 'local', path: join(h.data, 'home-plugin', '.claude').replace(/\\/g, '/') }]);
+    expect(h.options.settings).toMatchObject({ disableSkillShellExecution: true, includeGitInstructions: false });
   });
 
   it.each(['codex', 'dsh'])('forwards the context block to the %s provider as sanctum.contextBlock', async (provider) => {
