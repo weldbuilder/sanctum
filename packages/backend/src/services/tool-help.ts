@@ -7,6 +7,7 @@
 import { STORY_LIMITS } from '@sanctum/shared';
 import { CC_TOOL_NAMES } from '../routes/cc-mcp.js';
 import { TOOL_TOPICS, type ToolTopic } from './tool-topics.js';
+import { CAPABILITIES } from './consent/gate.js';
 
 export interface ToolHelpOptions {
   /** How to invoke the CLI, e.g. `node /path/tools/res.mjs`. */
@@ -152,7 +153,7 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
     ask: [
       'ASK (permission, answered in the app; waits for the answer):',
       `  ${SC} ask "what you want to do" [detail]     (prints approved | denied | expired; go ahead only on approved)`,
-      `  ${SC} ask web 30                              a window for something the Hands line says is off: <capability> <minutes | on> (no window = 60 minutes; on = no end) (or: ask "why" --capability web --window 30). Capabilities: app_write shell files_outside_home web outward_telegram outward_discord google_write self_code_edit voice_out outside_tools`,
+      `  ${SC} ask web 30                              a window for something the Hands line says is off: <capability> <minutes | on> (no window = 60 minutes; on = no end) (or: ask "why" --capability web --window 30). Capabilities: ${CAPABILITIES.join(' ')}`,
     ],
     identity: [
       'IDENTITY (the files in identity/ are who you are; the person ratifies changes to them in the app):',
