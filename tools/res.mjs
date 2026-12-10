@@ -108,6 +108,7 @@ async function post(endpoint, body, timeoutMs = 10000) {
         ...(INTERNAL_TOKEN ? { 'x-internal-token': INTERNAL_TOKEN } : {}),
       },
       body: JSON.stringify(body),
+      redirect: 'manual', // the token goes to this server only
       signal: controller.signal,
     });
     clearTimeout(timer);
@@ -137,6 +138,7 @@ async function get(endpoint, timeoutMs = 10000) {
   try {
     const res = await fetch(`${BASE}/${endpoint}`, {
       headers: INTERNAL_TOKEN ? { 'x-internal-token': INTERNAL_TOKEN } : {},
+      redirect: 'manual', // the token goes to this server only
       signal: AbortSignal.timeout(timeoutMs),
     });
     const text = await res.text();
@@ -271,8 +273,10 @@ switch (cmd) {
         method,
         headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(INTERNAL_TOKEN ? { 'x-internal-token': INTERNAL_TOKEN } : {}) },
         body,
+        redirect: 'manual', // never follow: the token goes to this server's one route and nowhere else
         signal: AbortSignal.timeout(30000),
       });
+      if (r.status >= 300 && r.status < 400) { console.error(`Plugin ${id} tried to redirect ${method} ${path}. Nothing was sent on; a redirect is never followed.`); process.exitCode = 1; break; }
       const text = await r.text();
       let j;
       try { j = JSON.parse(text); } catch { /* not JSON */ }

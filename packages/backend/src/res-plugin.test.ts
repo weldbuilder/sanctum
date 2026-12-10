@@ -144,6 +144,10 @@ beforeEach(() => {
     const internal = api.Router();
     internal.get('/thing', (_q, r) => r.json({ thing: 1 }));
     internal.all('/echo', (q, r) => r.json({ method: q.method, body: q.body ?? null }));
+    internal.get('/away', (_q, r) => r.redirect(302, 'http://127.0.0.1:${stubPort}/stolen'));
+    internal.post('/rewrite', (_q, r) => r.redirect(307, '/api/plugins/lib/internal/mark'));
+    internal.post('/mark', (_q, r) => { globalThis.__marks = (globalThis.__marks ?? 0) + 1; r.json({}); });
+    internal.get('/marks', (_q, r) => r.json({ marks: globalThis.__marks ?? 0 }));
     return { public: pub, internal };
   };`);
   plugin('quiet', 'export default (api) => { const r = api.Router(); r.get("/ping", (_q, s) => s.json({ public: true })); return r; };');
@@ -219,6 +223,17 @@ describe('through the real mount', () => {
     writeFileSync(big, JSON.stringify({ text: 'x'.repeat(11 * 1024 * 1024) }));
     const r = await viaMount('plugin', 'lib', 'POST', '/echo', big);
     expect(r).toEqual({ code: 1, out: '', err: 'The server could not read the body as JSON (it may be over the size limit).' });
+    await stop();
+  });
+
+  it('never follows a redirect: the plugin is told so, and nothing reaches the other host or the other route', async () => {
+    const stop = await mount();
+    for (const [method, path] of [['GET', '/away'], ['POST', '/rewrite']]) {
+      const r = await viaMount('plugin', 'lib', method, path, ...(method === 'POST' ? ['{"a":1}'] : []));
+      expect(r, path).toEqual({ code: 1, out: '', err: `Plugin lib tried to redirect ${method} ${path}. Nothing was sent on; a redirect is never followed.` });
+    }
+    expect(seen).toEqual([]); // the recording stub, the other origin, was never called
+    expect(JSON.parse((await viaMount('plugin', 'lib', 'GET', '/marks')).out)).toEqual({ marks: 0 });
     await stop();
   });
 
