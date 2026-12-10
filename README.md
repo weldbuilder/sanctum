@@ -176,6 +176,7 @@ time; setup switches the others off.
 Each is off until you turn it on.
 
 - **Plugins**, small folders that give them new tools, and optionally a page of their own as a tab: [docs/PLUGINS.md](docs/PLUGINS.md)
+- **A Library**, a shelf of `.txt` and `.md` books with progress, bookmarks and margin notes (the `library` plugin, off until named in `plugins.enabled`): [docs/PLUGINS.md](docs/PLUGINS.md#the-library-plugin-shipped-off)
 - **A shared browser** you both see and drive (read its warning first):
   [examples/browser-seat-neko](examples/browser-seat-neko/README.md)
 - **Discord**, a private owner channel and an optional sealed public lane:

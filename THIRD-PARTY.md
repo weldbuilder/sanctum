@@ -38,3 +38,32 @@ part of Aerie's code. `packages/phone/src/components/CommandPalette.tsx` says in
 its own header comment that it is Byte-Light's slash-command UI. For the
 WebSocket stability work Aerie also credits, Aerie does not say where it lives,
 so no file is named. The licence text is in [LICENSE-APACHE-2.0](LICENSE-APACHE-2.0).
+
+## Svelte's runtime in the Library page (plugins/library/ui/index.html)
+
+The page is built from `plugins-src/library` by `npm run build:library`, and the built file carries
+the parts of two MIT-licensed packages it uses: Svelte's client runtime and `esm-env` (one constant).
+Each licence permits this on the condition that its copyright line and permission notice stay with
+the copies, so both are given here.
+
+| Package | Licence | Copyright |
+|---|---|---|
+| Svelte 5 (`svelte`) | MIT | Copyright (c) 2016-2026 Svelte Contributors |
+| `esm-env` | MIT | Copyright 2022 Benjamin McCann |
+
+The permission notice is the same in both:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+> associated documentation files (the "Software"), to deal in the Software without restriction,
+> including without limitation the rights to use, copy, modify, merge, publish, distribute,
+> sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+> furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+> NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+> NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+> DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+> OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

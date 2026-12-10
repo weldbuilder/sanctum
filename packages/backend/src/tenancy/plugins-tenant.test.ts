@@ -222,6 +222,6 @@ describe('a refused PUT /enabled', () => {
   });
 
   it('the repo plugins/ folder holds only what ships', () => {
-    expect(readdirSync(join(PROJECT_ROOT, 'plugins')).sort()).toEqual(['hello']);
+    expect(readdirSync(join(PROJECT_ROOT, 'plugins')).sort()).toEqual(['hello', 'library']);
   });
 });

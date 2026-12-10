@@ -607,7 +607,7 @@ is removed after the run, as the MCP headers already do.
   - Only files inside `ui/` are served: a path that climbs out, a link that leaves `ui/` and any file or folder whose name starts with
     a dot are 404. `/plugins/<id>/ui` redirects to the slash form so relative links work. A request that carries a `Service-Worker` header is
     404 too, so a page can never register a worker that would outlive the plugin being turned off.
-  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"` and `referrerPolicy="no-referrer"`. It is a
+  - The frame has `sandbox="allow-scripts allow-same-origin allow-forms allow-downloads allow-popups"` and `referrerPolicy="no-referrer"`. It is a
     tidy default, not a wall: a same-origin page with scripts can reach its parent, click the app's links, open windows and take its own
     sandbox attribute off. The page is fully trusted. It runs with the signed-in person's session and
     can do anything the person can do in the app. It also inherits the browser permissions the person granted the app (the microphone, for
@@ -619,6 +619,14 @@ is removed after the run, as the MCP headers already do.
     whole house; that gap is older than plugin pages and is not closed here.)
   - Rooms layout only. The Custom layout shows no plugin tabs. Switching the plugin off in Settings removes its tab; there is no
     separate "What shows" switch for it.
+
+## The Library plugin (shipped, off)
+
+`plugins/library` is the person's shelf: `.txt` and `.md` books read chapter by chapter, with progress, bookmarks and margin notes (each marked `person` or `companion`, shown by the names set in Settings). EPUB and PDF are not supported yet (the page shows the server's sentence). A book's title is its first heading (a Markdown `# Title` as the first line, or a text file's first line when it is at most 80 characters, is no Chapter or Part heading, does not end in `.` `,` `;` or `:`, and is followed by a blank line), else its file name with the separators turned into spaces and the words capitalised. A book may be up to 5 MB (about eight novels of plain text) and 3000 chapters, a note up to 4000 characters, a quote 1000, a bookmark label, title or author 200; over a limit the server answers with a sentence. The page is the Library tab in the rooms layout (the Custom layout shows no plugin tabs). Reading together with the companion (the companion reading a chapter and writing notes) is a later step; `help.md` tells the companion what there is.
+
+Switch it on like any plugin: name it in `plugins.enabled` (`enabled: [library]`) or turn it on in Settings, and in person mode ratify it. It is not enabled by default. Books are kept beside the app's database, in a `library` folder next to `server.db_path` (default `data/library/`), never inside the plugin folder; in a household each companion's books sit beside that companion's own database. Back that folder up with the rest of `data/`.
+
+The page is one file, `plugins/library/ui/index.html`, built from `plugins-src/library/` (Svelte, a build-time dependency only) with `npm run build:library`; the built file is committed, and a test fails when it is older than its sources. The room picture beside it, `reading-room.webp`, is the owner's own art.
 
 ## Core changes this needs
 
