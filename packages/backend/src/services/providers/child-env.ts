@@ -2,7 +2,8 @@
 // MIND_API_KEY is the Mind's bearer; the backend calls the Mind, a child never does (dsh's allowlist
 // already leaves it out). Names are matched case-insensitively: Windows environment keys are case-insensitive, so `Mind_Api_Key`
 // in process.env is the same variable.
-// Added on top, so that no git command a child runs by itself in the companion's home can start a command that the home's files name:
+// Added on top, to narrow what a git command a child runs by itself in the companion's home can start (not everything a repository's config
+// can name: filters and an external diff still run, which is why consent/tools.ts gates writes into a .git):
 //   CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS  the Claude CLI skips its git status at session start (and its git instructions)
 //   GIT_OPTIONAL_LOCKS=0                  `git status` does not rewrite the index, so no index hook runs
 //   core.fsmonitor=false                  `git status` does not start the command this names

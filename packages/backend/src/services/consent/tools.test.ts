@@ -121,7 +121,7 @@ describe('file writes', () => {
     expect(fileWriteCapability('../sanctum/package.json', home)).toBe('self_code_edit');
   });
   it('into a .git folder, or a file named .git, at any depth and in any layout, a write the home would leave ungated is shell', () => {
-    for (const p of ['.git/config', '.git/hooks/pre-commit', 'sub/.git', 'a/b/.GIT/config', '.claude/worktrees/agent-a1234567/.git', '.git./config', '.git:x/config'])
+    for (const p of ['.git/config', '.git/hooks/pre-commit', 'sub/.git', 'a/b/.GIT/config', '.claude/worktrees/agent-a1234567/.git', '.git./config', '.git:x/config', 'GIT~1/config'])
       expect(fileWriteCapability(p, home), p).toBe('shell');
     expect(fileWriteCapability('/srv/sanctum/journal/x/.git/config', same)).toBe('shell');
     expect(fileWriteCapability('/srv/sanctum/.claude/skills/s/.git', same)).toBe('shell');
