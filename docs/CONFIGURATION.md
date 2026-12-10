@@ -623,6 +623,7 @@ Nothing in `sanctum.yaml` turns this on. It lives in the app (Settings → Permi
 | `google_write` | Gmail draft/trash, Calendar, Tasks, Docs, Sheets, YouTube writes | the Google write helpers, and the workspace tool's write actions |
 | `self_code_edit` | Write/Edit under the Sanctum install, except the companion's own files (see below) | Claude hook; Codex when sandbox is `danger-full-access` |
 | `voice_out` | voice notes (spends credit) | `/internal/tts`, the `[voice]` tag, Telegram voice |
+| `outside_tools` | any tool from an MCP server you listed in `.mcp.json` (see "Outside tools" below) | Claude PreToolUse hook; the server list Codex and dsh are launched with |
 
 Never gated, in any mode: chat replies and reads, writes inside the companion's own home (journal, notes, HANDOFF.md), scheduled wakes, the ask channel, and receipts. The ask channel is `res ask ...` and `res help ...`: on Claude the hook lets a Bash command through, with no receipt and whatever `shell` says, only when the whole line is the `res` tool (`res`, the path of `tools/res.mjs`, or `node` and that path), its verb is `ask` or `help`, and the line holds nothing that chains or substitutes (`;`, `&`, `|`, backticks, `$(`, redirects, a newline). So `res ask shell 30` works with shell off or in Guard, while `res ask shell 30; rm -rf /` is an ordinary shell command and is refused. The other `res` verbs are shell like any command, and what they send outward is gated again at the server (`res tg` by `outward_telegram`, `res voice` by `voice_out`).
 
@@ -641,6 +642,17 @@ Never gated, in any mode: chat replies and reads, writes inside the companion's 
 **Receipts.** Always on, in either mode. Each time the gate looks at a gated action it writes one row (capability, tool or route, harness, thread, a summary of at most 200 characters with secrets scrubbed, and `allowed`, `denied` or `expired`); each grant, revoke, switch-off and mode change writes one too (`granted`, `revoked`, `mode_changed`). Read them with `GET /api/consent/receipts?capability=&outcome=&limit=&before=` (newest first, paged by id). Identical `allowed` calls are coalesced: a call that repeats the latest row for the same capability, harness, thread and tool within 60 seconds adds 1 to that row's `count` instead of a new row (the first call's summary is kept; thirty Bash calls in a turn are one row). Denied and expired rows and every change are always their own rows. Rows older than 90 days are pruned at boot and every 6 hours, in the process database and in each tenant's. If the receipts table cannot be written the action is not blocked; the gate logs a warning.
 
 **A shell grant is close to total.** With `shell` on, the companion can read `data/sanctum.db` (sessions), `.env` and `sanctum.yaml` (the app password) and could call the app's own routes with them, including the consent routes. The gate stops a companion that is refused; it does not make a granted shell safe. Keep `shell` off or on short windows if that matters, and note that Reads are never gated.
+
+**Outside tools (`outside_tools`).** An outside server is any entry in `.mcp.json` that Sanctum did not register itself and that no other capability already covers. Not outside: `sanctum-cc` and `sanctum-workspace` (the app's own tool servers), the Mind's entry (any entry whose name contains `mind`, the rule Settings → Mind reads it by), the `browser` entry (that is `web`), and any server or tool with `telegram` in its name (that is `outward_telegram`). Everything else is outside, whatever it is called; a server names itself, so name an entry for what it is. It is one switch for all of them: there is no per-server or per-tool switch. Open, Guard, the off switch, windows, receipts and `res ask outside_tools 30` work as for every other capability, and it is on in Open mode on every install, new or old, until you change it. Each mind differs in whether Sanctum sees a call before it runs:
+
+| Mind | Sees each outside tool call? | Receipts | With `outside_tools` off |
+|---|---|---|---|
+| Claude | Yes: every call arrives at the PreToolUse hook as `mcp__<server>__<tool>` | One per call, naming the server and tool (the arguments are summarised and scrubbed like any other receipt) | The call is refused with "Outside tool access is turned off" |
+| Codex | No: Codex talks to the server itself | None for individual calls | The outside servers are not handed to Codex at all |
+| dsh | No: dsh talks to the server itself | None for individual calls | The outside servers are not handed to dsh at all |
+| The fallback brain | There is nothing to see: it has no MCP servers, only Sanctum's own tools, which are gated where they act | n/a | n/a |
+
+On Codex and dsh the server list is fixed when a run starts, so a switch-off or a window that ends applies from the next turn, and while the switch is on, those calls are **not individually receipted**: the person sees the switch, not each call. If you need a receipt per call, use Claude, or leave the server out of `.mcp.json`. Codex's one-shot helpers (digest, handoff, outlook) get the same list. An entry in `.mcp.json` that is named `sanctum-cc`, `sanctum-workspace`, `browser` or after the Mind is treated as that thing, so do not give an outside server one of those names.
 
 **Local models.** These switches are code and hold for any model; a model run locally has no provider rails, so the judgment is yours to supervise. `npm run doctor` prints one INFO line with the mode and anything that is off.
 
@@ -1411,6 +1423,10 @@ A couple more things worth knowing:
   request, so if your AI suddenly can't reply after you edited
   `.mcp.json`, that file is the first place to look.
 - After editing `.mcp.json`, restart the app so it re-reads the server list.
+- A tool from any of these servers is covered by one switch, **Outside tools**, in Settings → Permissions (see
+  "Permissions and the consent gate"). It is on until you turn it off. On Claude each call leaves a receipt; on Codex
+  and dsh the app cannot see single calls, so with the switch off those minds are not given your servers, and with it
+  on their calls are not individually receipted.
 
 ---
 

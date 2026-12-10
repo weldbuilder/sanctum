@@ -1,3 +1,13 @@
+# A permission for outside tools
+
+- Tools from the servers you list in `.mcp.json` (anything that is not Sanctum's own, the browser or the Mind) used to run with no receipt and no switch. They now have one: **Outside tools**, a row in Settings, Permissions, like the others. It is on by default, so nothing changes until you turn it off or put the app in Guard mode; an older install gains the row at the next start with no step from you.
+- On Claude every outside tool call leaves a receipt. Codex and dsh talk to those servers themselves, so the app cannot see single calls: with the switch off they are not given your servers at all (from their next turn), and with it on their calls are not individually receipted. docs/CONFIGURATION.md, "Permissions and the consent gate", has the table.
+- Your companion can ask for a window with `res ask outside_tools 30`.
+
+Nothing to edit.
+
+---
+
 # The Library page
 
 - The `library` plugin now has its page: a Library tab in the rooms layout with a shelf, a reader, bookmarks and margin notes. It is off until you name it in `plugins.enabled` (or turn it on in Settings, and ratify it in person mode). Books live in `data/library/`, next to the database.
