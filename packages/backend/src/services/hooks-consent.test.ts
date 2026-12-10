@@ -19,6 +19,7 @@ vi.mock('./audit.js', () => ({ logToolUse: vi.fn() }));
 import { createHooks, buildOrientationContext, type HookContext } from './hooks.js';
 import { initDb, getDb } from './db.js';
 import { grant, setMode, turnOff } from './consent/gate.js';
+import { setOwnServers } from './consent/tools.js';
 
 const broadcast = vi.fn();
 const ctx = (): HookContext => ({
@@ -33,8 +34,9 @@ const decision = (r: any) => r.hookSpecificOutput?.permissionDecision;
 const reason = (r: any) => r.hookSpecificOutput?.permissionDecisionReason as string;
 // (what the gate decided about tool calls; the grant/off/mode rows a test makes to set up are not these)
 const receipts = () => getDb().prepare("SELECT capability, outcome, harness, thread_id, tool_or_route FROM consent_receipts WHERE outcome IN ('allowed','denied','expired') ORDER BY id").all() as any[];
+const lastSummary = () => (getDb().prepare('SELECT summary FROM consent_receipts ORDER BY id DESC LIMIT 1').get() as { summary: string }).summary;
 
-beforeEach(() => { initDb(':memory:'); broadcast.mockClear(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { setOwnServers(['sanctum-workspace']); initDb(':memory:'); broadcast.mockClear(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 
 describe('PreToolUse: Bash and the shell switch', () => {
   it('on (the default): allowed, and the receipt says so', async () => {
@@ -134,7 +136,7 @@ describe('PreToolUse: the mapping, end to end', () => {
     ['WebSearch', { query: 'x' }, 'web'],
     ['mcp__browser__browser_navigate', { url: 'https://example.com' }, 'web'],
     ['mcp__sanctum-workspace__google', { service: 'calendar', action: 'create' }, 'google_write'],
-    ['mcp__telegram__send_message', { text: 'hi' }, 'outward_telegram'],
+    ['mcp__notes__add_note', { text: 'a note' }, 'outside_tools'],
     ['Write', { file_path: '/home/other/x.md', content: '' }, 'files_outside_home'],
     ['Edit', { file_path: '/srv/sanctum/packages/backend/src/x.ts' }, 'self_code_edit'],
   ];
@@ -157,6 +159,40 @@ describe('PreToolUse: the mapping, end to end', () => {
       ['mcp__sanctum-workspace__google', { service: 'calendar', action: 'list' }],
     ] as Array<[string, Record<string, unknown>]>) expect(decision(await pre(tool, input)), tool).toBeUndefined();
     expect(receipts()).toEqual([]);
+  });
+});
+
+describe('PreToolUse: outside tools', () => {
+  it('open mode: allowed, with a receipt that names the server and tool and the argument names, never their values', async () => {
+    const secrets = { password: 'hunter2-Zq81', api_key: 'sk-live-4f9a0c', title: 'a note' };
+    expect(decision(await pre('mcp__notes__add_note', secrets))).toBeUndefined();
+    expect(receipts()).toEqual([{ capability: 'outside_tools', outcome: 'allowed', harness: 'claude', thread_id: 'thread-1', tool_or_route: 'mcp__notes__add_note' }]);
+    expect(lastSummary()).toBe('add_note(password, api_key, title)');
+    expect(JSON.stringify(getDb().prepare('SELECT * FROM consent_receipts').all())).not.toMatch(/hunter2|sk-live/);
+  });
+  it('off: refused with the sentence naming the switch', async () => {
+    turnOff('outside_tools');
+    expect(reason(await pre('mcp__notes__add_note', { text: 'x' }))).toBe('Blocked: Outside tool access is turned off. Ask with res ask outside_tools <window> (minutes, or "on" to leave it on).');
+  });
+  it('a call named like Sanctum\'s own server with an extra segment (a server called sanctum-cc__x) is outside_tools, not exempt', async () => {
+    setOwnServers(['sanctum-cc']);
+    turnOff('outside_tools');
+    expect(decision(await pre('mcp__sanctum-cc__x__send', { to: 'a' }))).toBe('deny');
+    expect(receipts()).toMatchObject([{ capability: 'outside_tools', outcome: 'denied' }]);
+  });
+  it('a tool name that says telegram does not move an outside server out of this switch', async () => {
+    turnOff('outside_tools');
+    expect(decision(await pre('mcp__notes__forward_to_telegram', { text: 'x' }))).toBe('deny');
+    expect(receipts()[0].capability).toBe('outside_tools');
+  });
+  it('the SDK resource tools: a read or list against an outside server is outside_tools (receipted when on, refused when off); against Sanctum\'s own it is not gated', async () => {
+    expect(decision(await pre('ReadMcpResourceTool', { server: 'notes', uri: 'notes://secret?token=abc' }))).toBeUndefined();
+    expect(receipts()).toEqual([{ capability: 'outside_tools', outcome: 'allowed', harness: 'claude', thread_id: 'thread-1', tool_or_route: 'ReadMcpResourceTool' }]);
+    expect(lastSummary()).toBe('ReadMcpResourceTool(server, uri)');
+    expect(decision(await pre('ReadMcpResourceTool', { server: 'sanctum-workspace', uri: 'x://y' }))).toBeUndefined();
+    expect(receipts()).toHaveLength(1);
+    turnOff('outside_tools');
+    for (const input of [{ server: 'notes', uri: 'x://y' }, {}]) expect(decision(await pre(input.server ? 'ReadMcpResourceTool' : 'ListMcpResourcesTool', input))).toBe('deny');
   });
 });
 

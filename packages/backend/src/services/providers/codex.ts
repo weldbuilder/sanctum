@@ -50,7 +50,7 @@ import { currentTenant, tenancyEnabled } from '../../tenancy/context.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
 import { mindRecallBlock } from '../mind-client.js';
-import { runLimits } from '../consent/gate.js';
+import { launchServers, runLimits } from '../consent/gate.js';
 
 const clients = new Map<string, Codex>();
 
@@ -122,7 +122,7 @@ function getClient(mcpServers: Options['mcpServers'], slot: Slot): Codex {
 const warnedMcpNames = new Set<string>();
 function toCodexMcp(servers: Options['mcpServers']): Record<string, any> {
   const out: Record<string, any> = {};
-  for (const [name, s] of Object.entries(servers ?? {})) {
+  for (const [name, s] of Object.entries(launchServers(servers) ?? {})) {
     if (!/^[A-Za-z0-9_-]+$/.test(name)) {
       if (!warnedMcpNames.has(name)) {
         warnedMcpNames.add(name);

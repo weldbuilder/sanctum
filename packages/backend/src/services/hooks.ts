@@ -865,7 +865,9 @@ function buildPreToolUse(ctx: HookContext): HookCallback {
         },
       };
     };
-    const consentCtx = { harness: 'claude', threadId: ctx.threadId, tool: rawToolName, summary: inputSummary };
+    // An outside tool's arguments are never stored (a password or key has no field name a scrubber could find): its receipt keeps the tool and the argument NAMES.
+    const summary = capability === 'outside_tools' ? `${rawToolName.split('__').slice(2).join('__') || rawToolName}(${Object.keys(toolInput ?? {}).join(', ')})` : inputSummary;
+    const consentCtx = { harness: 'claude', threadId: ctx.threadId, tool: rawToolName, summary };
     if (capability && !consentPeek(capability).allow) {
       const verdict = consentCheck(capability, consentCtx);
       if (!verdict.allow) return consentDeny(verdict.reason);

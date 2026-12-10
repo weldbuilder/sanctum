@@ -98,11 +98,11 @@ describe('the PIN route is behind the login rate limiter', () => {
 });
 
 describe('GET /api/consent', () => {
-  it('open by default: nine capabilities on, no PIN, not locked, windows listed', async () => {
+  it('open by default: ten capabilities on, no PIN, not locked, windows listed', async () => {
     const r = await call('GET', '/consent');
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ mode: 'open', pin_set: false, locked_until: null, windows: [15, 30, 60, 1440, null] });
-    expect(r.body.capabilities).toHaveLength(9);
+    expect(r.body.capabilities).toHaveLength(10);
     expect(r.body.capabilities.every((c: any) => c.state === 'on' && c.allow)).toBe(true);
     expect(JSON.stringify(r.body)).not.toMatch(/pin_hash|scrypt/);
   });

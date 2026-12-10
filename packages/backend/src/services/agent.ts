@@ -29,8 +29,11 @@ import { companionPath } from '../tenancy/house.js';
 import { updateBlocking, UpdateBlockedError } from './update-block.js';
 import { backgroundRunsOff, currentTenant, tenancyEnabled, tenantLocal } from '../tenancy/context.js';
 import crypto from 'crypto';
-import { existsSync } from 'fs';
-import { readOwnOrApp, readOwnText, writeThreadFile } from '../tenancy/own-files.js';
+import { readOwnOrApp, writeThreadFile } from '../tenancy/own-files.js';
+import { launchServers } from './consent/gate.js';
+import { loadMcpServers } from './mcp-servers.js';
+import { setOwnServers } from './consent/tools.js';
+import { describeMindSettings } from './mind-client.js';
 import { homeFramePath, resolveFrameFile } from './frame-file.js';
 import { homeRunOptions } from './home-plugin.js';
 
@@ -110,43 +113,19 @@ function ensureInit() {
     }
   }
 
-  // Load .mcp.json
-  const mcpJsonPath = config.agent.mcp_json_path;
-  if (existsSync(mcpJsonPath)) {
-    try {
-      const mcpJson = JSON.parse(readOwnText(mcpJsonPath));
-      if (mcpJson.mcpServers) {
-        for (const [name, mcpCfg] of Object.entries(mcpJson.mcpServers) as [string, any][]) {
-          if (mcpCfg.type === 'url' || mcpCfg.type === 'http') {
-            st().mcpServers[name] = { type: 'http', url: mcpCfg.url, headers: mcpCfg.headers };
-          } else if (mcpCfg.type === 'sse') {
-            st().mcpServers[name] = { type: 'sse', url: mcpCfg.url, headers: mcpCfg.headers };
-          } else if (!mcpCfg.type || mcpCfg.type === 'stdio') {
-            st().mcpServers[name] = { command: mcpCfg.command, args: mcpCfg.args, env: mcpCfg.env };
-          }
-        }
-        console.log(`Loaded ${Object.keys(st().mcpServers).length} MCP servers from .mcp.json: ${Object.keys(st().mcpServers).join(', ')}`);
-      }
-    } catch (err) {
-      console.warn('Failed to load .mcp.json:', err instanceof Error ? err.message : err);
-    }
-  }
-
-  // The app's own tool servers, registered by the app itself so nobody has to
-  // edit .mcp.json or copy a token: the Command Center tools (when it is on)
-  // and the workspace (Google) tools. Claude path only: the Codex transport
-  // cannot carry the token header, and Codex reaches the same tools through
-  // `res cc` instead. A hand-written entry with the same url wins.
+  // The servers: .mcp.json, then the app's own tool servers, registered by the app itself so nobody has to edit .mcp.json or copy a token:
+  // the Command Center tools (when it is on) and the workspace (Google) tools. Claude path only: the Codex transport cannot carry the token
+  // header, and Codex reaches the same tools through `res cc` instead.
+  const base = internalBaseUrl(config.server);
+  const headers = { 'x-internal-token': getInternalToken() };
+  const builtIns: Record<string, string> = {};
   if (activeProvider() === 'claude' && config.agent.app_write !== false) {
-    const base = internalBaseUrl(config.server);
-    const headers = { 'x-internal-token': getInternalToken() };
-    const builtIns: Array<[string, string]> = [['sanctum-workspace', `${base}/mcp/workspace`]];
-    if (config.command_center.enabled) builtIns.unshift(['sanctum-cc', `${base}/mcp/cc`]);
-    for (const [name, url] of builtIns) {
-      const already = Object.values(st().mcpServers).some((s: any) => s?.url === url);
-      if (!already && !st().mcpServers[name]) st().mcpServers[name] = { type: 'http', url, headers };
-    }
+    if (config.command_center.enabled) builtIns['sanctum-cc'] = `${base}/mcp/cc`;
+    builtIns['sanctum-workspace'] = `${base}/mcp/workspace`;
   }
+  const { servers, own } = loadMcpServers(config.agent.mcp_json_path, builtIns, headers, describeMindSettings().settings?.root);
+  st().mcpServers = servers as Record<string, McpServerConfig>;
+  setOwnServers(own);
 }
 
 // Presence state
@@ -838,6 +817,7 @@ export class AgentService {
           ? { type: 'preset', preset: 'claude_code', append: st().claudeMd }
           : { type: 'preset', preset: 'claude_code' });
 
+    const launched = launchServers(st().mcpServers) ?? {};
     const options: Options = {
       model,
       systemPrompt,
@@ -874,7 +854,8 @@ export class AgentService {
       ...(threadEffort && { effort: threadEffort }),
       hooks: createHooks(hookContext),
       // Explicitly pass MCP servers — SDK isolation mode doesn't auto-discover .mcp.json
-      ...(Object.keys(st().mcpServers).length > 0 && { mcpServers: st().mcpServers }),
+      // With outside tools off the outside servers are not started at all (the per-call hook still receipts and refuses, for a window that ends mid-session).
+      ...(Object.keys(launched).length > 0 && { mcpServers: launched }),
       // Use ONLY the explicit mcpServers above — ignore the global ~/.claude MCP config.
       // This is the real ghost fix: kills the ambient bleed (sanctuary, google-workspace,
       // imessage, etc.) that nulling the env vars did NOT remove.
