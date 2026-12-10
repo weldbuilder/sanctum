@@ -13,6 +13,8 @@ import yaml from 'js-yaml';
 import type { Options } from './providers/index.js';
 import { ownMkdir, ownOpenRead, ownReadDir, ownRename, ownRm, ownWriteFile } from '../tenancy/own-files.js';
 import { ignoredInHomeClaude } from '../../../../scripts/setup-lib.mjs';
+import { fileWriteCapability } from './consent/tools.js';
+import { PROJECT_ROOT } from '../config.js';
 
 const MAX_ENTRIES = 1000; // files and folders looked at, per home
 const MAX_FILE_BYTES = 1 << 20;
@@ -142,7 +144,13 @@ export function buildHomePlugin(home: string, dataDir: string): string | null {
  *  setting as well (read from the merged settings, which `settings` joins as the flag layer). A failed build runs the turn with no plugin, never the home's. */
 export function homeRunOptions(agentCwd: string, dbPath: string, agent: { auto_compact?: boolean; harness_memory?: boolean }): Pick<Options, 'plugins' | 'settings'> {
   let path: string | null = null;
-  try { path = buildHomePlugin(agentCwd, dirname(resolve(dbPath))); } catch (e) { console.warn(`[home-plugin] could not build the skills copy; this run has no skills: ${(e as Error).message}`); }
+  try {
+    const dataDir = dirname(resolve(dbPath));
+    // An in-memory database (tests) has no data folder; a data folder the companion can write without a gate would make the copy its own again.
+    if (dbPath === ':memory:') { /* no plugin */ }
+    else if (fileWriteCapability(join(dataDir, 'home-plugin'), { agentCwd, installDir: PROJECT_ROOT }) === null) warnOnce(`[home-plugin] ${dataDir} is inside the companion's home, where it writes without a gate; Claude runs get no skills or commands until the data folder is moved out (docs/CONFIGURATION.md).`);
+    else path = buildHomePlugin(agentCwd, dataDir);
+  } catch (e) { console.warn(`[home-plugin] could not build the skills copy; this run has no skills: ${(e as Error).message}`); }
   return {
     settings: { autoCompactEnabled: !!agent.auto_compact, autoMemoryEnabled: !!agent.harness_memory, disableSkillShellExecution: true },
     plugins: path ? [{ type: 'local', path: path.replace(/\\/g, '/') }] : [],

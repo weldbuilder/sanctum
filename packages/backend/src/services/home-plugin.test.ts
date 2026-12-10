@@ -40,18 +40,20 @@ describe('the options a Claude run gets', () => {
     expect(fileWriteCapability(join(path, 'skills', 'notes', 'SKILL.md'), { agentCwd: home, installDir: REPO })).not.toBeNull();
   });
 
-  it('the shipped cwd "." layout: the copy sits under data/ (gated as the app\'s own), without CLAUDE.md, settings or the _-prefixed skill folders', () => {
-    const app = temp();
-    put(join(app, '.claude', 'CLAUDE.md'));
-    put(join(app, '.claude', 'settings.local.json'), '{}');
-    put(join(app, '.claude', 'skills', 'README.md'));
-    put(join(app, '.claude', 'skills', '_fenced', 'cinematic-ui', 'SKILL.md'));
-    put(join(app, '.claude', 'skills', 'skin-design', 'SKILL.md'));
-    const o = homeRunOptions(app, join(app, 'data', 'sanctum.db'), {});
-    const path = join(app, 'data', 'home-plugin', '.claude');
-    expect(o.plugins).toEqual([{ type: 'local', path: path.replace(/\\/g, '/') }]);
-    expect(fileWriteCapability(join(path, 'skills', 'x.md'), { agentCwd: app, installDir: app })).toBe('self_code_edit');
-    expect(files(path)).toEqual(['skills/README.md', 'skills/skin-design/SKILL.md']);
+  it('the shipped cwd "." layout: the repository\'s own skills reach the companion, but not CLAUDE.md, settings or the _-prefixed skill folders; data/ is gated as the app\'s own', () => {
+    const data = temp();
+    const path = buildHomePlugin(REPO, data)!;
+    expect(files(path)).toEqual(['skills/README.md', 'skills/skin-design/SKILL.md', 'skills/skin-design/reference.md']);
+    expect(fileWriteCapability(join(REPO, 'data', 'home-plugin', '.claude', 'skills', 'x.md'), { agentCwd: REPO, installDir: REPO })).toBe('self_code_edit');
+  });
+
+  it('no copy, and no plugin, when there is no data folder (an in-memory database) or the companion can write the data folder without a gate', () => {
+    const home = temp();
+    put(join(home, '.claude', 'skills', 's', 'SKILL.md'));
+    expect(homeRunOptions(home, ':memory:', {}).plugins).toEqual([]);
+    expect(homeRunOptions(home, join(home, 'data', 'sanctum.db'), {}).plugins).toEqual([]);
+    expect(readdirSync(home)).toEqual(['.claude']);
+    expect(warn.mock.calls.map((a) => String(a[0])).filter((l) => l.includes('inside the companion\'s home'))).toHaveLength(1);
   });
 
   it('a home with no skills or commands gets no plugin, and an old copy is removed', () => {
