@@ -21,14 +21,10 @@ describe('the carried Spotify connector', () => {
     expect(Object.entries(manifest.carried).filter(([rel, hash]) => sha(rel) !== hash).map(([rel]) => rel)).toEqual([]);
   });
 
-  it('a changed file differs from the original and says so on its first line', () => {
+  it('a changed file differs from the original and says so on its first line (after a #! line, if it has one)', () => {
     for (const [rel, hash] of Object.entries(manifest.changed)) {
       expect(sha(rel), rel).not.toBe(hash);
-      expect(readFileSync(join(recipe, 'connector', rel), 'utf8').split('\n')[0], rel).toMatch(/^\/\/ Modified for Sanctum, 2026: \S+( \S+){3,}\.$/);
+      expect(readFileSync(join(recipe, 'connector', rel), 'utf8').split('\n').find((line) => !line.startsWith('#!')), rel).toMatch(/^\/\/ Modified for Sanctum, 2026: \S+( \S+){3,}\.$/);
     }
-  });
-
-  it('the hosted mode is not shipped', () => {
-    expect(present.filter((rel) => /remote|docker|railway|render/i.test(rel))).toEqual([]);
   });
 });

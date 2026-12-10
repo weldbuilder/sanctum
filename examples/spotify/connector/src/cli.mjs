@@ -1,3 +1,4 @@
+// Modified for Sanctum, 2026: --name=value splits at the first equals sign only, so the value keeps any later one.
 import { createSpotifyClient } from './client.mjs';
 import { createCredentialAdapter } from './credential-store.mjs';
 import { createSpotifyExtensions } from './extended.mjs';
@@ -9,8 +10,9 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
     if (!a.startsWith('--')) { args._.push(a); continue; }
-    const [k, inline] = a.slice(2).split('=');
-    if (inline !== undefined) { args[k] = inline; continue; }
+    const eq = a.indexOf('=');
+    if (eq > 0) { args[a.slice(2, eq)] = a.slice(eq + 1); continue; }
+    const k = a.slice(2);
     const next = argv[i + 1];
     if (next && !next.startsWith('--')) { args[k] = next; i += 1; } else { args[k] = true; }
   }

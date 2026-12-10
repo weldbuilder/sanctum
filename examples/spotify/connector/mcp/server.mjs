@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// Modified for Sanctum, 2026: a value that starts with a dash is passed as --name=value, so the command line cannot read it as a flag.
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -72,7 +73,9 @@ export const tools = [
 
 function flag(args, name, value) {
   if (value === undefined || value === null || value === '') return;
-  args.push(`--${name}`, String(value));
+  const text = String(value);
+  if (text.startsWith('-')) args.push(`--${name}=${text}`); // the command line would read a bare value that starts with a dash as a flag
+  else args.push(`--${name}`, text);
 }
 
 export function buildCliArgs(toolName, input = {}) {
