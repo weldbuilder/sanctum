@@ -2,10 +2,11 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toolCapability, fileWriteCapability, isOutsideServer } from './tools.js';
+import { toolCapability, fileWriteCapability, isOutsideServer, setOwnServers } from './tools.js';
 
 const home = { agentCwd: '/srv/companion-home', installDir: '/srv/sanctum' };
 const same = { agentCwd: '/srv/sanctum', installDir: '/srv/sanctum' };
+beforeAll(() => setOwnServers(['sanctum-cc', 'sanctum-workspace', 'sanctum-mind'])); // what Sanctum registered (services/mcp-servers.test.ts covers how)
 
 describe('raw tool → capability', () => {
   it('maps the table', () => {
@@ -13,8 +14,6 @@ describe('raw tool → capability', () => {
     expect(toolCapability('WebFetch', { url: 'https://x.test' }, home)).toBe('web');
     expect(toolCapability('WebSearch', { query: 'x' }, home)).toBe('web');
     expect(toolCapability('mcp__browser__browser_navigate', {}, home)).toBe('web');
-    expect(toolCapability('mcp__telegram__send', {}, home)).toBe('outward_telegram');
-    expect(toolCapability('mcp__my-Telegram-bridge__post', {}, home)).toBe('outward_telegram');
   });
   it('google: only the workspace tool\'s write actions', () => {
     for (const action of ['create', 'update', 'delete', 'cancel', 'trash', 'send', 'append', 'add_to_playlist']) expect(toolCapability('mcp__sanctum-workspace__google', { service: 'gmail', action }, home)).toBe('google_write');
@@ -22,7 +21,7 @@ describe('raw tool → capability', () => {
     expect(toolCapability('mcp__sanctum-workspace__google_health', { action: 'create' }, home)).toBeNull();
   });
   it('everything else is not gated', () => {
-    for (const t of ['Read', 'Glob', 'Grep', 'Task', 'TodoWrite', 'mcp__sanctum-workspace__generate_image', 'mcp__sanctum-cc__timer', 'mcp__sanctum-mind__recall']) expect(toolCapability(t, { file_path: '/etc/passwd' }, home)).toBeNull();
+    for (const t of ['Read', 'Glob', 'Grep', 'Task', 'TodoWrite', 'mcp__sanctum-workspace__generate_image']) expect(toolCapability(t, { file_path: '/etc/passwd' }, home)).toBeNull();
   });
 });
 
@@ -36,15 +35,15 @@ describe('outside tools', () => {
     for (const t of ['mcp__sanctum-cc__timer', 'mcp__sanctum-workspace__generate_image', 'mcp__sanctum-mind__recall']) expect(cap(t), t).toBeNull();
     expect(cap('mcp__browser__browser_navigate')).toBe('web');
     expect(cap('mcp__sanctum-workspace__google')).toBe('google_write');
-    expect(cap('mcp__telegram__send')).toBe('outward_telegram');
-    expect(cap('mcp__notes__send_telegram')).toBe('outward_telegram'); // a Telegram tool on any server is Telegram
+    // Sanctum's Telegram bridge is not an MCP server, so a server or tool called "telegram" is just an outside one (a tool name is the server's to choose).
+    for (const t of ['mcp__telegram__send', 'mcp__notes__send_telegram']) expect(cap(t), t).toBe('outside_tools');
   });
   it('tools that are not MCP tools are untouched', () => {
     for (const t of ['Read', 'Task', 'mcp', 'notes__search', 'Mcp__notes__x']) expect(toolCapability(t, {}, home), t).toBeNull();
   });
-  it('the server rule the classifier and the Codex and dsh server lists share', () => {
-    for (const s of ['sanctum-cc', 'sanctum-workspace', 'browser', 'sanctum-mind', 'mind', 'my-telegram']) expect(isOutsideServer(s), s).toBe(false);
-    for (const s of ['sanctum', 'notes', 'Browser', 'sanctum-cc2', '']) expect(isOutsideServer(s), s).toBe(true);
+  it('the server rule the classifier and the Codex and dsh server lists share: what Sanctum registered and the browser seat are not outside', () => {
+    for (const s of ['sanctum-cc', 'sanctum-workspace', 'browser', 'sanctum-mind']) expect(isOutsideServer(s), s).toBe(false);
+    for (const s of ['sanctum', 'notes', 'Browser', 'sanctum-cc2', '', 'mind', 'my-telegram']) expect(isOutsideServer(s), s).toBe(true);
   });
 });
 

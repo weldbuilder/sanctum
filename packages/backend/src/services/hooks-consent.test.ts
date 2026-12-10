@@ -19,6 +19,7 @@ vi.mock('./audit.js', () => ({ logToolUse: vi.fn() }));
 import { createHooks, buildOrientationContext, type HookContext } from './hooks.js';
 import { initDb, getDb } from './db.js';
 import { grant, setMode, turnOff } from './consent/gate.js';
+import { setOwnServers } from './consent/tools.js';
 
 const broadcast = vi.fn();
 const ctx = (): HookContext => ({
@@ -35,7 +36,7 @@ const reason = (r: any) => r.hookSpecificOutput?.permissionDecisionReason as str
 const receipts = () => getDb().prepare("SELECT capability, outcome, harness, thread_id, tool_or_route FROM consent_receipts WHERE outcome IN ('allowed','denied','expired') ORDER BY id").all() as any[];
 const lastSummary = () => (getDb().prepare('SELECT summary FROM consent_receipts ORDER BY id DESC LIMIT 1').get() as { summary: string }).summary;
 
-beforeEach(() => { initDb(':memory:'); broadcast.mockClear(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+beforeEach(() => { setOwnServers(['sanctum-workspace']); initDb(':memory:'); broadcast.mockClear(); vi.spyOn(console, 'warn').mockImplementation(() => {}); });
 
 describe('PreToolUse: Bash and the shell switch', () => {
   it('on (the default): allowed, and the receipt says so', async () => {
@@ -135,7 +136,6 @@ describe('PreToolUse: the mapping, end to end', () => {
     ['WebSearch', { query: 'x' }, 'web'],
     ['mcp__browser__browser_navigate', { url: 'https://example.com' }, 'web'],
     ['mcp__sanctum-workspace__google', { service: 'calendar', action: 'create' }, 'google_write'],
-    ['mcp__telegram__send_message', { text: 'hi' }, 'outward_telegram'],
     ['mcp__notes__add_note', { text: 'a note' }, 'outside_tools'],
     ['Write', { file_path: '/home/other/x.md', content: '' }, 'files_outside_home'],
     ['Edit', { file_path: '/srv/sanctum/packages/backend/src/x.ts' }, 'self_code_edit'],
@@ -171,6 +171,11 @@ describe('PreToolUse: outside tools', () => {
   it('off: refused with the sentence naming the switch', async () => {
     turnOff('outside_tools');
     expect(reason(await pre('mcp__notes__add_note', { text: 'x' }))).toBe('Blocked: Outside tool access is turned off. Ask with res ask outside_tools <window> (minutes, or "on" to leave it on).');
+  });
+  it('a tool name that says telegram does not move an outside server out of this switch', async () => {
+    turnOff('outside_tools');
+    expect(decision(await pre('mcp__notes__forward_to_telegram', { text: 'x' }))).toBe('deny');
+    expect(receipts()[0].capability).toBe('outside_tools');
   });
 });
 

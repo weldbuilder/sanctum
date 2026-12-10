@@ -87,6 +87,7 @@ vi.mock('@openai/codex-sdk', () => ({
 }));
 
 import { codexQuery } from './codex.js';
+import { setOwnServers } from '../consent/tools.js';
 import { ratifyIdentity } from '../identity/ledger.js';
 import { createRequire } from 'node:module';
 
@@ -107,6 +108,7 @@ const drain = async (q: any) => { const out: any[] = []; for await (const m of q
 describe('codex adapter', () => {
   beforeEach(() => {
     h.consentGrants = null; // a fresh consent state: everything on
+    setOwnServers(['sanctum-cc', 'sanctum-workspace']);
     h.identityCfg = { companion_name: 'Hazel', user_name: 'Pat' };
     h.agentHome = makeHome({ 'profile.md': 'Companion: Hazel', 'companion.md': 'I am Hazel.' });
     h.rollingCfg = { enabled: false };
@@ -511,13 +513,13 @@ describe('codex adapter', () => {
       expect(Object.keys(h.exec.params.mcp)).toEqual(['good-one']);
     });
 
-    it('with outside tools off, hands Codex no outside server (Sanctum\'s own, the browser seat and Telegram stay); on, all of them', async () => {
-      const mcpServers = { notes: { command: 'a' }, 'sanctum-workspace': { url: 'http://x' }, browser: { command: 'b' }, 'tg-telegram': { command: 'c' } } as any;
+    it('with outside tools off, hands Codex no outside server (what Sanctum registered and the browser seat stay); on, all of them', async () => {
+      const mcpServers = { notes: { command: 'a' }, 'sanctum-workspace': { url: 'http://x' }, browser: { command: 'b' }, 'tg-telegram': { command: 'c' } } as any; // a server called telegram is an outside one
       await drain(codexQuery({ prompt: 'raw hello', options: sanctumOpts({ mcpServers }) }));
       expect(Object.keys(h.exec.params.mcp).sort()).toEqual(['browser', 'notes', 'sanctum-workspace', 'tg-telegram']);
       h.consentGrants = JSON.stringify([{ grant_id: 'g', capability: 'outside_tools', effect: 'off', granted_at: '2026-11-01T00:00:00Z', expires_at: null }]);
       await drain(codexQuery({ prompt: 'raw hello', options: sanctumOpts({ mcpServers }) }));
-      expect(Object.keys(h.exec.params.mcp).sort()).toEqual(['browser', 'sanctum-workspace', 'tg-telegram']);
+      expect(Object.keys(h.exec.params.mcp).sort()).toEqual(['browser', 'sanctum-workspace']);
     });
 
     it('folds only after the turn has finished', async () => {

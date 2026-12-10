@@ -10,6 +10,7 @@ import {
   CAPABILITIES, check, grant, launchServers, listState, mode, orientationLine, peek, pinNeededForGrant, pinNeededForRevoke, requireCapability, revoke, runLimits, setMode, turnOff,
   ConsentDeniedError, askWouldChange, normalizeWindow, denyHint, denyMessage, onConsentChanged,
 } from './gate.js';
+import { setOwnServers } from './tools.js';
 import { COALESCE_MS, listReceipts, pruneAllReceipts, pruneReceipts, scrubSummary, startReceiptPruning, writeReceipt } from './receipts.js';
 import { openDb } from '../db.js';
 import { enableTenancy } from '../../tenancy/context.js';
@@ -46,10 +47,11 @@ describe('outside_tools, the capability added after the first nine', () => {
     expect(last().outcome).toBe('expired');
   });
   it('launchServers: on, the list is unchanged; off (or Guard with no grant), only Sanctum\'s own and the already-mapped servers are left', () => {
+    setOwnServers(['sanctum-cc', 'sanctum-mind']);
     const servers = { notes: 1, 'sanctum-cc': 2, browser: 3, telegram: 4, 'sanctum-mind': 5 };
     expect(launchServers(servers)).toBe(servers);
     expect(launchServers(undefined)).toBeUndefined();
-    const kept = { 'sanctum-cc': 2, browser: 3, telegram: 4, 'sanctum-mind': 5 };
+    const kept = { 'sanctum-cc': 2, browser: 3, 'sanctum-mind': 5 };
     turnOff('outside_tools');
     expect(launchServers(servers)).toEqual(kept);
     initDb(':memory:');

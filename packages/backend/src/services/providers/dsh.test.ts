@@ -72,6 +72,7 @@ function makeHome(files: Record<string, string>): string {
 }
 import { ratifyIdentity } from '../identity/ledger.js';
 import { dshQuery, claudeToolName, hasFailedExit, resetSealedKeyWarning } from './dsh.js';
+import { setOwnServers } from '../consent/tools.js';
 
 // Raw event streams recorded from a live dsh 0.2.1-alpha.2 run (spike), replayed through the adapter.
 const fixture = (name: string) => realRead(new URL(`./__fixtures__/dsh-spike/${name}.jsonl`, import.meta.url), 'utf-8')
@@ -100,6 +101,7 @@ const goodTurn = () => [
 describe('dsh adapter', () => {
   beforeEach(() => {
     h.consentGrants = null; // a fresh consent state: everything on
+    setOwnServers(['sanctum-cc', 'sanctum-workspace']);
     h.identityCfg = { companion_name: 'Hazel', user_name: 'Pat' };
     h.agentHome = makeHome({ 'profile.md': 'Companion: Hazel', 'companion.md': 'I am Hazel.' });
     h.rollingCfg = { dsh: false };
