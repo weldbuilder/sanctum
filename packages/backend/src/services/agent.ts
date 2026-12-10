@@ -32,7 +32,7 @@ import crypto from 'crypto';
 import { existsSync } from 'fs';
 import { readOwnOrApp, readOwnText, writeThreadFile } from '../tenancy/own-files.js';
 import { homeFramePath, resolveFrameFile } from './frame-file.js';
-import { join, dirname } from 'path';
+import { homeRunOptions } from './home-plugin.js';
 
 /** A finished reply the caller has not let go of yet. Discord asks for this so a reply its gate
  *  withholds is never saved as a companion message, shown on the web, pushed, or handed to memory. */
@@ -855,7 +855,8 @@ export class AgentService {
       // the SDK default (on) and never exposed the switch.
       // Claude's auto-memory follows agent.harness_memory (default off), so it
       // never fights Revien or the person's own memory system for the same job.
-      settings: { autoCompactEnabled: !!cfg.agent.auto_compact, autoMemoryEnabled: !!cfg.agent.harness_memory },
+      // The plugin is an app-owned copy of the home's skills and commands, never the home's own .claude (home-plugin.ts).
+      ...homeRunOptions(st().agentCwd, cfg.server.db_path, cfg.agent),
 
       includePartialMessages: true,
       // Thinking display is driven by the PER-THREAD setting (thread.show_thinking).
@@ -872,8 +873,6 @@ export class AgentService {
       // so the SDK applies its default ('high'). Interactive path only.
       ...(threadEffort && { effort: threadEffort }),
       hooks: createHooks(hookContext),
-      // Plugin: native skill discovery from .claude/skills/
-      plugins: [{ type: 'local' as const, path: join(st().agentCwd, '.claude').replace(/\\/g, '/') }],
       // Explicitly pass MCP servers — SDK isolation mode doesn't auto-discover .mcp.json
       ...(Object.keys(st().mcpServers).length > 0 && { mcpServers: st().mcpServers }),
       // Use ONLY the explicit mcpServers above — ignore the global ~/.claude MCP config.

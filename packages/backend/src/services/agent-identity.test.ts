@@ -79,7 +79,7 @@ vi.mock('../config.js', () => ({
     identity: { companion_name: 'Echo', user_name: 'Pat', timezone: 'UTC', profile_path: '', companion_md_path: '', ledger_dir: h.ledgerDir },
     agent: { cwd: h.home, model: h.model, model_autonomous: h.model, claude_md_path: '', mcp_json_path: '/nonexistent/.mcp.json', system_prompt_file: h.frameFile, app_write: false, auto_compact: false, harness_memory: false },
     command_center: { enabled: false },
-    server: { host: '127.0.0.1', port: 1 },
+    server: { host: '127.0.0.1', port: 1, db_path: join(h.home, 'data', 'sanctum.db') },
     hooks: {},
   }),
   internalBaseUrl: () => 'http://127.0.0.1:1',
