@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PermissionsSection, type Receipt } from './PermissionsSection';
 import type { CapabilityRow, ConsentSnapshot } from './permissionsState';
 
-const CAPS = ['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out'];
+const CAPS = ['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out', 'outside_tools'];
 const rows = (o: Record<string, Partial<CapabilityRow>> = {}): CapabilityRow[] => CAPS.map(c => ({
   capability: c, label: `label of ${c}`, state: 'on', allow: true, grant_id: null, expires_at: null, note: null, source: 'default', ...o[c],
 }));

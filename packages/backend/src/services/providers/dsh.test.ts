@@ -16,6 +16,7 @@ const h = vi.hoisted(() => ({
   agentHome: '' as string,
   identityCfg: { companion_name: 'Hazel', user_name: 'Pat' } as any,
   limits: { calls: [] as any[], sandbox: null as null | string },
+  consentGrants: null as string | null,
 }));
 
 vi.mock('../../config.js', () => ({
@@ -35,9 +36,12 @@ vi.mock('../rolling-context.js', () => ({
   }),
 }));
 // The consent gate's run flags (gate.test.ts runs the real thing): here only that dsh asks it and launches in the sandbox it answers.
-vi.mock('../consent/gate.js', () => ({
+vi.mock('../consent/gate.js', async (orig) => ({
+  ...(await orig<typeof import('../consent/gate.js')>()), // launchServers is the real one, reading the real (in-memory) consent state
   runLimits: (cfg: any, ctx: any) => { h.limits.calls.push({ cfg, ctx }); return { sandboxMode: h.limits.sandbox ?? cfg.sandboxMode, networkAccess: cfg.networkAccess, additionalDirectories: [], restricted: [] }; },
 }));
+// The consent state is what the real gate reads: only the grants are faked here, so launchServers below is the real one.
+vi.mock('../db.js', async (orig) => { const real = await orig<typeof import('../db.js')>(); return { ...real, getConfig: (k: string) => (k === 'consent.grants' ? h.consentGrants : k === 'consent.mode' ? null : real.getConfig(k)) }; });
 vi.mock('../mind-client.js', () => ({ mindRecallBlock: async (q: string) => { h.mindCalls.push(q); return h.mind; } }));
 vi.mock('../revien.js', () => ({
   MEMORY_HEADER: '[Memory]',
@@ -68,6 +72,7 @@ function makeHome(files: Record<string, string>): string {
 }
 import { ratifyIdentity } from '../identity/ledger.js';
 import { dshQuery, claudeToolName, hasFailedExit, resetSealedKeyWarning } from './dsh.js';
+import { setOwnServers } from '../consent/tools.js';
 
 // Raw event streams recorded from a live dsh 0.2.1-alpha.2 run (spike), replayed through the adapter.
 const fixture = (name: string) => realRead(new URL(`./__fixtures__/dsh-spike/${name}.jsonl`, import.meta.url), 'utf-8')
@@ -95,6 +100,8 @@ const goodTurn = () => [
 
 describe('dsh adapter', () => {
   beforeEach(() => {
+    h.consentGrants = null; // a fresh consent state: everything on
+    setOwnServers(['sanctum-cc', 'sanctum-workspace']);
     h.identityCfg = { companion_name: 'Hazel', user_name: 'Pat' };
     h.agentHome = makeHome({ 'profile.md': 'Companion: Hazel', 'companion.md': 'I am Hazel.' });
     h.rollingCfg = { dsh: false };
@@ -326,6 +333,15 @@ describe('dsh adapter', () => {
     expect(h.exec.params.prompt).toBe('again');
     expect(h.exec.params.ephemeral).toBe(false);
     expect(h.exec.params.sessionId).toBe('session-1');
+  });
+
+  it('with outside tools off, hands dsh no outside server (Sanctum\'s own stays); on, all of them', async () => {
+    const mcpServers = { notes: { command: 'a' }, 'sanctum-cc': { url: 'http://x' } } as any;
+    await drain(dshQuery({ prompt: 'hi', options: { mcpServers } as any }));
+    expect(Object.keys(h.exec.params.mcp)).toEqual(['notes', 'sanctum-cc']);
+    h.consentGrants = JSON.stringify([{ grant_id: 'g', capability: 'outside_tools', effect: 'off', granted_at: '2026-11-01T00:00:00Z', expires_at: null }]);
+    await drain(dshQuery({ prompt: 'hi', options: { mcpServers } as any }));
+    expect(Object.keys(h.exec.params.mcp)).toEqual(['sanctum-cc']);
   });
 
   it('ignores model ids from the Claude side and maps mcp servers through', async () => {
