@@ -21,8 +21,8 @@ function safeService(service) {
 export function createFileCredentialAdapter({
   service = process.env.SPOTIFY_KEYCHAIN_SERVICE || 'spotify-local-first-connector',
   directory = process.env.SPOTIFY_CREDENTIAL_DIR || join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), safeService(service)),
-  storagePath = join(directory, 'credentials.json'),
 } = {}) {
+  const storagePath = join(directory, 'credentials.json');
   async function readStore() {
     let info;
     try { info = await stat(storagePath); }
