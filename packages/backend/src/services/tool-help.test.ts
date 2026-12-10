@@ -63,6 +63,14 @@ describe('tool help', () => {
     expect(topicHelp(o, 'browser')).not.toContain('browser,');
   });
 
+  it('the plugin topic explains the door; with a plugin topic in the index the short list points at it', () => {
+    const t = topicHelp(o, 'plugin');
+    for (const v of ['res plugin <id> GET /path', 'POST|PUT|PATCH|DELETE', "plugin's internal routes", 'app-write']) expect(t).toContain(v);
+    expect(shortToolList(o)).not.toContain('plugin <id>');
+    const p = shortToolList({ ...o, pluginHelp: { hello: 'hello: example plugin.' } });
+    expect(p).toMatch(/res plugin <id> .*help plugin/);
+  });
+
   it('plugin topics are one line each in the index and servable by id; no plugins changes nothing', () => {
     const p = { ...o, pluginHelp: { hello: 'hello: example plugin.\nSecond line.', other: 'x'.repeat(200) } };
     const s = shortToolList(p);
