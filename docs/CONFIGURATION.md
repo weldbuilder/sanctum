@@ -576,7 +576,7 @@ A half-set block (a provider and mode but no model, endpoint or key) logs one wa
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Master switch for all autonomous ("wake") activity. |
+| `enabled` | `true` | Master switch for all autonomous ("wake") activity. Off also keeps the house outlook author from starting (its first run is a minute after start, then every 3 hours), so the hearth on Home changes only when you refresh it. Applies at the next start. |
 | `wake_prompts_path` | `./prompts/wake.md` | Legacy single wake-prompt file (migrated automatically to the per-type files below on first boot). |
 | `wake_prompts_dir` | `./prompts/wakes` | The real source: per-type wake prompts (`morning.md`, `midday.md`, `evening.md`, etc.). |
 | `schedules` | `{}` | A map of `wakeType → cron expression`, to add or override scheduled wakes. |

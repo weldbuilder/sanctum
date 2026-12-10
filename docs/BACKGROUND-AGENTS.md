@@ -49,7 +49,7 @@ This is what fills in the **hearth / House Outlook** you see when you "walk into
 
 **Where its output goes.** Three rows in the live settings table — `outlook_presence`, `outlook_topics`, and `outlook_needsYou` — which the House Outlook reads and displays. Nothing is posted into your conversation; it just updates the hearth.
 
-**Its schedule.** Every **3 hours**, on its own self-managing timer (not the orchestrator's). The first run happens about **60 seconds** after the server boots. If a run fails, it waits **15 minutes** before trying again rather than hammering. It also steps aside if you're mid-conversation and picks up on the next cycle.
+**Its schedule.** Every **3 hours**, on its own self-managing timer (not the orchestrator's). The first run happens about **60 seconds** after the server boots. With the scheduler off (`orchestrator.enabled: false`) it does not start at all; the refresh below still works. If a run fails, it waits **15 minutes** before trying again rather than hammering. It also steps aside if you're mid-conversation and picks up on the next cycle.
 
 **Which model it uses.** The summarizer's: `agent.summarizer.provider` and `agent.summarizer.model`, defaulting to your chat model. The outlook is the companion's own, in the first person, to you, and the block that carries it into orientation says so ("your own outlook, as you wrote it").
 
@@ -222,7 +222,7 @@ To edit *what it says* at each rung, edit the matching `failsafe_*.md` file (or 
 | Thing | Default | Turn it on/off | Edit its prompt |
 |---|---|---|---|
 | **Scribe** (daily summary) | **on** | settings key `digest.enabled` (advanced) | "Daily digest" in `prompts/summarizer-own-voice.md` (+ format in `digest.ts`) |
-| **Outlook Author** (hearth) | **on** | always-on; force a refresh via `/api/outlook/reauthor` | "House outlook" in `prompts/summarizer-own-voice.md` (+ JSON shape in `outlook-author.ts`) |
+| **Outlook Author** (hearth) | **on** | follows `orchestrator.enabled` (off: it does not start); force a refresh via `/api/outlook/reauthor` | "House outlook" in `prompts/summarizer-own-voice.md` (+ JSON shape in `outlook-author.ts`) |
 | **Daily Handoff** (midnight carry) | **off** | Settings → Rhythm → *Daily handoff* toggle | "Daily handoff" in `prompts/summarizer-own-voice.md` (+ JSON shape in `handoff.ts`) |
 | **Morning/Midday/Evening** check-ins | **on** | Settings → Rhythm (toggle each) | `prompts/wakes/*.md` or the Wake Types editor |
 | **Custom routines** | — | Settings *new schedule*, or `res routine create` | its `prompts/wakes/*.md` file / Wake Types editor |
