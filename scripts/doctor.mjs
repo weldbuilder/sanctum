@@ -479,7 +479,7 @@ function checkProcess(r, root, ctx, nodeVersion) {
 }
 
 /** The consent gate's capabilities (packages/backend/src/services/consent/gate.ts CAPABILITIES; a test keeps the two lists equal). */
-export const CONSENT_CAPABILITIES = Object.freeze(['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out']);
+export const CONSENT_CAPABILITIES = Object.freeze(['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out', 'outside_tools']);
 
 /** One INFO line: the consent gate's mode and anything off (Settings → Permissions; docs/CONFIGURATION.md, "Permissions and the consent gate").
  *  Read straight from the database, read-only; a database that does not exist yet, or cannot be read, is the default (Open, nothing off). */

@@ -163,7 +163,7 @@ switch (cmd) {
   // A capability ask is the way to a window for something the consent gate has off: approving the card creates the grant.
   // No window named = 60 minutes. "on" (leave it on, no end) only when it is said.
   case 'ask': {
-    const CAPS = ['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out'];
+    const CAPS = ['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out', 'outside_tools'];
     const rest = [];
     let capability, windowArg;
     for (let i = 0; i < args.length; i++) {

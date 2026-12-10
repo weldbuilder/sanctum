@@ -3,6 +3,12 @@
 - The `library` plugin now takes `.epub` books (up to 30 MB) as well as `.txt` and `.md`. EPUB needs **Python 3 on the machine** (`python3`, `python`, or `py -3` on Windows; standard library only, nothing to install). Without it, an EPUB is refused with a sentence and text books work as before. PDF is not supported.
 - The text of an EPUB is read by a script in the plugin folder, `plugins/library/parse-ebook.py`, with limits on time (30 seconds), size and entries, and on Linux on memory (512 MB; macOS does not enforce that limit and Windows has none). This reader leaves out pictures, shows footnote marks as plain numbers after the word, sets tables as lines of text, shows a file that holds several chapters as one, and in a nested table of contents may label a chapter with its part's name. In person mode the plugin's digest changes, so ratify it again.
 
+# A permission for outside tools
+
+- Tools from the servers you list in `.mcp.json` (every entry except the Mind's own and the browser seat, whatever it is called) used to run with no receipt and no switch. They now have one: **Outside tools**, a row in Settings, Permissions, like the others. It is on by default, so nothing changes until you turn it off or put the app in Guard mode; an older install gains the row at the next start with no step from you.
+- On Claude every outside tool call leaves a receipt (the tool and the argument names, never the values), and with the switch off the servers are not started. Codex and dsh talk to those servers themselves, so the app cannot stop single calls: with the switch off they are not given your servers at all (from their next turn); with it on, dsh's calls are recorded after they ran and Codex's are not receipted. Servers in Codex's own `~/.codex/config.toml` are outside this switch. docs/CONFIGURATION.md, "Permissions and the consent gate", has the table.
+- Your companion can ask for a window with `res ask outside_tools 30`.
+
 Nothing to edit.
 
 # The companion's door into plugins
