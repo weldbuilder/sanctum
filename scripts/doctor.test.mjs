@@ -104,6 +104,20 @@ describe('doctor: identity blanks', () => {
   });
 });
 
+describe('doctor: the home\'s .claude', () => {
+  it('what a Claude run no longer gets from there is a WARN naming it; skills and commands are not', () => {
+    const root = app();
+    try {
+      put(path.join(root, 'home', '.claude', 'skills', 's', 'SKILL.md'), 'x\n', 0o644);
+      put(path.join(root, 'home', '.claude', 'commands', 'c.md'), 'x\n', 0o644);
+      expect(lines(go(root), 'WARN').find((c) => c.check === 'home .claude')).toBeUndefined();
+      put(path.join(root, 'home', '.claude', 'hooks', 'hooks.json'), '{}\n', 0o644);
+      put(path.join(root, 'home', '.claude', 'agents', 'a.md'), 'x\n', 0o644);
+      expect(lines(go(root), 'WARN').find((c) => c.check === 'home .claude')?.message).toBe(`${path.join(root, 'home', '.claude')} holds agents, hooks: ignored. A Claude run gets only skills/ and commands/ from there, as text (UPGRADE.md).`);
+    } finally { cleanup(root); }
+  });
+});
+
 describe('doctor: what fails', () => {
   it.skipIf(!posix)('a world-readable tenant .env is a FAIL naming the path and mode, and never the key', () => {
     const root = app();

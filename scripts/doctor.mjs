@@ -19,7 +19,7 @@ import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { AUTH_KEY_IGNORED_LINE, authKeyIgnored, identityPlaceholders } from './setup-lib.mjs';
+import { AUTH_KEY_IGNORED_LINE, authKeyIgnored, identityPlaceholders, ignoredInHomeClaude } from './setup-lib.mjs';
 import { readAuthMode } from './setup-discord.mjs';
 import { ownReadFile, tenantFilesProblem } from './own-files-lib.mjs';
 import {
@@ -129,6 +129,14 @@ function identityBlanksLine(r, label, home) {
   r.warn(`${label}identity`, `${join(home, 'identity')} still has ${blanks.length} blank${blanks.length === 1 ? '' : 's'} to fill in (${shown}${blanks.length > 3 ? ', ...' : ''}); the companion reads them as they are. Edit the files in Settings, You & them.`);
 }
 
+/** What the home's .claude holds that a Claude run no longer gets (the app names it once at the first run too). */
+function homeClaudeLine(r, label, home) {
+  let names;
+  try { names = readdirSync(join(home, '.claude')); } catch { return; }
+  const ignored = ignoredInHomeClaude(names);
+  if (ignored.length) r.warn(`${label}home .claude`, `${join(home, '.claude')} holds ${ignored.join(', ')}: ignored. A Claude run gets only skills/ and commands/ from there, as text (UPGRADE.md).`);
+}
+
 /** The Claude frame line, shared by the process and each tenant. `provider` decides whether a missing frame is worth a WARN. */
 function frameCheck(r, label, cwd, configured, provider) {
   const found = frameResolution(cwd, configured);
@@ -200,7 +208,7 @@ function checkConfig(r, root, env) {
 
   if (statOrNull(cwd)?.isDirectory()) r.ok('agent.cwd', `the companion home ${cwd} exists.`);
   else r.warn('agent.cwd', `the companion home ${cwd} does not exist${statOrNull(cwd) ? ' (it is not a folder)' : ''}.`);
-  if (statOrNull(cwd)?.isDirectory()) identityBlanksLine(r, '', cwd);
+  if (statOrNull(cwd)?.isDirectory()) { identityBlanksLine(r, '', cwd); homeClaudeLine(r, '', cwd); }
   // Files that ship with the app: a named one that is missing is a broken path (a base prompt the home has its own copy of is fine).
   for (const [key, provider] of [['agent.dsh.base_instructions_file', 'dsh'], ['agent.codex.base_instructions_file', 'codex'], ['agent.rolling.summarizer_instructions_file', null], ['orchestrator.wake_prompts_path', null], ['orchestrator.wake_prompts_dir', null]]) {
     if (dig(file, key) === '') { r.ok(key, 'is "": the stock prompt is used.'); continue; }
@@ -418,7 +426,7 @@ function checkOneTenant(r, { id, dir, root, block, base, household, ctx, checked
         const there = !!statOrNull(join(home, sub))?.isDirectory();
         note(there ? 'ok' : 'warn', `home ${sub}/`, `${join(home, sub)} ${there ? 'exists' : 'does not exist'}.`);
       }
-      if (checked) identityBlanksLine(r, label, home);
+      if (checked) { identityBlanksLine(r, label, home); homeClaudeLine(r, label, home); }
       for (const name of HOME_CONFIG_FILES) if (!existsSync(join(home, 'config', name))) note('warn', `home config/${name}`, `${join(home, 'config', name)} does not exist: a harness that uses it falls back to the shipped copy.`);
     }
     // The frame as this tenant's app would see it: its own key, else the home's copy.
