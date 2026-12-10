@@ -34,7 +34,7 @@ describe('outside_tools, the capability added after the first nine', () => {
   it('a database from before it gains it on, with its other settings untouched', () => {
     const old = [{ grant_id: 'a', capability: 'shell', effect: 'off', granted_at: '2026-11-01T00:00:00Z', expires_at: null }];
     setConfig('consent.grants', JSON.stringify(old));
-    expect(listState().capabilities.find((c) => c.capability === 'outside_tools')).toMatchObject({ allow: true, state: 'on', source: 'default', label: 'Outside tools (from servers you added in .mcp.json)' });
+    expect(listState().capabilities.find((c) => c.capability === 'outside_tools')).toMatchObject({ allow: true, state: 'on', source: 'default', label: 'Outside tools (.mcp.json servers)' });
     expect(peek('shell').allow).toBe(false);
     expect(JSON.parse(getConfig('consent.grants')!)).toEqual(old);
   });

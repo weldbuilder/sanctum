@@ -38,7 +38,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   google_write: 'Google writes (Gmail drafts, Calendar, Tasks, Docs, Sheets, YouTube)',
   self_code_edit: "Editing Sanctum's own code",
   voice_out: 'Voice notes (spends credit)',
-  outside_tools: 'Outside tools (from servers you added in .mcp.json)',
+  outside_tools: 'Outside tools (.mcp.json servers)',
 };
 
 /** The name a sentence uses ("Shell access is turned off"). */
