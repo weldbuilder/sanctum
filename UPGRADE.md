@@ -1,7 +1,7 @@
 # The Library reads EPUB books
 
 - The `library` plugin now takes `.epub` books (up to 30 MB) as well as `.txt` and `.md`. EPUB needs **Python 3 on the machine** (`python3`, `python`, or `py -3` on Windows; standard library only, nothing to install). Without it, an EPUB is refused with a sentence and text books work as before. PDF is not supported.
-- The text of an EPUB is read by a script in the plugin folder, `plugins/library/parse-ebook.py`, with limits on time (30 seconds), size and entries, and on Linux and macOS on memory (512 MB; Windows has only the 30 seconds). This reader leaves out pictures, shows footnote marks as plain numbers after the word, sets tables as lines of text, shows a file that holds several chapters as one, and in a nested table of contents may label a chapter with its part's name. In person mode the plugin's digest changes, so ratify it again.
+- The text of an EPUB is read by a script in the plugin folder, `plugins/library/parse-ebook.py`, with limits on time (30 seconds), size and entries, and on Linux on memory (512 MB; macOS does not enforce that limit and Windows has none). This reader leaves out pictures, shows footnote marks as plain numbers after the word, sets tables as lines of text, shows a file that holds several chapters as one, and in a nested table of contents may label a chapter with its part's name. In person mode the plugin's digest changes, so ratify it again.
 
 Nothing to edit.
 

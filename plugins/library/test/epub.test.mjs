@@ -246,7 +246,7 @@ describe('the text of a chapter', () => {
     const started = performance.now();
     const dir = freshDir();
     const stored = await ingest(dir, chapterPages({
-      c1: Buffer.concat([Buffer.from('<html><head><meta charset="iso-8859-1"/></head><body><p>Caf'), Buffer.from([0xe9]), Buffer.from('</p></body></html>')]),
+      c1: Buffer.concat([Buffer.from('<html><head><meta charset="ISO_8859-1"/></head><body><p>Caf'), Buffer.from([0xe9]), Buffer.from('</p></body></html>')]),
       c2: page(`<p>${text.repeat(Math.ceil(3 * 1024 * 1024 / text.length))}</p>`, '<meta charset="punycode"/>'),
       c3: page(`<p>${text}</p>`, '<meta charset="hex"/>'),
     }));
@@ -264,16 +264,18 @@ describe('the text of a chapter', () => {
       c3: page('<p>Before the title.</p><h1>The Lamp Room</h1><p>Lit.</p>'),
     }));
     expect(await paragraphsOf(dir, stored, 0)).toEqual(['Echo knocked.', 'The Door', 'Sam answered.']);
-    expect(await paragraphsOf(dir, stored, 1)).toEqual(['Down.']);
+    // A heading longer than the title stays: leaving it out would lose words ("In The End" under "The End") that are shown nowhere else.
+    expect(await paragraphsOf(dir, stored, 1)).toEqual(['Chapter 2 The Stair', 'Down.']);
     expect(await paragraphsOf(dir, stored, 2)).toEqual(['Before the title.', 'The Lamp Room', 'Lit.']);
   });
 
   needsPython('keeps the only heading of a chapter that has nothing else, and a heading that is not the title', async () => {
     const dir = freshDir();
-    const stored = await ingest(dir, chapterPages({ c1: page('<h1>The Door</h1>'), c2: page('<h1>Another name</h1><p>Down.</p>') }));
+    const stored = await ingest(dir, chapterPages({ c1: page('<h1>The Door</h1>'), c2: page('<h1>Another name</h1><p>Down.</p>'), c3: page('<h1>Lamp Room</h1><p>Lit.</p>') }));
     expect(stored.chapterCount).toBe(3);
     expect(await paragraphsOf(dir, stored, 0)).toEqual(['The Door']);
     expect(await paragraphsOf(dir, stored, 1)).toEqual(['Another name', 'Down.']);
+    expect(await paragraphsOf(dir, stored, 2)).toEqual(['Lit.']); // the title "The Lamp Room" already holds this heading in full
   });
 });
 

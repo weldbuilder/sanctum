@@ -2,6 +2,7 @@
 """Extract plain reading text from an EPUB, with no third-party Python packages."""
 
 import argparse
+import codecs
 from html.parser import HTMLParser
 import json
 import posixpath
@@ -21,8 +22,12 @@ MEMORY_LIMIT = 512 * 1024 * 1024
 CPU_LIMIT = 35  # seconds, a little over the 30 second wall clock the server allows, so an orphaned child ends by itself
 # XML may declare nothing but a plain DOCTYPE line: an internal subset can define entities or attribute defaults that multiply into gigabytes.
 DECLARATIONS = re.compile(rb"<!(?:ENTITY|ATTLIST|ELEMENT|NOTATION)|<!DOCTYPE[^>]*\[")
-# The text encodings a book may name for itself; anything else is read as UTF-8, so no slow or odd codec (punycode, idna, zip) ever runs.
-ENCODINGS = re.compile(r"utf-?8|utf-?16(?:-?[bl]e)?|us-ascii|ascii|latin-?1|iso-?8859-\d+|(?:windows-|cp)125\d|gbk|gb2312|gb18030|big5|shift_jis|euc-jp|euc-kr", re.I)
+# The text encodings a book may name for itself, by Python's own name for each, so every spelling of one is read (SJIS, cp932, Shift_JIS).
+# Anything else is read as UTF-8, so no slow or odd codec (punycode, idna, zip) ever runs.
+ENCODINGS = {"utf-8", "utf-16", "utf-16-le", "utf-16-be", "ascii", "iso8859-1", "cp1250", "cp1251", "cp1252", "cp1253", "cp1254", "cp1255",
+             "cp1256", "cp1257", "cp1258", "mac-roman", "koi8-r", "koi8-u", "cp866", "cp874", "tis-620", "gbk", "gb2312", "gb18030", "big5",
+             "shift_jis", "cp932", "euc_jp", "iso2022_jp", "euc_kr", "cp949"}
+ENCODINGS.update(f"iso8859-{number}" for number in range(2, 17))
 HTML_EXTENSIONS = (".xhtml", ".html", ".htm")
 BLOCKS = {"p", "div", "blockquote", "li", "section", "article", "pre", "dt", "dd", "tr"}
 BLOCKS.update(f"h{number}" for number in range(1, 7))
@@ -70,7 +75,8 @@ def child(element, name):
 
 
 def repeats(heading, title):
-    return heading == title or title.endswith(" " + heading) or heading.endswith(" " + title)
+    # Only a heading the title already holds in full is left out: "The Door" under "Chapter 1 The Door". A longer heading would lose its extra words.
+    return heading == title or title.endswith(" " + heading)
 
 
 def element_text(element):
@@ -168,12 +174,12 @@ def decode_html(data):
         return data.decode("utf-16", errors="replace")
     encoding = re.search(rb"""(?:encoding|charset)\s*=\s*["']?([\w-]+)""", data[:1024], re.I)
     if encoding:
-        name = encoding[1].decode("ascii")
-        if ENCODINGS.fullmatch(name):
-            try:
-                return data.decode(name, errors="replace")
-            except LookupError:
-                pass
+        try:
+            name = codecs.lookup(encoding[1].decode("ascii")).name
+        except LookupError:
+            name = None
+        if name in ENCODINGS:
+            return data.decode(name, errors="replace")
     return data.decode("utf-8-sig", errors="replace")
 
 
