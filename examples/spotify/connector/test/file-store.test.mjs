@@ -14,7 +14,7 @@ const posix = process.platform === 'win32' ? { skip: 'file modes are a POSIX mat
 
 async function withFolder(run) {
   const root = await mkdtemp(join(tmpdir(), 'spotify-file-store-'));
-  try { await run(join(root, 'creds'), root); } finally { await rm(root, { recursive: true, force: true }); }
+  try { return await run(join(root, 'creds'), root); } finally { await rm(root, { recursive: true, force: true }); }
 }
 
 test('values round-trip through one file and readConfig returns all four', posix, () => withFolder(async (directory) => {
@@ -125,7 +125,10 @@ test('a named pipe at the path is refused at once instead of hanging the read', 
   try { await assert.rejects(() => store.readConfig(), /not a regular file/); } finally { clearTimeout(slow); }
 }));
 
-test('a file owned by another user is refused', { skip: process.getuid?.() === 0 ? false : 'needs root to hand a file to another user' }, () => withFolder(async (directory) => {
+// Handing a file to another user needs real root: a user namespace (some CI sandboxes) has no other user to hand it to.
+const canHandOver = process.getuid?.() === 0 && await withFolder(async (_, root) => chown(root, 65534, 65534).then(() => true, () => false));
+
+test('a file owned by another user is refused', { skip: canHandOver ? false : 'needs root able to hand a file to another user' }, () => withFolder(async (directory) => {
   const store = createFileCredentialAdapter({ directory });
   await store.set('client-id', 'id-1');
   await chown(store.storagePath, 65534, 65534);
