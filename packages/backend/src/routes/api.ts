@@ -116,6 +116,7 @@ import { imagesRouter, imageGenerateHandler } from './imagegen.js';
 import { stickersRouter } from './stickers.js';
 import { referencesRouter } from './references.js';
 import { screeningRouter, screeningInternalRouter } from './screening.js';
+import { storyShelfInternalRouter, storyShelfRouter } from './story-shelf.js';
 import { setupStatusRouter } from './setup-status.js';
 import { clientErrorsRouter } from './client-errors.js';
 import { imagegenOffered, imagegenStatusReason } from '../services/imagegen/index.js';
@@ -370,6 +371,9 @@ router.post('/internal/meal', internalOnly, appWriteGate, (req, res) => {
     res.status(500).json({ error: 'Meal log failed' });
   }
 });
+
+// The Story Shelf, the companion's door (`res shelf ...`; writes behind the app-write gate inside the router).
+router.use('/internal/shelf', internalOnly, storyShelfInternalRouter);
 
 // ── Tool help, for `res help [topic]` ───────────────────────────────────────
 router.get('/internal/help', internalOnly, (req, res) => {
@@ -1753,6 +1757,8 @@ router.use('/stickers', stickersRouter);
 router.use('/references', referencesRouter);
 // The Screening Room, the person's door (GET /screening, POST /screening/load, POST /screening/clock, DELETE /screening).
 router.use('/screening', screeningRouter);
+// The Story Shelf, the person's door (the phone's Shelf app).
+router.use('/story-shelf', storyShelfRouter);
 router.use('/setup-status', setupStatusRouter);
 // A screen that hit a problem tells the log which one (one line, no stack beyond 20 lines).
 router.use('/client-errors', clientErrorsRouter);

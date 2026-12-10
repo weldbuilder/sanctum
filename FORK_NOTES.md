@@ -54,6 +54,7 @@ three-layer files are. (Claude gets the same harness text as its frame,
 - `services/plugins.ts`, `App.tsx`, `components/PluginFrame.tsx` — a plugin's `ui/` folder is served at `/plugins/<id>/ui/` (signed-in session only, ratified copy in person trust) and shown as a tab with the page in a sandboxed frame; rooms layout only.
 - `README.md` — the setup guide. Upstream's README is at `docs/RESONANT.md`.
 - `services/screening.ts`, `services/subtitles.ts`, `routes/screening.ts`, `migrations/007_screenings.sql`, `res screening`, the phone's Screening app — the Screening Room, carried from Aerie: a pasted or uploaded SRT/VTT, a clock held as arithmetic, and companion reads (`sceneAt`, `sceneSince`) that clamp to the clock in code. One screening at a time; no subtitle fetch, check-ins, media follow or video room.
+- `services/story-shelf-db.ts`, `services/story-shelf.ts`, `routes/story-shelf.ts`, `migrations/008_story_shelf.sql`, the phone's `StoryShelfApp.tsx` — the Story Shelf, carried from Aerie (slice 1: books, scenes, moves, finishing). A page turn is one `processMessage` turn in the archived "The Story Shelf" thread, queued by the agent's own queue; a turn that comes back without a scene leaves a sentence on the book and an Ask again. The companion writes with `res shelf ...` (`/api/internal/shelf`), not curl.
 
 ## Rolling context
 

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { migrateAppIds, APPS, trimTrailingEmpty, drawerColumnsOf, seedLayoutFrom } from './apps';
 
 test('the registry holds the apps this build carries, and Messages is on the dock', () => {
-  assert.deepEqual(APPS.map((a) => a.id), ['messages', 'settings', 'games', 'screening']);
+  assert.deepEqual(APPS.map((a) => a.id), ['messages', 'settings', 'games', 'screening', 'shelf']);
   assert.ok(APPS.find((a) => a.id === 'messages')?.dock);
 });
 

@@ -222,6 +222,32 @@ switch (cmd) {
     break;
   }
 
+  // The Story Shelf (res help shelf). Long text travels in a JSON file the companion writes first.
+  // res shelf [list]                    the shelf: every book and what it is waiting on
+  // res shelf read BOOK_ID              one book whole: its bible and every page
+  // res shelf add FILE.json             shelve a book: {"title", "genre", "bible", "blurb"?}
+  // res shelf scene BOOK_ID FILE.json   write a scene: {"text", "choices"?: ["label", ...]}
+  // res shelf finish BOOK_ID            finish a book
+  case 'shelf': {
+    const [sub, a, b] = args;
+    const json = (file) => {
+      try {
+        const value = JSON.parse(readFileSync(file, 'utf8'));
+        if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+        throw new Error('it must hold a JSON object ({ ... })');
+      } catch (e) { console.error(`Could not read JSON from ${file}: ${e.message}`); process.exitCode = 2; return null; }
+    };
+    const book = (id) => `shelf/books/${encodeURIComponent(id)}`;
+    let body;
+    if (!sub || sub === 'list') await get('shelf');
+    else if (sub === 'read' && a) await get(book(a));
+    else if (sub === 'add' && a) { if ((body = json(a))) await post('shelf/books', body); }
+    else if (sub === 'scene' && a && b) { if ((body = json(b))) await post(`${book(a)}/scene`, body); }
+    else if (sub === 'finish' && a) await post(`${book(a)}/finish`, {});
+    else { console.error('Usage: res shelf [list] | read BOOK_ID | add FILE.json | scene BOOK_ID FILE.json | finish BOOK_ID'); process.exitCode = 2; }
+    break;
+  }
+
   // res meal [now|HH:MM|2pm] [note...]   log a meal at that time (default now)
   // res meal undo                         scratch today's latest meal
   case 'meal': {
@@ -646,7 +672,7 @@ switch (cmd) {
 
   default:
     console.log('res — Sanctum internal API CLI');
-    console.log('Commands: help, ask, meal, screening, cc, share, canvas, voice, routine (schedule), pulse, failsafe, timer, touch, impulse, watch, search, backfill, context, orb, note, face, tg');
+    console.log('Commands: help, ask, meal, screening, shelf, cc, share, canvas, voice, routine (schedule), pulse, failsafe, timer, touch, impulse, watch, search, backfill, context, orb, note, face, tg');
     break;
 }
 

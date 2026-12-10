@@ -1,5 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
-// Modified for Sanctum, 2026: phone layout step one.
+// Modified for Sanctum, 2026: phone layout step one, shelf.
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { isBackSwipe } from './lib/edge-swipe';
 import { runBackHandler } from './lib/back-stack';
@@ -21,6 +21,7 @@ import { LockScreen } from './components/LockScreen';
 import { HomeScreen } from './components/HomeScreen';
 import { GamesApp } from './components/GamesApp';
 import { ScreeningApp } from './components/ScreeningApp';
+import { StoryShelfApp } from './components/StoryShelfApp';
 import { ThreadSwitcher } from './components/ThreadSwitcher';
 import { AppDrawer } from './components/AppDrawer';
 import { APPS, DOCK_APPS, drawerColumnsOf, migrateAppIds, type AppDef } from './lib/apps';
@@ -161,7 +162,7 @@ function AppBackground({ theme }: { theme: AppTheme }) {
   return null;
 }
 
-export type OsScreen = 'locked' | 'home' | 'appdrawer' | 'messages' | 'games' | 'screening';
+export type OsScreen = 'locked' | 'home' | 'appdrawer' | 'messages' | 'games' | 'screening' | 'shelf';
 
 const reportSearchJump = searchJumpReporter((body) => {
   void apiFetch('/api/client-errors', {
@@ -1372,6 +1373,14 @@ export default function App() {
         {osState === 'screening' && (
           <ScreeningApp
             key="screening"
+            onClose={closeApp}
+            themeConfig={activeTheme}
+            themeMode={theme.mode}
+          />
+        )}
+        {osState === 'shelf' && (
+          <StoryShelfApp
+            key="shelf"
             onClose={closeApp}
             themeConfig={activeTheme}
             themeMode={theme.mode}
