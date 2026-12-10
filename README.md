@@ -166,6 +166,8 @@ time; setup switches the others off.
   terminal.
 - **Hide what you don't use.** **Settings → Look → What shows** has one switch per room.
   Nothing hides on its own.
+- **The Story Shelf** in the Custom layout: choose-your-own-path books they write and you read, one move a page,
+  each book keeping its place ([docs/CONFIGURATION.md, "The Story Shelf"](docs/CONFIGURATION.md#the-story-shelf-custom-layout)).
 - **The only thing the app sends out on its own** is one update check every six hours.
   Turn it off with `updates.check: false` in `sanctum.yaml`.
 

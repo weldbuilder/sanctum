@@ -96,6 +96,10 @@ export function openDb(dbPath: string): Database.Database {
   const screeningsMigrationPath = join(__dirname, '../../migrations/007_screenings.sql');
   if (existsSync(screeningsMigrationPath)) db.exec(readFileSync(screeningsMigrationPath, 'utf-8'));
 
+  // The Story Shelf's books and pages (services/story-shelf-db.ts).
+  const storyShelfMigrationPath = join(__dirname, '../../migrations/008_story_shelf.sql');
+  if (existsSync(storyShelfMigrationPath)) db.exec(readFileSync(storyShelfMigrationPath, 'utf-8'));
+
   // Insert default config if not exists
   const stmt = db.prepare('INSERT OR IGNORE INTO config (key, value) VALUES (?, ?)');
   stmt.run('dnd_start', '23:00');

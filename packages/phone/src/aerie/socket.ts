@@ -446,6 +446,15 @@ function handleMessage(event: MessageEvent): void {
       setState({ presence: msg.status });
       break;
 
+    // The Story Shelf changed: a book was shelved, a page written or taken, or a
+    // page turn started or ended. An open Shelf app re-reads the shelf, and the
+    // open book when it is the one named.
+    case 'story_update':
+      window.dispatchEvent(new CustomEvent('aerie:story-update', {
+        detail: { bookId: msg.bookId },
+      }));
+      break;
+
     case 'statuses':
       setState({
         statuses: {

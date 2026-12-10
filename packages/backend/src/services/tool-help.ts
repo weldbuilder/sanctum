@@ -4,6 +4,7 @@
 //    per message was the price of knowing the tools exist);
 //  - the FULL reference, by topic, behind `res help <topic>` and in the
 //    first message of a resumed session.
+import { STORY_LIMITS } from '@sanctum/shared';
 import { CC_TOOL_NAMES } from '../routes/cc-mcp.js';
 import { TOOL_TOPICS, type ToolTopic } from './tool-topics.js';
 
@@ -171,6 +172,17 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       '  --with draws from named reference images (up to four); --self draws you from the references marked as yours.',
       '  Prints one line when done. On Claude the same thing is the generate_image tool. Do not re-send or describe the file.',
     ] : [],
+    shelf: [
+      `STORY SHELF (choose-your-own-path books you write and run; ${userName} reads them in The Shelf on the Custom layout):`,
+      `  ${SC} shelf                                   (every book and what it is waiting on)`,
+      `  ${SC} shelf read BOOK_ID                      (one book whole: its bible and every page)`,
+      `  ${SC} shelf add book.json                     ({"title", "genre", "bible", "blurb"?}: shelve a new book)`,
+      `  ${SC} shelf scene BOOK_ID scene.json          ({"text", "choices": ["label", ...]}: write the next scene)`,
+      `  ${SC} shelf finish BOOK_ID                    (the story has ended; write the last scene first)`,
+      `  Write the JSON file first (long text breaks a shell string). ${userName} taps Begin or makes a move, and a page turn`,
+      `  ([THE STORY SHELF — ...]) asks you for the scene: write it with \`shelf scene\`. At most ${STORY_LIMITS.choices} choices; one move per scene.`,
+      '  Read the story-shelf skill (.claude/skills/story-shelf/SKILL.md) before shelving a book.',
+    ],
     tg: o.telegram ? [
       'TELEGRAM TOOLS (available because user is on Telegram):',
       `  ${SC} tg photo /path/to/image.png "caption"`,
@@ -217,7 +229,7 @@ export function shortToolList(o: ToolHelpOptions): string {
       : `  ${SC} canvas | share | touch | voice | search  notes, files, reactions, voice notes, semantic search`,
     `  ${SC} orb | note | face | context              my presence on the mantelpiece, ${o.userName}'s card`,
     `  ${SC} timer | routine | impulse | watch        reminders, scheduled wakes, one-shot and recurring triggers`,
-    `  ${SC} pulse | failsafe                         awareness checks, inactivity escalation`,
+    `  ${SC} pulse | failsafe | shelf                 awareness checks, inactivity escalation, books`,
     `  ${SC} identity status                          is my identity as the person ratified it?`,
     `  ${SC} screening                                read the film in step`,
   ];
