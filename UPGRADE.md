@@ -1,3 +1,12 @@
+# The Library reads EPUB books
+
+- The `library` plugin now takes `.epub` books (up to 30 MB) as well as `.txt` and `.md`. EPUB needs **Python 3 on the machine** (`python3`, `python`, or `py -3` on Windows; standard library only, nothing to install). Without it, an EPUB is refused with a sentence and text books work as before. PDF is not supported.
+- The text of an EPUB is read by a script in the plugin folder, `plugins/library/parse-ebook.py`, with limits on time (30 seconds), size and entries. In person mode the plugin's digest changes, so ratify it again.
+
+Nothing to edit.
+
+---
+
 # The Library page
 
 - The `library` plugin now has its page: a Library tab in the rooms layout with a shelf, a reader, bookmarks and margin notes. It is off until you name it in `plugins.enabled` (or turn it on in Settings, and ratify it in person mode). Books live in `data/library/`, next to the database.
