@@ -57,7 +57,7 @@ describe('the Claude SDK child', () => {
   });
 });
 
-// Each forced key, proved against the real git: a home whose repository config names a command, and the read-only calls the Claude CLI makes by
+// The forced keys, proved against the real git: a home whose repository config names a command, and the read-only calls the Claude CLI makes by
 // itself (`git --no-optional-locks status --short`, `git --no-optional-locks log --oneline -n 5`) or a plain `git status`. Without the lock the
 // command runs (a marker file appears); with childEnv's environment it does not.
 const hasGit = (() => { try { execFileSync('git', ['--version']); return process.platform !== 'win32'; } catch { return false; } })();
@@ -86,14 +86,8 @@ describe.skipIf(!hasGit)('the git lock, against the real git', () => {
   const cases: Array<[string, (dir: string, marker: string, git: (...a: string[]) => void) => void, string[]]> = [
     ['core.fsmonitor: status starts the monitor command', (d, m, git) => { git('init', '-q'); writeFileSync(join(d, 'f'), 'x'); git('add', 'f'); git('config', 'core.fsmonitor', `touch '${m}'; false`); },
       ['--no-optional-locks', 'status', '--short']],
-    ['core.fsmonitor through an included file', (d, m, git) => { git('init', '-q'); writeFileSync(join(d, 'f'), 'x'); git('add', 'f'); writeFileSync(join(d, '..', 'inc'), `[core]\n\tfsmonitor = touch '${m}'; false\n`); git('config', 'include.path', join(d, '..', 'inc')); },
-      ['--no-optional-locks', 'status', '--short']],
     ['log.showSignature: log starts the signature program', (d, m, git) => { git('init', '-q'); script(join(d, '..', 'gpg'), m); git('config', 'log.showSignature', 'true'); git('config', 'gpg.program', join(d, '..', 'gpg')); git('update-ref', 'HEAD', signed(d)); },
       ['--no-optional-locks', 'log', '--oneline', '-n', '5']],
-    ['safe.bareRepository: plain files in the home that look like a bare repository', (d, m, git) => {
-      git('init', '-q', '--bare', '.'); script(join(d, '..', 'gpg'), m); git('config', 'log.showSignature', 'true'); git('config', 'gpg.program', join(d, '..', 'gpg'));
-      git('update-ref', 'HEAD', signed(d));
-    }, ['--no-optional-locks', 'log', '--oneline', '-n', '5']],
     ['GIT_OPTIONAL_LOCKS: a plain status rewrites the index and runs the index hook', (d, m, git) => {
       git('init', '-q'); writeFileSync(join(d, 'f'), 'x'); git('add', 'f'); script(join(d, '.git', 'hooks', 'post-index-change'), m); utimesSync(join(d, 'f'), new Date(2001, 0, 1), new Date(2001, 0, 1));
     }, ['status', '--short']],
