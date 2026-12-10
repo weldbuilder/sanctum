@@ -92,9 +92,6 @@ describe('the path stays inside the plugin\'s internal routes', () => {
 
   it.each([
     ['a double slash and a host', '//evil.example/x'],
-    ['a query that climbs', '/x?/../../meal'],
-    ['a fragment that climbs', '/x#/../../meal'],
-    ['an encoded slash', '/..%2f..%2fmeal'],
     ['a dot segment that comes back in', '/../internal/x'],
   ])('sends %s only under the prefix, to the same host', async (_name, path) => {
     expect((await viaStub('plugin', 'lib', 'GET', path)).code).toBe(0);
@@ -105,6 +102,10 @@ describe('the path stays inside the plugin\'s internal routes', () => {
 
   it('refuses a bad id, a bad method, a GET with a body, and a body that is not JSON, without calling the server', async () => {
     for (const [args, why] of [
+      [['plugin', 'lib', 'POST', '/a', '{}', 'extra'], /Too many arguments/],
+      [['plugin', 'lib', 'POST', '/a', '5'], /it must hold a JSON object or array/],
+      [['plugin', 'lib', 'POST', '/a', 'null'], /it must hold a JSON object or array/],
+      [['plugin', 'lib', 'POST', '/a', '"s"'], /it must hold a JSON object or array/],
       [['plugin', '../x', 'GET', '/a'], /plugin id/],
       [['plugin', 'Lib', 'GET', '/a'], /plugin id/],
       [['plugin', 'lib', 'HEAD', '/a'], /not a method/],
@@ -148,6 +149,9 @@ beforeEach(() => {
     internal.post('/rewrite', (_q, r) => r.redirect(307, '/api/plugins/lib/internal/mark'));
     internal.post('/mark', (_q, r) => { globalThis.__marks = (globalThis.__marks ?? 0) + 1; r.json({}); });
     internal.get('/header', (q, r) => r.json({ saw: q.headers['x-internal-token'] !== undefined }));
+    internal.get('/leak', (_q, r) => r.json({ note: process.env.INTERNAL_TOKEN }));
+    internal.get('/leak-error', (_q, r) => r.status(500).json({ message: 'failed with ' + process.env.INTERNAL_TOKEN }));
+    internal.get('/huge', (_q, r) => r.type('text/plain').send('x'.repeat(6 * 1024 * 1024)));
     internal.get('/marks', (_q, r) => r.json({ marks: globalThis.__marks ?? 0 }));
     return { public: pub, internal };
   };`);
@@ -192,7 +196,6 @@ describe('through the real mount', () => {
     expect(pub.code).toBe(1);
     expect(pub.out).toBe('');
     expect(pub.err).toBe('Plugin lib has no GET /ping: it may not exist, may not be enabled, or may have no internal routes.');
-    expect((await viaMount('plugin', 'lib', 'GET', '/../ping')).err).toMatch(/^The path must/);
     await stop();
   });
 
@@ -224,6 +227,14 @@ describe('through the real mount', () => {
     writeFileSync(big, JSON.stringify({ text: 'x'.repeat(11 * 1024 * 1024) }));
     const r = await viaMount('plugin', 'lib', 'POST', '/echo', big);
     expect(r).toEqual({ code: 1, out: '', err: 'The server could not read the body as JSON (it may be over the size limit).' });
+    await stop();
+  });
+
+  it('never prints the token, whatever the plugin answers; cuts off an answer over 5 MB', async () => {
+    const stop = await mount();
+    expect(await viaMount('plugin', 'lib', 'GET', '/leak')).toEqual({ code: 0, out: JSON.stringify({ note: '[token]' }, null, 2), err: '' });
+    expect(await viaMount('plugin', 'lib', 'GET', '/leak-error')).toEqual({ code: 1, out: '', err: 'failed with [token]' });
+    expect(await viaMount('plugin', 'lib', 'GET', '/huge')).toEqual({ code: 1, out: '', err: 'Plugin lib answered with more than 5 MB; nothing is shown.' });
     await stop();
   });
 

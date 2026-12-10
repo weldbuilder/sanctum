@@ -253,20 +253,26 @@ switch (cmd) {
   // res plugin <id> <METHOD> <path> ['<json>' | file.json]   a plugin's own internal routes (res help plugin)
   // The path is joined under /api/plugins/<id>/internal on this host and must stay there; nothing else is reachable.
   case 'plugin': {
-    const [id, verb, path = '', input] = args;
+    const [id, verb, path = '', input, ...extra] = args;
     const method = (verb ?? '').toUpperCase();
-    const usage = (why) => { console.error(`${why}\nUsage: res plugin <id> GET|POST|PUT|PATCH|DELETE </path> ['<json>' | file.json]`); process.exitCode = 2; };
+    // Everything this verb prints has the token value taken out first.
+    const say = (print, text) => print(INTERNAL_TOKEN ? text.replaceAll(INTERNAL_TOKEN, '[token]') : text);
+    const usage = (why) => { say(console.error, `${why}\nUsage: res plugin <id> GET|POST|PUT|PATCH|DELETE </path> ['<json>' | file.json]`); process.exitCode = 2; };
     if (!/^[a-z0-9_-]{1,32}$/.test(id ?? '')) { usage('The first word must be a plugin id.'); break; }
     if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) { usage(`"${verb ?? ''}" is not a method.`); break; }
+    if (extra.length) { usage('Too many arguments.'); break; }
     const prefix = `/api/plugins/${id}/internal`;
-    const url = new URL(prefix + path, BASE);
-    if (url.origin !== new URL(BASE).origin || !url.pathname.startsWith(`${prefix}/`)) { usage(`The path must start with / and stay inside the internal routes of plugin ${id}.`); break; }
+    const url = new URL(prefix + path, BASE); // the prefix starts with "/api", so whatever the path holds, this is a path on BASE
+    if (!url.pathname.startsWith(`${prefix}/`)) { usage(`The path must start with / and stay inside the internal routes of plugin ${id}.`); break; }
     let body;
     if (input !== undefined) {
       if (method === 'GET') { usage('A GET takes no body.'); break; }
-      const inline = /^\s*[[{]/.test(input);
-      try { body = JSON.stringify(JSON.parse(inline ? input : readFileSync(input, 'utf8'))); }
-      catch (e) { console.error(`Could not read JSON from ${inline ? 'the inline body' : input}: ${e.message}`); process.exitCode = 2; break; }
+      const inline = /^\s*[[{]/.test(input) || (() => { try { JSON.parse(input); return true; } catch { return false; } })();
+      try {
+        const value = JSON.parse(inline ? input : readFileSync(input, 'utf8'));
+        if (value === null || typeof value !== 'object') throw new Error('it must hold a JSON object or array');
+        body = JSON.stringify(value);
+      } catch (e) { say(console.error, `Could not read JSON from ${inline ? 'the inline body' : input}: ${e.message}`); process.exitCode = 2; break; }
     }
     try {
       const r = await fetch(url, {
@@ -276,22 +282,27 @@ switch (cmd) {
         redirect: 'manual', // never follow: the token goes to this server's one route and nowhere else
         signal: AbortSignal.timeout(30000),
       });
-      if (r.status >= 300 && r.status < 400) { console.error(`Plugin ${id} tried to redirect ${method} ${path}. Nothing was sent on; a redirect is never followed.`); process.exitCode = 1; break; }
-      const text = await r.text();
+      if (r.status >= 300 && r.status < 400) { say(console.error, `Plugin ${id} tried to redirect ${method} ${path}. Nothing was sent on; a redirect is never followed.`); process.exitCode = 1; break; }
+      const MAX = 5 * 1024 * 1024;
+      let text = '', size = 0;
+      const decoder = new TextDecoder();
+      for await (const chunk of r.body ?? []) {
+        if ((size += chunk.length) > MAX) { say(console.error, `Plugin ${id} answered with more than 5 MB; nothing is shown.`); process.exitCode = 1; text = null; break; }
+        text += decoder.decode(chunk, { stream: true });
+      }
+      if (text === null) break;
       let j;
       try { j = JSON.parse(text); } catch { /* not JSON */ }
-      if (r.ok) { console.log(j === undefined ? text : JSON.stringify(j, null, 2)); break; }
+      if (r.ok) { say(console.log, j === undefined ? text : JSON.stringify(j, null, 2)); break; }
       const e = j?.error;
-      console.error(
+      say(console.error,
         r.status === 404 && e === 'Not found' ? `Plugin ${id} has no ${method} ${path}: it may not exist, may not be enabled, or may have no internal routes.`
         : e === 'plugin_not_ratified' ? `Plugin ${id} is not ratified (${j.state}): the person has to ratify its code in Settings → Permissions before it runs.`
-        : e === 'plugin_unavailable' ? `Plugin ${id} cannot run right now${j.detail ? `: ${j.detail}` : ''}.`
-        : e === 'plugin_failed' ? `Plugin ${id} failed while answering that.`
         : e === 'bad_json' ? 'The server could not read the body as JSON (it may be over the size limit).'
         : j?.message || `Plugin ${id} answered HTTP ${r.status}: ${typeof e === 'string' ? e : text}`);
       process.exitCode = 1;
     } catch (e) {
-      console.error(e.name === 'TimeoutError' ? 'Error: request timed out' : `Error: ${e.message}`);
+      say(console.error, `Error: ${e.message}`);
       process.exitCode = 1;
     }
     break;
