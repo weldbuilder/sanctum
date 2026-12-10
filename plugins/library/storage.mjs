@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join, resolve } from 'node:path';
+import { parseEpub } from './epub.mjs';
 
 export const ROLES = ['person', 'companion'];
 // Ids are the UUIDs the server makes, in the one lowercase spelling it makes them in, so one book has one path and one lock.
@@ -9,6 +10,9 @@ const bookIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const textHeading = /^(?:chapter|part)\s+(?:\d+\w*|[ivxlcdm]+|one|two|three|four|five|six|seven|eight|nine|ten)\b.*/i;
 const queues = new Map();
 export const MAX_CHAPTERS = 3000;
+export const MAX_TEXT_BYTES = 5 * 1024 * 1024; // a text book's file, an EPUB's text
+export const MAX_EPUB_BYTES = 30 * 1024 * 1024; // pictures make an EPUB file large though its text is small
+const controlChars = /[\x00-\x08\x0B\x0E-\x1F\x7F-\x9F]/g;
 export const LIMITS = { note: 4000, quote: 1000, label: 200, title: 200, filename: 255 };
 
 export function libraryError(status, message) {
@@ -144,7 +148,7 @@ function decodeText(buffer) {
     throw libraryError(400, 'The file must be readable UTF-8 text.');
   }
   if (text.includes('\0')) throw libraryError(400, 'The file must be readable text.');
-  return text.replace(/[\x01-\x08\x0B\x0E-\x1F\x7F-\x9F]/g, '');
+  return text.replace(controlChars, '');
 }
 
 const headingText = (raw) => stripInlineMarkdown(raw.replace(/(?:^|\s)#+$/, '')).trim();
@@ -162,6 +166,11 @@ function headingTitle(text, markdown) {
   return short && second !== undefined && !second.trim() ? line : '';
 }
 
+function addChapter(chapters, title, paragraphs, fallback) {
+  if (chapters.length >= MAX_CHAPTERS) throw libraryError(400, `The book has more than ${MAX_CHAPTERS} chapters. Split it into smaller files.`);
+  chapters.push({ title: cleanLine(title).slice(0, LIMITS.title) || fallback, paragraphs });
+}
+
 function parseText(text, markdown) {
   const chapters = [];
   let title;
@@ -176,8 +185,7 @@ function parseText(text, markdown) {
   function flushChapter() {
     flushParagraph();
     if (!paragraphs.length) return;
-    if (chapters.length >= MAX_CHAPTERS) throw libraryError(400, `The book has more than ${MAX_CHAPTERS} chapters. Split it into smaller files.`);
-    chapters.push({ title: cleanLine(title).slice(0, LIMITS.title) || 'Introduction', paragraphs });
+    addChapter(chapters, title, paragraphs, 'Introduction');
     paragraphs = [];
   }
 
@@ -240,16 +248,42 @@ function titleFromName(name) {
   return words.replace(/(^| )(\p{L})/gu, (_, space, letter) => space + letter.toUpperCase()) || 'Untitled';
 }
 
-/** The cleaned file name and book format ("txt" or "md") of an upload, or a refusal that says what is accepted. */
+/** The cleaned file name and book format ("txt", "md" or "epub") of an upload, or a refusal that says what is accepted. */
 export function bookFile(filename) {
   const name = limited(basename(cleanString(filename).replaceAll('\\', '/')), LIMITS.filename, 'file name', cleanLine);
   const format = extname(name).slice(1).toLowerCase();
-  if (format === 'txt' || format === 'md') return { name, format };
-  if (format === 'epub' || format === 'pdf') throw libraryError(400, 'EPUB and PDF books are not supported yet. Upload a .txt or .md file.');
-  throw libraryError(400, 'Upload a .txt or .md file.');
+  if (format === 'txt' || format === 'md' || format === 'epub') return { name, format };
+  if (format === 'pdf') throw libraryError(400, 'PDF books are not supported. Upload a .txt, .md or .epub file.');
+  throw libraryError(400, 'Upload a .txt, .md or .epub file.');
 }
 
-export async function ingestBook(dir, { filename, buffer, title, author }) {
+function readText(text, markdown) {
+  return { title: headingTitle(text, markdown), author: null, chapters: parseText(text, markdown) };
+}
+
+/** The EPUB in `buffer` as { title, author, chapters }: written to a file in `staging` for the parser, and removed again. */
+async function readEpub(buffer, staging, options) {
+  const file = join(staging, 'source.epub');
+  let book;
+  try {
+    await writeFile(file, buffer, { flag: 'wx', mode: 0o600 });
+    book = await parseEpub(file, options);
+  } finally {
+    await rm(file, { force: true });
+  }
+  if (!Array.isArray(book?.chapters)) throw libraryError(400, 'Could not read that EPUB. It may be damaged, or not an EPUB file.');
+  const chapters = [];
+  let bytes = 0;
+  for (const { title, paragraphs } of book.chapters) {
+    const kept = (Array.isArray(paragraphs) ? paragraphs : []).filter((p) => typeof p === 'string').map((p) => p.replace(controlChars, '')).filter((p) => p.trim());
+    bytes += kept.reduce((sum, p) => sum + Buffer.byteLength(p), 0);
+    if (bytes > MAX_TEXT_BYTES) throw libraryError(400, 'The text of that EPUB is over the 5 MB limit.');
+    if (kept.length) addChapter(chapters, title, kept, `Chapter ${chapters.length + 1}`);
+  }
+  return { title: book.title, author: book.author, chapters };
+}
+
+export async function ingestBook(dir, { filename, buffer, title, author, epub }) {
   const { name, format } = bookFile(filename);
   const bookTitle = limited(title, LIMITS.title, 'title', cleanLine);
   const bookAuthor = limited(author, LIMITS.title, 'author', cleanLine);
@@ -260,8 +294,8 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
   const staging = await mkdtemp(join(booksDir, '.upload-'));
   const id = randomUUID();
   try {
-    const text = decodeText(buffer);
-    const chapters = parseText(text, format === 'md').map(({ title, paragraphs }, index) => ({
+    const parsed = format === 'epub' ? await readEpub(buffer, staging, epub) : readText(decodeText(buffer), format === 'md');
+    const chapters = parsed.chapters.map(({ title, paragraphs }, index) => ({
       index,
       title,
       paragraphs,
@@ -272,8 +306,8 @@ export async function ingestBook(dir, { filename, buffer, title, author }) {
     const book = {
       id,
       filename: name,
-      title: bookTitle || cleanLine(headingTitle(text, format === 'md')).slice(0, LIMITS.title) || titleFromName(name),
-      author: bookAuthor || null,
+      title: bookTitle || cleanLine(parsed.title).slice(0, LIMITS.title) || titleFromName(name),
+      author: bookAuthor || cleanLine(parsed.author).slice(0, LIMITS.title) || null,
       format,
       uploadedAt: new Date().toISOString(),
       chapterCount: chapters.length,

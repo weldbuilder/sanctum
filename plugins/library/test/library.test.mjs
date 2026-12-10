@@ -78,10 +78,10 @@ describe('reading a book', () => {
 });
 
 describe('what is refused, each with a sentence', () => {
-  it('refuses EPUB and PDF as not supported yet, and any other extension', async () => {
+  it('refuses PDF as not supported, and any other extension', async () => {
     const dir = freshDir();
-    for (const name of ['a.epub', 'a.PDF']) await expect(ingest(dir, name, 'PK')).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/not supported yet/) });
-    await expect(ingest(dir, 'a.exe', 'x')).rejects.toMatchObject({ status: 400, message: 'Upload a .txt or .md file.' });
+    await expect(ingest(dir, 'a.PDF', 'PK')).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/PDF books are not supported/) });
+    await expect(ingest(dir, 'a.exe', 'x')).rejects.toMatchObject({ status: 400, message: 'Upload a .txt, .md or .epub file.' });
     await expect(ingest(dir, 'a.txt', '')).rejects.toMatchObject({ status: 400, message: 'The upload is empty.' });
     await expect(ingest(dir, 'a.txt', '\n \t')).rejects.toMatchObject({ status: 400, message: expect.stringMatching(/no readable words/) });
     await expect(ingest(dir, 'a.md', '# Heading\n\n---\n\n \t')).rejects.toMatchObject({ status: 400 });
@@ -320,7 +320,7 @@ describe('the routes', () => {
 
   it('refuses a file over 5 MB, and a second upload while one is arriving', async () => {
     const { call, base } = await serve(() => config(freshDir()));
-    expect((await call('/upload', 400, upload('big.exe', Buffer.alloc(6 * 1024 * 1024)))).error).toBe('Upload a .txt or .md file.'); // refused before the body is read
+    expect((await call('/upload', 400, upload('big.exe', Buffer.alloc(6 * 1024 * 1024)))).error).toBe('Upload a .txt, .md or .epub file.'); // refused before the body is read
     expect((await call('/upload', 413, upload('big.txt', Buffer.alloc(6 * 1024 * 1024, 0x20)))).error).toBe('The file is over the 5 MB limit.');
     const held = httpRequest(`${base}/upload`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': '1000000', 'X-Filename': 'held.txt' } });
     held.on('error', () => {});
