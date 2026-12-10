@@ -1,0 +1,92 @@
+Spotify Local-First Connector Operations
+
+Commands:
+- help
+- status [--local-only]
+- status-local
+- auth
+- profile
+- now-playing
+- recent [--limit N]
+- top --type tracks|artists --range short_term|medium_term|long_term [--limit N]
+- saved-tracks [--limit N] [--offset N]
+- saved-albums [--limit N] [--offset N]
+- library-check --uris URI,URI,...
+- library-save --uris URI,URI,... [--execute]
+- library-remove --uris URI,URI,... [--execute]
+- devices
+- queue
+- search --query TEXT --type track|album|artist|playlist|show|episode [--limit N]
+- album --album ALBUM_ID_OR_URI
+- artist --artist ARTIST_ID_OR_URI
+- artist-albums --artist ARTIST_ID_OR_URI [--include-groups album,single,appears_on,compilation] [--limit N] [--offset N]
+- playlists [--limit N]
+- playlist-items --playlist PLAYLIST_ID [--limit N]
+- playlist-create --name NAME [--description TEXT] [--public true|false] [--execute]
+- playlist-update --playlist PLAYLIST_ID [--name NAME] [--description TEXT] [--public true|false] [--execute]
+- playlist-add --playlist PLAYLIST_ID --uris URI,URI,... [--position N] [--execute]
+- playlist-remove --playlist PLAYLIST_ID --uris URI,URI,... [--execute]
+- playlist-reorder --playlist PLAYLIST_ID --range-start N --insert-before N [--range-length N] [--execute]
+- playlist-replace --playlist PLAYLIST_ID --uris URI,URI,... [--execute]
+- playlist-dedupe --playlist PLAYLIST_ID [--execute]
+- playlist-merge --source PLAYLIST_ID --destination PLAYLIST_ID [--dedupe true|false] [--execute]
+- play --uri URI | --query TEXT [--device DEVICE_ID] [--execute]
+- pause [--device DEVICE_ID] [--execute]
+- resume [--device DEVICE_ID] [--execute]
+- next [--device DEVICE_ID] [--execute]
+- previous [--device DEVICE_ID] [--execute]
+- seek --position-ms N [--device DEVICE_ID] [--execute]
+- volume --percent N [--device DEVICE_ID] [--execute]
+- shuffle --state true|false [--device DEVICE_ID] [--execute]
+- repeat --state track|context|off [--device DEVICE_ID] [--execute]
+- transfer --device DEVICE_ID [--play true|false] [--execute]
+- queue-add --uri URI | --query TEXT [--execute]
+
+Behavior:
+- All commands emit a compact JSON envelope: {ok, command, mutates, dryRun?, consequence?, result?, error?}
+- Read commands summarize data instead of dumping raw Spotify objects.
+- Every playback, library, and playlist mutation is dry-run by default; add --execute only after inspecting its exact consequence.
+- Unified library writes use Spotify's current `/me/library` endpoints, accept 1-40 track/album/episode/show URIs, and verify saved state after execution. Artist/user/playlist following remains scope-gated and is not silently routed through library writes.
+- Follow commands are not exposed. Spotify rejected `user-follow-read` authorization with `server_error` for a newly created Development Mode app even when requested alone; the working baseline scope list was restored.
+- Saved-track and saved-album listing supports limit/offset pagination and returns summarized metadata.
+- Search now supports shows and episodes. Exact episode URIs can be played or queued; current playback and queue reads preserve episode/show metadata.
+- Album details include ordered album tracks. Artist reads and artist-discography pagination are available. `/browse/new-releases` returned `403` for this app and is deliberately not exposed.
+- Playlist creation and ordered insertion are dry-run by default; playlist creation defaults to private.
+- Playlist writes use Spotify's current `/me/playlists` and `/playlists/{id}/items` endpoints rather than the deprecated track endpoints.
+- playlist-update verifies that Spotify persisted every requested metadata/privacy change.
+- playlist-add accepts 1-100 exact track or episode URIs from trusted Spotify reads/searches, validates their format, and preserves the supplied order. The general `/tracks` resolver is unavailable to this app under Spotify's current API policy, so end-to-end item names/order are verified with playlist-items after insertion.
+- playlist-remove removes every occurrence of each requested URI and previews the matching count. playlist-reorder uses Spotify snapshot IDs and validates exact bounds. playlist-replace is a destructive ordered overwrite capped at Spotify's 100-item atomic limit. All three re-read and verify final receiver-side order.
+- playlist-dedupe preserves first occurrence and uses one atomic replace; it refuses a result over 100 items. playlist-merge appends source order to destination order (optionally deduplicated), uses one destructive atomic replace, and likewise refuses a final result over 100 items. Multi-step non-atomic rewrites are intentionally not attempted.
+- Automated playlist copy is not exposed while Spotify's API can falsely acknowledge private creation without persisting it. Create a shell, verify/manual-fix privacy, then use merge if a copy is needed.
+- Custom-cover upload is not exposed. An isolated baseline + `ugc-image-upload` OAuth attempt returned Spotify `server_error` before token exchange for the tested new Development Mode app.
+- Spotify may acknowledge `public: false` on create/update while failing to persist it. Always re-read visibility before adding items; if it remains public, pause and ask the user to use Spotify's native “Make private” control. Do not silently populate the public shell.
+- `/me/playlists` summary counts can lag behind the canonical playlist-items stream. Verify completion and order with `playlist-items`; do not treat a stale summary count of zero as evidence that insertion failed.
+- Each mutation performs a rich preflight against /me/player and /me/player/devices before dry-run or execute.
+- Preflight resolves active and target devices, validates restrictions and volume support, and reports consequence details.
+- An iPhone may disappear from Spotify Connect after playback stops. Opening Spotify alone may not restore it; start any song audibly and leave it playing before attempting remote control.
+- Mutating commands never retry ambiguous writes.
+- play/queue-add with --query resolve the first track result and include the resolved track, artist, and URI in output.
+- play/queue-add with an exact episode URI preserve the episode type and use the same active-device preflight.
+- Spotify may acknowledge queue additions with HTTP 200 or 204; both mean the command was accepted.
+- play --uri accepts only spotify:track, spotify:album, spotify:artist, or spotify:playlist URIs.
+- Exact `spotify:episode:` URIs are also accepted through the guarded episode path.
+- status checks the platform credential store and attempts a safe profile refresh unless --local-only is set.
+- Auth uses a local browser OAuth callback bound only to 127.0.0.1 and a 5-minute timeout.
+- The active requested OAuth scope list is restored to the known-working baseline. `user-follow-read`, `user-follow-modify`, and `ugc-image-upload` are not active. Running `auth` opens the browser; never trigger it unattended.
+- Spotify lyrics, raw audio, AI DJ/Jam controls, and restricted recommendation/audio-analysis surfaces are not exposed. `/browse/new-releases` returned `403` in a live read-only probe and is intentionally omitted.
+
+Credential service name is controlled by `SPOTIFY_KEYCHAIN_SERVICE`. The portable release defaults to `spotify-local-first-connector`; customized installations may override it.
+Credential-store accounts:
+- client-id
+- client-secret
+- refresh-token
+- redirect-uri
+
+Redirect URI requirement:
+- Must be http://127.0.0.1:<port>/... or http://localhost:<port>/... with an explicit numeric port and callback pathname.
+
+Safety model:
+- Access tokens stay in memory only.
+- For local mode, refresh tokens are stored in macOS Keychain or Windows DPAPI storage and updated if Spotify rotates them.
+- Remote MCP bearer mode stores no refresh token on the MCP host; the MCP client owns OAuth refresh.
+- Never log secret or token values.
