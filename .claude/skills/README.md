@@ -4,7 +4,7 @@
 
 | Folder | Skill name | What it is |
 | --- | --- | --- |
-| `skin-design/` | `skin-design` | The single source of truth for the eight skins: sources, contrast, geometry, ornaments, frames, menu, backgrounds, per-page rules, and how each texture is cut from its painting. Edit it whenever an approved skin changes. |
+| `_skin-design/` | `skin-design` | The single source of truth for the eight skins: sources, contrast, geometry, ornaments, frames, menu, backgrounds, per-page rules, and how each texture is cut from its painting. Edit it whenever an approved skin changes. |
 
 For any skin, theme, room, frame or layout work, load `skin-design` only.
 

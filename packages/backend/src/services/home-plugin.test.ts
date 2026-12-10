@@ -40,10 +40,10 @@ describe('the options a Claude run gets', () => {
     expect(fileWriteCapability(join(path, 'skills', 'notes', 'SKILL.md'), { agentCwd: home, installDir: REPO })).not.toBeNull();
   });
 
-  it('the shipped cwd "." layout: the repository\'s own skills reach the companion, but not CLAUDE.md, settings or the _-prefixed skill folders; data/ is gated as the app\'s own', () => {
+  it('the shipped cwd "." layout: the repository\'s developer skills (in _-prefixed folders), CLAUDE.md and settings do not reach the companion; data/ is gated as the app\'s own', () => {
     const data = temp();
     const path = buildHomePlugin(REPO, data)!;
-    expect(files(path)).toEqual(['skills/README.md', 'skills/skin-design/SKILL.md', 'skills/skin-design/reference.md']);
+    expect(files(path)).toEqual(['skills/README.md']);
     expect(fileWriteCapability(join(REPO, 'data', 'home-plugin', '.claude', 'skills', 'x.md'), { agentCwd: REPO, installDir: REPO })).toBe('self_code_edit');
   });
 
