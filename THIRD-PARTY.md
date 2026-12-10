@@ -70,7 +70,10 @@ The permission notice is the same in both:
 
 ## The Spotify connector (examples/spotify/connector)
 
-The Spotify Local-First Connector 1.1.3, a dependency-free Node.js tool, MIT licence, Copyright (c) 2026 Dorina Vale.
+The Spotify Local-First Connector 1.1.3, a dependency-free Node.js tool under the MIT licence:
+
+Copyright (c) 2026 Dorina Vale
+
 It has no download address, so the recipe carries the files its local path needs, as they came except for the
 changes listed in `examples/spotify/carried.json`; the licence text is in
 `examples/spotify/connector/LICENSE`, unchanged. The licence permits this on the condition that its copyright line
