@@ -1,13 +1,13 @@
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import makeRouter from '../routes.mjs';
 import * as library from '../storage.mjs';
 import { candidates, findPython } from '../epub.mjs';
@@ -89,7 +89,7 @@ describe('what the parser may cost', () => {
 
   needsPython('is stopped when it prints more than its cap', async () => {
     const dir = freshDir();
-    await expect(ingest(dir, epub(), { epub: { ...await stub('print("x" * 100_000)'), maxOutput: 1000 } })).rejects.toMatchObject(refused(/text of that EPUB is over the 5 MB limit/));
+    await expect(ingest(dir, epub(), { epub: { ...await stub('print("x" * 100_000)'), maxOutput: 1000 } })).rejects.toMatchObject(refused(/^That book is too large for the Library to read\.$/));
     expect(await leftovers(dir)).toEqual([]);
   });
 
@@ -274,6 +274,47 @@ describe('the text of a chapter', () => {
     expect(stored.chapterCount).toBe(3);
     expect(await paragraphsOf(dir, stored, 0)).toEqual(['The Door']);
     expect(await paragraphsOf(dir, stored, 1)).toEqual(['Another name', 'Down.']);
+  });
+});
+
+describe('finding Python again', () => {
+  // A fresh copy of epub.mjs for each test, so none inherits the interpreter another found. The folder-of-symlinks stands in for PATH.
+  const posix = it.skipIf(!python || process.platform === 'win32');
+  const withPath = async (path, work) => {
+    const saved = process.env.PATH;
+    process.env.PATH = path;
+    vi.resetModules();
+    try {
+      return await work(await import('../epub.mjs'));
+    } finally {
+      process.env.PATH = saved;
+    }
+  };
+  const folderWithPython = async () => {
+    const dir = join(scratch, `bin${n++}`);
+    await mkdir(dir);
+    await symlink(python, join(dir, 'python3'));
+    return dir;
+  };
+  const file = async () => { const path = join(scratch, `f${n++}.epub`); await writeFile(path, epub()); return path; };
+
+  posix('looks again when the remembered interpreter has gone, and uses the next one on PATH', async () => {
+    const [first, second] = [await folderWithPython(), await folderWithPython()];
+    await withPath(`${first}:${second}`, async ({ parseEpub }) => {
+      expect((await parseEpub(await file())).chapters).toHaveLength(3);
+      await rm(join(first, 'python3'));
+      expect((await parseEpub(await file())).chapters).toHaveLength(3);
+    });
+  });
+
+  posix('does not search again for a few minutes after finding no Python', async () => {
+    const empty = join(scratch, `bin${n++}`);
+    await mkdir(empty);
+    await withPath(empty, async ({ parseEpub }) => {
+      await expect(parseEpub(await file())).rejects.toMatchObject({ message: /need Python 3/ });
+      process.env.PATH = await folderWithPython();
+      await expect(parseEpub(await file())).rejects.toMatchObject({ message: /need Python 3/ });
+    });
   });
 });
 
