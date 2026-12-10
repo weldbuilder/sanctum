@@ -79,7 +79,8 @@ beforeAll(async () => {
     dsh: { rows: [{ id: 'r', name: 'some-package' }], runs: ['turn'] },
   }));
   writeFileSync(join(probeDir, 'routes.mjs'), `globalThis.__tenantProbeImports = (globalThis.__tenantProbeImports || 0) + 1;
-export default (api) => { const r = api.Router(); r.get('/who', (req, res) => res.json({ tenant: req.tenant, keys: Object.keys(req.tenant), enabled: api.config.plugins.enabled })); return r; };\n`);
+export default (api) => { const r = api.Router(); r.get('/who', (req, res) => res.json({ tenant: req.tenant, keys: Object.keys(req.tenant), enabled: api.config.plugins.enabled }));
+  const internal = api.Router(); internal.get('/who', (req, res) => res.json({ tenant: req.tenant.id })); return { public: r, internal }; };\n`);
   mkdirSync(plainDir, { recursive: true });
   writeFileSync(join(plainDir, 'sanctum.plugin.json'), JSON.stringify({ id: PLAIN, name: 'Plain', version: '0.0.1', harness: ['dsh'], dsh: { rows: [{ id: 'r', name: 'some-package' }], runs: ['turn'] } }));
   (globalThis as Record<string, unknown>).__tenantProbeImports = 0;
@@ -195,6 +196,19 @@ describe('plugins per tenant', () => {
     expect(b.json.tenant).toEqual({ id: 'bea' });
     expect(a.json.enabled).toEqual([PROBE]);
     expect(b.json.enabled).toEqual([PROBE]);
+  });
+
+  it("a plugin's internal routes answer for the tenant whose token and host arrive, and for no other", async () => {
+    const door = (host: string, token: string) => new Promise<{ status: number; json: any }>((ok, fail) => {
+      http.get({ host: '127.0.0.1', port, path: `/api/plugins/${PROBE}/internal/who`, headers: { host, 'x-internal-token': token } }, (res) => {
+        let text = ''; res.on('data', (c) => { text += c; });
+        res.on('end', () => ok({ status: res.statusCode ?? 0, json: JSON.parse(text) }));
+      }).on('error', fail);
+    });
+    expect(await door(A, ada.token)).toEqual({ status: 200, json: { tenant: 'ada' } });
+    expect(await door(B, bea.token)).toEqual({ status: 200, json: { tenant: 'bea' } });
+    expect((await door(A, bea.token)).status).toBe(404);
+    expect((await door(B, ada.token)).status).toBe(404);
   });
 
   it("one routes.mjs module serves both tenants: it was imported once", async () => {

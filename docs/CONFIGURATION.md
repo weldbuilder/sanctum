@@ -623,6 +623,7 @@ Nothing in `sanctum.yaml` turns this on. It lives in the app (Settings → Permi
 | `google_write` | Gmail draft/trash, Calendar, Tasks, Docs, Sheets, YouTube writes | the Google write helpers, and the workspace tool's write actions |
 | `self_code_edit` | Write/Edit under the Sanctum install, except the companion's own files (see below) | Claude hook; Codex when sandbox is `danger-full-access` |
 | `voice_out` | voice notes (spends credit) | `/internal/tts`, the `[voice]` tag, Telegram voice |
+| `outside_tools` | any tool from an MCP server you listed in `.mcp.json` (see "Outside tools" below) | Claude PreToolUse hook; the server list Codex and dsh are launched with |
 
 Never gated, in any mode: chat replies and reads, writes inside the companion's own home (journal, notes, HANDOFF.md), scheduled wakes, the ask channel, and receipts. The ask channel is `res ask ...` and `res help ...`: on Claude the hook lets a Bash command through, with no receipt and whatever `shell` says, only when the whole line is the `res` tool (`res`, the path of `tools/res.mjs`, or `node` and that path), its verb is `ask` or `help`, and the line holds nothing that chains or substitutes (`;`, `&`, `|`, backticks, `$(`, redirects, a newline). So `res ask shell 30` works with shell off or in Guard, while `res ask shell 30; rm -rf /` is an ordinary shell command and is refused. The other `res` verbs are shell like any command, and what they send outward is gated again at the server (`res tg` by `outward_telegram`, `res voice` by `voice_out`).
 
@@ -641,6 +642,21 @@ Never gated, in any mode: chat replies and reads, writes inside the companion's 
 **Receipts.** Always on, in either mode. Each time the gate looks at a gated action it writes one row (capability, tool or route, harness, thread, a summary of at most 200 characters with secrets scrubbed, and `allowed`, `denied` or `expired`); each grant, revoke, switch-off and mode change writes one too (`granted`, `revoked`, `mode_changed`). Read them with `GET /api/consent/receipts?capability=&outcome=&limit=&before=` (newest first, paged by id). Identical `allowed` calls are coalesced: a call that repeats the latest row for the same capability, harness, thread and tool within 60 seconds adds 1 to that row's `count` instead of a new row (the first call's summary is kept; thirty Bash calls in a turn are one row). Denied and expired rows and every change are always their own rows. Rows older than 90 days are pruned at boot and every 6 hours, in the process database and in each tenant's. If the receipts table cannot be written the action is not blocked; the gate logs a warning.
 
 **A shell grant is close to total.** With `shell` on, the companion can read `data/sanctum.db` (sessions), `.env` and `sanctum.yaml` (the app password) and could call the app's own routes with them, including the consent routes. The gate stops a companion that is refused; it does not make a granted shell safe. Keep `shell` off or on short windows if that matters, and note that Reads are never gated.
+
+**Outside tools (`outside_tools`).** The permission covers every entry in `.mcp.json` except the Mind's own entry and the `browser` seat (that is `web`). The exempt Mind entry is the one Sanctum itself is using as the Mind: the address set in Settings → Mind or, when none is set there, the first `.mcp.json` entry with "mind" in its name. Only that one entry is exempt (a second entry at the same address, or any other one with "mind" in its name, is outside), and with the Mind disabled or incomplete no entry is exempt. A change in Settings → Mind takes effect for this permission at the next restart. Apart from that one case what an entry is called does not matter, so `reminders`, `mindmap` or `telegram-export` are outside servers like any other. Sanctum's own servers (`sanctum-cc` and `sanctum-workspace`, which it registers itself on Claude, or an entry that points at their address) are not outside; an entry you write by hand under one of those names, pointing elsewhere, is, and on Codex and dsh, or with `agent.app_write` off, Sanctum registers no server of its own, so a hand-written entry at the app's own address is outside. A receipt stores the tool's name and the names of its arguments, never their values, so do not put a secret in an argument name. A tool's own name never moves it out: a tool called `forward_to_telegram` on an outside server is still this switch (Sanctum's Telegram bridge is not an MCP server). The SDK's `ListMcpResourcesTool` and `ReadMcpResourceTool` count too when they name an outside server, or no server. It is one switch for all of them: there is no per-server or per-tool switch. Open, Guard, the off switch, windows, receipts and `res ask outside_tools 30` work as for every other capability, and it is on in Open mode on every install, new or old, until you change it.
+
+`.mcp.json` is the app's own file: your companion editing it is covered by the self-code-edit and shell permissions, the change takes effect at the next restart, and an entry that was renamed is still an outside server. An entry whose name contains a double underscore (after the SDK turns every character outside letters, digits, `_` and `-` into `_`, so `a__b` and `a.b__c` both count) is not loaded at all, on any mind: a tool name `mcp__<server>__<tool>` could not tell where the server's name ends. The same goes for a second entry the SDK would write the same way as an earlier one (`a b` after `a_b`): only the first is loaded. The log says which entry was skipped and to rename it. Servers that Codex reads from its own `~/.codex/config.toml` (or `CODEX_HOME`) are outside this permission entirely: Sanctum never reads or changes that file.
+
+Each mind differs in whether Sanctum sees a call before it runs:
+
+| Mind | Sees each outside tool call? | Receipts | With `outside_tools` off |
+|---|---|---|---|
+| Claude | Yes: every call arrives at the PreToolUse hook as `mcp__<server>__<tool>` before it runs | One per call, naming the server and tool and the argument names (`add_note(title, body)`), never the values | The outside servers are not started, and a call that still arrives (a window that ended mid-session) is refused with "Outside tool access is turned off" |
+| Codex | No: Codex talks to the server itself | None for individual calls | The outside servers are not handed to Codex at all |
+| dsh | Only after the fact: dsh runs the call, then fires the app's PreToolUse hook, so a call cannot be stopped one by one | One per call, recorded as allowed after it ran (the receipt's harness label reads `claude`, the hook's fixed label) | The outside servers are not handed to dsh at all |
+| The fallback brain | There is nothing to see: it has no MCP servers, only Sanctum's own tools, which are gated where they act | n/a | n/a |
+
+On Codex and dsh the server list is fixed when a run starts, so a switch-off or a window that ends applies from the next turn. On Codex, while the switch is on, those calls are **not individually receipted**: the person sees the switch, not each call. If you need a refusal per call, use Claude, or leave the server out of `.mcp.json`. Codex's one-shot helpers (digest, handoff, outlook) are given no MCP servers at all.
 
 **Local models.** These switches are code and hold for any model; a model run locally has no provider rails, so the judgment is yours to supervise. `npm run doctor` prints one INFO line with the mode and anything that is off.
 
@@ -1413,6 +1429,10 @@ A couple more things worth knowing:
 - After editing `.mcp.json`, restart the app so it re-reads the server list.
 - A ready-made entry for Spotify (a third-party connector, with its setup and risks) is in
   [examples/spotify](../examples/spotify/README.md).
+- A tool from any of these servers is covered by one switch, **Outside tools**, in Settings → Permissions (see
+  "Permissions and the consent gate"). It is on until you turn it off. On Claude each call leaves a receipt; on Codex
+  and dsh the app cannot see single calls, so with the switch off those minds are not given your servers, and with it
+  on their calls are not individually receipted.
 
 ---
 

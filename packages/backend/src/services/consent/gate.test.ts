@@ -7,9 +7,10 @@ vi.mock('../../config.js', () => ({
 }));
 import { initDb, getConfig, setConfig, getDb } from '../db.js';
 import {
-  CAPABILITIES, check, grant, listState, mode, orientationLine, peek, pinNeededForGrant, pinNeededForRevoke, requireCapability, revoke, runLimits, setMode, turnOff,
+  CAPABILITIES, check, grant, launchServers, listState, mode, orientationLine, peek, pinNeededForGrant, pinNeededForRevoke, requireCapability, revoke, runLimits, setMode, turnOff,
   ConsentDeniedError, askWouldChange, normalizeWindow, denyHint, denyMessage, onConsentChanged,
 } from './gate.js';
+import { setOwnServers } from './tools.js';
 import { COALESCE_MS, listReceipts, pruneAllReceipts, pruneReceipts, scrubSummary, startReceiptPruning, writeReceipt } from './receipts.js';
 import { openDb } from '../db.js';
 import { enableTenancy } from '../../tenancy/context.js';
@@ -24,8 +25,40 @@ const last = () => getDb().prepare('SELECT * FROM consent_receipts ORDER BY id D
 beforeEach(() => { initDb(':memory:'); _resetTokens(); });
 
 describe('the capability list', () => {
-  it('is exactly the nine in the spec', () => {
-    expect([...CAPABILITIES]).toEqual(['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out']);
+  it('is exactly the ten in the spec', () => {
+    expect([...CAPABILITIES]).toEqual(['app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out', 'outside_tools']);
+  });
+});
+
+describe('outside_tools, the capability added after the first nine', () => {
+  it('a database from before it gains it on, with its other settings untouched', () => {
+    const old = [{ grant_id: 'a', capability: 'shell', effect: 'off', granted_at: '2026-11-01T00:00:00Z', expires_at: null }];
+    setConfig('consent.grants', JSON.stringify(old));
+    expect(listState().capabilities.find((c) => c.capability === 'outside_tools')).toMatchObject({ allow: true, state: 'on', source: 'default', label: 'Outside tools (.mcp.json servers)' });
+    expect(peek('shell').allow).toBe(false);
+    expect(JSON.parse(getConfig('consent.grants')!)).toEqual(old);
+  });
+  it('switched off it says so; a window on it ends; Guard needs a grant', () => {
+    turnOff('outside_tools');
+    expect(check('outside_tools', ctx, T0).reason).toBe('Outside tool access is turned off');
+    grant('outside_tools', 15, undefined, {}, T0);
+    expect(check('outside_tools', ctx, T0 + 14 * 60_000).allow).toBe(true);
+    expect(check('outside_tools', ctx, T0 + 15 * 60_000)).toMatchObject({ allow: false });
+    expect(last().outcome).toBe('expired');
+  });
+  it('launchServers: on, the list is unchanged; off (or Guard with no grant), only Sanctum\'s own and the already-mapped servers are left', () => {
+    setOwnServers(['sanctum-cc', 'sanctum-mind']);
+    const servers = { notes: 1, 'sanctum-cc': 2, browser: 3, telegram: 4, 'sanctum-mind': 5 };
+    expect(launchServers(servers)).toBe(servers);
+    expect(launchServers(undefined)).toBeUndefined();
+    const kept = { 'sanctum-cc': 2, browser: 3, 'sanctum-mind': 5 };
+    turnOff('outside_tools');
+    expect(launchServers(servers)).toEqual(kept);
+    initDb(':memory:');
+    setMode('guard');
+    expect(launchServers(servers)).toEqual(kept);
+    grant('outside_tools', 15);
+    expect(launchServers(servers)).toBe(servers);
   });
 });
 

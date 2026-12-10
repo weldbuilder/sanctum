@@ -1,3 +1,20 @@
+# A permission for outside tools
+
+- Tools from the servers you list in `.mcp.json` (every entry except the Mind's own and the browser seat, whatever it is called) used to run with no receipt and no switch. They now have one: **Outside tools**, a row in Settings, Permissions, like the others. It is on by default, so nothing changes until you turn it off or put the app in Guard mode; an older install gains the row at the next start with no step from you.
+- On Claude every outside tool call leaves a receipt (the tool and the argument names, never the values), and with the switch off the servers are not started. Codex and dsh talk to those servers themselves, so the app cannot stop single calls: with the switch off they are not given your servers at all (from their next turn); with it on, dsh's calls are recorded after they ran and Codex's are not receipted. Servers in Codex's own `~/.codex/config.toml` are outside this switch. docs/CONFIGURATION.md, "Permissions and the consent gate", has the table.
+- Your companion can ask for a window with `res ask outside_tools 30`.
+
+Nothing to edit.
+
+# The companion's door into plugins
+
+- Your companion can now use a plugin that has `internal` routes: `res plugin <id> <METHOD> </path> ['<json>' | file.json]` calls that plugin's internal routes and nothing else. Writes (`POST`, `PUT`, `PATCH`, `DELETE`) go through the same `agent.app_write` switch and consent gate as the companion's other writes; reads do not. `res help plugin` tells the companion how.
+- Nothing ships that uses it yet, so there is nothing to turn on. A plugin of your own that returns an `internal` router from `routes.mjs` is now reachable by the companion, so read its internal routes as you would any write access you give it: a plugin's server code is fully trusted, only `POST`, `PUT`, `PATCH` and `DELETE` are gated by `app_write` (a `GET` or `HEAD`, or a handler registered with `all` or `use`, is not), and the web, Telegram, Discord, Google and voice permissions are not consulted for what a route does. The fallback brain (no shell) cannot call it. docs/PLUGINS.md, "The companion's door", has the rules and an example.
+
+Nothing to edit.
+
+---
+
 # The Library page
 
 - The `library` plugin now has its page: a Library tab in the rooms layout with a shelf, a reader, bookmarks and margin notes. It is off until you name it in `plugins.enabled` (or turn it on in Settings, and ratify it in person mode). Books live in `data/library/`, next to the database.

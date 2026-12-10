@@ -7,7 +7,9 @@
 //     anywhere else                                           files_outside_home
 //   WebFetch, WebSearch, mcp__browser__*                    web
 //   mcp__sanctum-workspace__google, write actions           google_write
-//   mcp__*telegram*                                         outward_telegram
+//   mcp__<server>__*, server not registered by Sanctum      outside_tools, whatever the tool is called (isOutsideServer decides which servers are "other")
+//   ListMcpResourcesTool / ReadMcpResourceTool             outside_tools, unless the server they name is Sanctum's own (or the browser seat)
+//   (Sanctum's Telegram bridge is not an MCP server: its sends are gated where they are made, services/telegram)
 //
 // When agent.cwd is a separate folder (the wizard's companion-home), everything inside it is the home and the install is self_code_edit.
 // When agent.cwd is the install folder itself (the shipped `cwd: "."`) the two are the same folder, so the rule is inverted: HOME is an
@@ -17,6 +19,7 @@
 // a symlink inside the home that points outside it is classified by where it points, not by where it sits.
 import { lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { tenantLocal } from '../../tenancy/context.js';
 import type { Capability } from './gate.js';
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
@@ -65,6 +68,17 @@ function isHomePath(rel: string): boolean {
   });
 }
 
+/** The server names Sanctum itself registered in this run (services/mcp-servers.ts decides, by how an entry got there, never by its name). */
+const ownServers = tenantLocal<Set<string>>(() => new Set());
+export const setOwnServers = (names: Iterable<string>): void => ownServers.set(new Set([...names].map(mcpServerName)));
+
+/** A server's name as the SDK writes it into `mcp__<server>__<tool>`: every character outside [A-Za-z0-9_-] becomes `_`. */
+export const mcpServerName = (name: string): string => name.replace(/[^A-Za-z0-9_-]/g, '_');
+
+/** An outside server is any MCP server Sanctum did not register itself (its own servers, the Mind's entry) and that is not the browser seat
+ *  (`web`). The one rule for both the classifier below and the server lists Codex and dsh are launched with. */
+export const isOutsideServer = (server: string): boolean => { const n = mcpServerName(server); return !(n === 'browser' || ownServers.get().has(n)); };
+
 export interface ToolMapOpts { agentCwd: string; installDir: string }
 
 /** The capability a file write falls under. */
@@ -111,10 +125,20 @@ export function toolCapability(tool: string, input: Record<string, unknown> | un
   }
   if (tool === 'WebFetch' || tool === 'WebSearch') return 'web';
   if (tool.startsWith('mcp__browser__')) return 'web';
-  if (tool === 'mcp__sanctum-workspace__google') {
+  if (tool === 'mcp__sanctum-workspace__google' && !isOutsideServer('sanctum-workspace')) {
     const action = typeof input?.action === 'string' ? input.action.toLowerCase() : '';
     return GOOGLE_WRITE_ACTIONS.has(action) ? 'google_write' : null;
   }
-  if (tool.startsWith('mcp__') && /telegram/i.test(tool)) return 'outward_telegram';
+  // The SDK's own resource tools name the server in their input; a list with no server asks every server, the outside ones included.
+  if (tool === 'ListMcpResourcesTool' || tool === 'ReadMcpResourceTool') {
+    const server = input?.server;
+    return typeof server === 'string' && server && !isOutsideServer(server) ? null : 'outside_tools';
+  }
+  if (tool.startsWith('mcp__')) {
+    // The tool name cannot say where the server's name ends if the name has `__` (the loader refuses such entries); none of Sanctum's own
+    // tools has `__` in its name, so a `__` after the server segment is never an own server.
+    const [server, ...rest] = tool.slice(5).split('__');
+    if (isOutsideServer(server) || rest.length > 1) return 'outside_tools';
+  }
   return null;
 }

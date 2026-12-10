@@ -63,6 +63,14 @@ describe('tool help', () => {
     expect(topicHelp(o, 'browser')).not.toContain('browser,');
   });
 
+  it('the plugin topic explains the door; with a plugin topic in the index the short list points at it', () => {
+    const t = topicHelp(o, 'plugin');
+    for (const v of ['res plugin <id> GET /path', 'POST|PUT|PATCH|DELETE', "plugin's internal routes", 'app-write']) expect(t).toContain(v);
+    expect(shortToolList(o)).not.toContain('plugin <id>');
+    const p = shortToolList({ ...o, pluginHelp: { hello: 'hello: example plugin.' } });
+    expect(p).toMatch(/res plugin <id> .*help plugin/);
+  });
+
   it('plugin topics are one line each in the index and servable by id; no plugins changes nothing', () => {
     const p = { ...o, pluginHelp: { hello: 'hello: example plugin.\nSecond line.', other: 'x'.repeat(200) } };
     const s = shortToolList(p);
@@ -77,6 +85,12 @@ describe('tool help', () => {
     expect(shortToolList({ ...o, pluginHelp: {} })).toBe(shortToolList(o));
     expect(fullToolHelp({ ...o, pluginHelp: {} })).toBe(fullToolHelp(o));
     expect(topicHelp(p, 'constructor')).toMatch(/^Topics: /);
+  });
+
+  it('the budgets hold with no plugins; each plugin with a help topic adds one row, the first also the door line', () => {
+    const withN = (n: number) => shortToolList({ ...o, pluginHelp: Object.fromEntries(Array.from({ length: n }, (_, i) => [`plug${i}`, 'x'.repeat(200)])) }).length;
+    expect(withN(1) - withN(0)).toBeLessThanOrEqual(225); // 220 measured: the door line and one row
+    expect((withN(5) - withN(1)) / 4).toBeLessThanOrEqual(140); // 138 measured: one row, its help line clipped at 90 characters
   });
 
   it('SHOULD-FIX 4: a plugin line aligns with the built-in rows under a realistic long SC, not a fixed 49', () => {

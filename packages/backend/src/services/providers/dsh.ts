@@ -37,7 +37,7 @@ import { routeKeyVar } from './dsh-key.js';
 import { assembleRollingHistory, conversationBlock, splitContextBlock } from '../rolling-history.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from '../revien.js';
 import { mindRecallBlock } from '../mind-client.js';
-import { runLimits } from '../consent/gate.js';
+import { launchServers, runLimits } from '../consent/gate.js';
 import { childRunBase } from '../../tenancy/child.js';
 
 function resolveBaseFile(): string {
@@ -318,7 +318,7 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
       model, modelProvider: dx.model_provider || undefined, apiKeyEnv: dx.api_key_env || undefined,
       baseUrl: dx.base_url || undefined, effort,
       basePrompt: sealed ? readPublicBasePrompt() : readBasePrompt(),
-      mcp: sealed ? undefined : opts.mcpServers as Record<string, any> | undefined,
+      mcp: sealed ? undefined : launchServers(opts.mcpServers as Record<string, any> | undefined),
       ...(sealed ? { sealed: true, noProjectDocs: true, maxSteps: typeof opts.maxTurns === 'number' && opts.maxTurns > 0 ? opts.maxTurns : 1 } : {}),
     };
 

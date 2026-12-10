@@ -7,6 +7,7 @@
 import { STORY_LIMITS } from '@sanctum/shared';
 import { CC_TOOL_NAMES } from '../routes/cc-mcp.js';
 import { TOOL_TOPICS, type ToolTopic } from './tool-topics.js';
+import { CAPABILITIES } from './consent/gate.js';
 
 export interface ToolHelpOptions {
   /** How to invoke the CLI, e.g. `node /path/tools/res.mjs`. */
@@ -152,7 +153,7 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
     ask: [
       'ASK (permission, answered in the app; waits for the answer):',
       `  ${SC} ask "what you want to do" [detail]     (prints approved | denied | expired; go ahead only on approved)`,
-      `  ${SC} ask web 30                              a window for something the Hands line says is off: <capability> <minutes | on> (no window = 60 minutes; on = no end) (or: ask "why" --capability web --window 30). Capabilities: app_write shell files_outside_home web outward_telegram outward_discord google_write self_code_edit voice_out`,
+      `  ${SC} ask web 30                              a window for something the Hands line says is off: <capability> <minutes | on> (no window = 60 minutes; on = no end) (or: ask "why" --capability web --window 30). Capabilities: ${CAPABILITIES.join(' ')}`,
     ],
     identity: [
       'IDENTITY (the files in identity/ are who you are; the person ratifies changes to them in the app):',
@@ -182,6 +183,12 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       `  Write the JSON file first (long text breaks a shell string). ${userName} taps Begin or makes a move, and a page turn`,
       `  ([THE STORY SHELF — ...]) asks you for the scene: write it with \`shelf scene\`. At most ${STORY_LIMITS.choices} choices; one move per scene.`,
       '  Read the story-shelf skill (.claude/skills/story-shelf/SKILL.md) before shelving a book.',
+    ],
+    plugin: [
+      "PLUGINS (the internal routes of an enabled plugin; the plugin's own topic, res help <id>, lists its routes):",
+      `  ${SC} plugin <id> GET /path`,
+      `  ${SC} plugin <id> POST|PUT|PATCH|DELETE /path ['<json>' | file.json]   body: inline JSON, or a JSON file`,
+      "  Only that plugin's internal routes are reachable. Writes need app-write, like my other writes. \"Has no ...\" can also mean the plugin is off.",
     ],
     tg: o.telegram ? [
       'TELEGRAM TOOLS (available because user is on Telegram):',
@@ -238,6 +245,7 @@ export function shortToolList(o: ToolHelpOptions): string {
   if (o.image) lines.push(`  ${SC} image "prompt" [--size WxH]            generate a picture and post it in the chat`);
   if (o.telegram) lines.push(`  ${SC} tg ${o.voice === false ? 'photo|doc|gif|react|text' : 'photo|doc|gif|react|voice|text'}        Telegram extras`);
   for (const l of notSetUpLines(o)) lines.push(`  ${l}`);
+  if (Object.keys(o.pluginHelp ?? {}).length) lines.push(`  ${SC} plugin <id> GET|POST|... /path [json]    a plugin's own routes: help plugin`);
   // The built-in rows pad what follows SC to VERB_COL, so the descriptions line up whatever SC is
   // (a bare `res`, or `node /abs/path/tools/res.mjs`). Plugin rows pad the same way.
   for (const [id, text] of Object.entries(o.pluginHelp ?? {})) {

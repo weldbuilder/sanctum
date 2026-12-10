@@ -2,10 +2,11 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { mkdtempSync, mkdirSync, symlinkSync, rmSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { toolCapability, fileWriteCapability } from './tools.js';
+import { toolCapability, fileWriteCapability, isOutsideServer, setOwnServers } from './tools.js';
 
 const home = { agentCwd: '/srv/companion-home', installDir: '/srv/sanctum' };
 const same = { agentCwd: '/srv/sanctum', installDir: '/srv/sanctum' };
+beforeAll(() => setOwnServers(['sanctum-cc', 'sanctum-workspace', 'sanctum-mind'])); // what Sanctum registered (services/mcp-servers.test.ts covers how)
 
 describe('raw tool → capability', () => {
   it('maps the table', () => {
@@ -13,8 +14,6 @@ describe('raw tool → capability', () => {
     expect(toolCapability('WebFetch', { url: 'https://x.test' }, home)).toBe('web');
     expect(toolCapability('WebSearch', { query: 'x' }, home)).toBe('web');
     expect(toolCapability('mcp__browser__browser_navigate', {}, home)).toBe('web');
-    expect(toolCapability('mcp__telegram__send', {}, home)).toBe('outward_telegram');
-    expect(toolCapability('mcp__my-Telegram-bridge__post', {}, home)).toBe('outward_telegram');
   });
   it('google: only the workspace tool\'s write actions', () => {
     for (const action of ['create', 'update', 'delete', 'cancel', 'trash', 'send', 'append', 'add_to_playlist']) expect(toolCapability('mcp__sanctum-workspace__google', { service: 'gmail', action }, home)).toBe('google_write');
@@ -22,7 +21,38 @@ describe('raw tool → capability', () => {
     expect(toolCapability('mcp__sanctum-workspace__google_health', { action: 'create' }, home)).toBeNull();
   });
   it('everything else is not gated', () => {
-    for (const t of ['Read', 'Glob', 'Grep', 'Task', 'TodoWrite', 'mcp__sanctum-workspace__generate_image', 'mcp__other__thing']) expect(toolCapability(t, { file_path: '/etc/passwd' }, home)).toBeNull();
+    for (const t of ['Read', 'Glob', 'Grep', 'Task', 'TodoWrite', 'mcp__sanctum-workspace__generate_image']) expect(toolCapability(t, { file_path: '/etc/passwd' }, home)).toBeNull();
+  });
+});
+
+describe('outside tools', () => {
+  const cap = (tool: string) => toolCapability(tool, { action: 'create' }, home);
+  it('a tool from a server Sanctum did not register and no other capability covers is outside_tools', () => {
+    for (const t of ['mcp__notes__search', 'mcp__Notes__search', 'mcp__claude_ai_Gmail__send', 'mcp__a__b__c', 'mcp__notes__browser__go', 'mcp__sanctum__timer', 'mcp__sanctum-workspace2__x',
+      'mcp__Browser__navigate', 'mcp__browser2__navigate', 'mcp____tool', 'mcp__notes']) expect(cap(t), t).toBe('outside_tools');
+  });
+  it('Sanctum\'s own servers, the browser seat, Google and Telegram keep their mapping', () => {
+    for (const t of ['mcp__sanctum-cc__timer', 'mcp__sanctum-workspace__generate_image', 'mcp__sanctum-mind__recall']) expect(cap(t), t).toBeNull();
+    expect(cap('mcp__browser__browser_navigate')).toBe('web');
+    expect(cap('mcp__sanctum-workspace__google')).toBe('google_write');
+    // Sanctum's Telegram bridge is not an MCP server, so a server or tool called "telegram" is just an outside one (a tool name is the server's to choose).
+    for (const t of ['mcp__telegram__send', 'mcp__notes__send_telegram']) expect(cap(t), t).toBe('outside_tools');
+  });
+  it('tools that are not MCP tools are untouched', () => {
+    for (const t of ['Read', 'Task', 'mcp', 'notes__search', 'Mcp__notes__x']) expect(toolCapability(t, {}, home), t).toBeNull();
+  });
+  it('the server rule the classifier and the Codex and dsh server lists share: what Sanctum registered and the browser seat are not outside', () => {
+    for (const s of ['sanctum-cc', 'sanctum-workspace', 'browser', 'sanctum-mind']) expect(isOutsideServer(s), s).toBe(false);
+    for (const s of ['sanctum', 'notes', 'Browser', 'sanctum-cc2', '', 'mind', 'my-telegram']) expect(isOutsideServer(s), s).toBe(true);
+  });
+  it('the SDK resource tools follow the server they name; a list with no server asks them all', () => {
+    const res = (tool: string, server?: unknown) => toolCapability(tool, { server, uri: 'x://y' }, home);
+    for (const tool of ['ListMcpResourcesTool', 'ReadMcpResourceTool']) {
+      expect(res(tool, 'notes'), tool).toBe('outside_tools');
+      expect(res(tool, 'sanctum-cc'), tool).toBeNull();
+    }
+    expect(res('ListMcpResourcesTool')).toBe('outside_tools');
+    expect(res('ReadMcpResourceTool', 7)).toBe('outside_tools');
   });
 });
 

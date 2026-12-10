@@ -17,10 +17,11 @@ import { getConfig, setConfig } from '../db.js';
 import { NoTenantContext, currentTenant } from '../../tenancy/context.js';
 import { getSanctumConfig } from '../../config.js';
 import { pinIsSet } from './pin.js';
+import { isOutsideServer } from './tools.js';
 import { writeReceipt, type ReceiptOutcome } from './receipts.js';
 
 export const CAPABILITIES = [
-  'app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out',
+  'app_write', 'shell', 'files_outside_home', 'web', 'outward_telegram', 'outward_discord', 'google_write', 'self_code_edit', 'voice_out', 'outside_tools',
 ] as const;
 export type Capability = (typeof CAPABILITIES)[number];
 export type ConsentMode = 'open' | 'guard';
@@ -37,12 +38,13 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   google_write: 'Google writes (Gmail drafts, Calendar, Tasks, Docs, Sheets, YouTube)',
   self_code_edit: "Editing Sanctum's own code",
   voice_out: 'Voice notes (spends credit)',
+  outside_tools: 'Outside tools (.mcp.json servers)',
 };
 
 /** The name a sentence uses ("Shell access is turned off"). */
 export const CAPABILITY_SHORT: Record<Capability, string> = {
   app_write: 'App write access', shell: 'Shell access', files_outside_home: 'File access outside the home folder', web: 'Web access',
-  outward_telegram: 'Telegram sending', outward_discord: 'Discord sending', google_write: 'Google write access', self_code_edit: "Editing Sanctum's own code", voice_out: 'Voice output',
+  outward_telegram: 'Telegram sending', outward_discord: 'Discord sending', google_write: 'Google write access', self_code_edit: "Editing Sanctum's own code", voice_out: 'Voice output', outside_tools: 'Outside tool access',
 };
 
 export const isCapability = (v: unknown): v is Capability => typeof v === 'string' && (CAPABILITIES as readonly string[]).includes(v);
@@ -400,6 +402,13 @@ export function orientationLine(now = Date.now()): string | null {
 }
 
 // ── harness flags (Codex, dsh) ──────────────────────────────────────────────
+
+/** The MCP servers a mind that talks to them itself (Codex, dsh) is launched with. Sanctum cannot see those calls one by one, so with
+ *  `outside_tools` off the outside servers are not handed over at all; on, the list is unchanged. */
+export function launchServers<T>(servers: Record<string, T> | undefined): Record<string, T> | undefined {
+  if (!servers || peek('outside_tools').allow) return servers;
+  return Object.fromEntries(Object.entries(servers).filter(([name]) => !isOutsideServer(name)));
+}
 
 export type SandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 
