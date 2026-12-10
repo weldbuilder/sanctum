@@ -1,7 +1,7 @@
 # A permission for outside tools
 
-- Tools from the servers you list in `.mcp.json` (anything that is not Sanctum's own, the browser or the Mind) used to run with no receipt and no switch. They now have one: **Outside tools**, a row in Settings, Permissions, like the others. It is on by default, so nothing changes until you turn it off or put the app in Guard mode; an older install gains the row at the next start with no step from you.
-- On Claude every outside tool call leaves a receipt. Codex and dsh talk to those servers themselves, so the app cannot see single calls: with the switch off they are not given your servers at all (from their next turn), and with it on their calls are not individually receipted. docs/CONFIGURATION.md, "Permissions and the consent gate", has the table.
+- Tools from the servers you list in `.mcp.json` (every entry except the Mind's own and the browser seat, whatever it is called) used to run with no receipt and no switch. They now have one: **Outside tools**, a row in Settings, Permissions, like the others. It is on by default, so nothing changes until you turn it off or put the app in Guard mode; an older install gains the row at the next start with no step from you.
+- On Claude every outside tool call leaves a receipt (the tool and the argument names, never the values), and with the switch off the servers are not started. Codex and dsh talk to those servers themselves, so the app cannot stop single calls: with the switch off they are not given your servers at all (from their next turn); with it on, dsh's calls are recorded after they ran and Codex's are not receipted. Servers in Codex's own `~/.codex/config.toml` are outside this switch. docs/CONFIGURATION.md, "Permissions and the consent gate", has the table.
 - Your companion can ask for a window with `res ask outside_tools 30`.
 
 Nothing to edit.
