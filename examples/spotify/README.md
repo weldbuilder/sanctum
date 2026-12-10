@@ -8,7 +8,8 @@ way the browser seat does, and works on Linux, macOS and Windows.
 
 ## What the companion gets
 
-Four tools. Every change is a dry run (it shows what it would do) unless the companion passes `execute: true`.
+Four tools. A change is a dry run (it shows what it would do) unless the call sets `execute: true`. That is the
+companion's choice, not a lock: it can pass `execute: true` in one step, with no preview (see the risks).
 
 | Tool | What it can do | Can it change anything? |
 |---|---|---|
@@ -39,11 +40,10 @@ hidden), then goes straight on to sign-in (step 2), so read that first.
 **Windows (PowerShell):** `Set-ExecutionPolicy -Scope Process Bypass`, then
 `.\examples\spotify\connector\scripts\setup-windows.ps1`. Same as macOS: it signs you in at the end.
 
-**Linux:** pick a private folder for the file, and use the same path in step 3. This one sits with Sanctum's
-other private data:
+**Linux:** run this from the Sanctum folder. It is written for bash (in zsh, `read -p` means something else: type `bash`
+first, then run it).
 
 ```bash
-export SPOTIFY_CREDENTIAL_DIR="$PWD/data/spotify"
 S=examples/spotify/connector/scripts/store-credential.mjs
 read -r -p "Client ID: " V;               printf '%s' "$V" | node $S client-id
 read -r -s -p "Client Secret (hidden): " V; echo; printf '%s' "$V" | node $S client-secret
@@ -51,12 +51,17 @@ printf '%s' "http://127.0.0.1:43821/callback" | node $S redirect-uri
 unset V
 ```
 
-The folder is created with mode 0700 and the file with 0600. If `SPOTIFY_CREDENTIAL_DIR` is not set, the file goes in
-`$XDG_CONFIG_HOME/spotify-local-first-connector/` (by default `~/.config/spotify-local-first-connector/`).
+The details go in `~/.config/spotify-local-first-connector/credentials.json` (under `$XDG_CONFIG_HOME` if you set
+it), in a folder created with mode 0700 and a file with 0600. That is outside Sanctum's `data/` folder on purpose:
+Sanctum's docs tell you to back `data/` up, and this file must not travel with it. **Keep that folder out of any
+backup you share and out of any folder that is synced or committed.** To keep it somewhere else, put
+`SPOTIFY_CREDENTIAL_DIR=/your/private/folder` in front of every command in steps 1 and 2 (an `export` does not follow
+you into another terminal or SSH session) and set the same value in the `env` of step 3.
+
 **Nothing in that file is encrypted.** A key stored next to the file would protect nothing, so the file is exactly as
-sensitive as a password: whoever can read it can use your Spotify as you. The protection is your Linux account and
-your disk. The connector refuses to read it if group or others can, and tells you the `chmod 600` that fixes it.
-Keep it out of backups you share and out of any folder that is synced or committed.
+sensitive as a password: whoever can read it can use your Spotify as you. The connector refuses to read it if group or
+others can, if it is a link or not an ordinary file you own, or if its folder can be written by others, and says the
+`chmod` that fixes it.
 
 ## 2. Sign in (you, once)
 
@@ -71,14 +76,15 @@ not run this command.** When the page says "Spotify connected", check with
 `node examples/spotify/connector/bin/spotify.mjs status`: it should show `configured: true` and your profile.
 
 **On a machine with no browser (a server over SSH).** The connector cannot open a browser there; it prints the
-address (on stderr) and keeps listening. Spotify sends your browser back to `127.0.0.1:43821`, which on your own
+address (on stderr) and keeps listening. If something else already uses port 43821 it says so and stops. Spotify sends your browser back to `127.0.0.1:43821`, which on your own
 computer is the wrong machine, so forward that port to the server. From your own computer:
 
 ```bash
 ssh -L 43821:127.0.0.1:43821 you@your-server
 ```
 
-and run the `auth` command in that SSH session. Then open the printed address in a browser on your own computer,
+and run the `auth` command in that SSH session (if you chose your own folder, with `SPOTIFY_CREDENTIAL_DIR=...` in front,
+as in step 1). Then open the printed address in a browser on your own computer,
 sign in to Spotify and approve. The page opens `127.0.0.1:43821` on your computer; the forward carries it to the
 connector, which stores the token. If five minutes pass first, run `auth` again. (If your redirect address uses a
 different port, forward that port.)
@@ -89,17 +95,7 @@ Copy the `spotify` object from `mcp.example.json` into the `mcpServers` object o
 folder (see [docs/CONFIGURATION.md](../../docs/CONFIGURATION.md), section 9), replace `/ABSOLUTE/PATH/TO/sanctum`
 with this checkout's path, and keep the other servers you have.
 
-**Linux** (as in `mcp.example.json`; the folder must be the one from step 1):
-
-```json
-"spotify": {
-  "command": "node",
-  "args": ["/ABSOLUTE/PATH/TO/sanctum/examples/spotify/connector/mcp/server.mjs"],
-  "env": { "SPOTIFY_CREDENTIAL_DIR": "/ABSOLUTE/PATH/TO/sanctum/data/spotify" }
-}
-```
-
-**macOS** (the Keychain needs no folder):
+**Linux and macOS** (as in `mcp.example.json`; the Keychain and the default Linux folder need no setting):
 
 ```json
 "spotify": {
@@ -108,7 +104,11 @@ with this checkout's path, and keep the other servers you have.
 }
 ```
 
-**Windows** (backslashes doubled in JSON; no `env` needed):
+If you chose your own Linux folder in step 1, add `"env": { "SPOTIFY_CREDENTIAL_DIR": "/your/private/folder" }`.
+Leave `SPOTIFY_ACCESS_TOKEN` unset in the environment Sanctum runs in: the connector's hosted "bearer" mode reads it,
+and when it is present the local server ignores everything you stored.
+
+**Windows** (backslashes doubled in JSON):
 
 ```json
 "spotify": {
@@ -137,14 +137,26 @@ details (the Linux folder from step 1, the Keychain items under `spotify-local-f
 ## The risks, in plain words
 
 - **The companion can change your Spotify.** It can start and stop playback on your devices, change your library, and
-  rename, reorder, overwrite or merge your playlists. A playlist overwrite cannot be undone from here.
+  rename, reorder, overwrite or merge your playlists. The worst single calls:
+  - `playlist replace` overwrites a playlist's whole contents with the list it is given.
+  - `playlist merge` rewrites the destination playlist (the source's items appended, optionally de-duplicated).
+  - `playlist remove` takes out **every** occurrence of each track named.
+  - `playlist dedupe` rewrites a playlist without its repeated tracks.
+  - `library remove` un-saves tracks, albums, episodes or shows.
+  - `playlist update` with `public: true` makes a private playlist **public**, for anyone to see.
+
+  None of these can be undone from here.
 - **"Dry run first" is a request to the model, not a lock.** The connector only changes things when the call says
-  `execute: true`, but the companion makes that call. Its tool descriptions ask it to preview first and wait for your
-  approval; a model that is confused or has been fed bad text can still send `execute: true`. Sanctum does not gate
-  outside tools yet, and does not keep receipts of their calls. If you would not let it do something, do not
-  connect it.
-- **The stored details are as sensitive as a password.** On Linux they are plain text in one file (see step 1); on
-  macOS and Windows the system protects them for your user. Anything that runs as you can reach them.
+  `execute: true`, but the companion makes that call, and can make it in one step with no preview. The tool
+  descriptions ask it to preview first and wait for your approval; a model that is confused or has been fed bad text
+  can still send `execute: true`. Sanctum does not gate outside tools yet, and does not keep receipts of their calls.
+  If you would not let it do something, do not connect it.
+- **The companion can read the token file.** Sanctum does not gate file reads, and the file is readable by anything
+  running as you. With its shell the companion could also run the connector's command line itself with `--execute`,
+  which no permission for outside tools would cover. Treat connecting this as giving the companion your Spotify.
+- **What the token allows.** Lasting control of your playback, library and playlists, until you revoke the app's access
+  in your Spotify account (<https://www.spotify.com/account/apps/>, remove your app). The macOS Keychain and the Windows store are just as readable by processes running as you; the Linux file is
+  weaker only against someone who has the disk or a backup.
 - It can only reach what the permissions you approved in step 2 allow: playback, listening history, your playlists
   and your saved library. It cannot follow people, upload covers, or play audio.
 
@@ -156,12 +168,15 @@ from. Only what the local path needs is here: the connector's hosted mode (the s
 host files) is **not included**, and `connector/OPERATIONS.txt` still mentions it in two lines. `carried.json` lists
 every file with the checksum of the original, and `scripts/spotify-recipe.test.mjs` checks them.
 
-Three things differ from the original, each marked at the top of the file:
+What differs from the original, each file marked at the top (`carried.json` lists them):
 
 - `src/file-store.mjs` (new) and a two-line change in `src/credential-store.mjs`: on Linux and other systems with
   no Keychain or DPAPI the connector used to stop with an error; now it uses the file described in step 1. macOS and
   Windows are unchanged.
-- `src/oauth.mjs`: sign-in prints the address, and when no browser can be opened it keeps waiting instead of failing.
+- `src/oauth.mjs`: sign-in prints the address, keeps waiting when no browser opens, and says so when its port is busy.
+- `mcp/server.mjs` and `src/cli.mjs`: a value that starts with a dash (an album called "-ish") is passed as
+  `--name=value`, so it can never be read as a flag such as `--execute`.
+- `src/client.mjs`: the "not configured" messages name the store in use instead of always saying Keychain.
 
 The connector's tests run with Sanctum's (`npx vitest run examples/spotify`), or alone with `node --test` inside
 `connector/`. None of them reaches Spotify.

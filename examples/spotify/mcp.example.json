@@ -2,8 +2,7 @@
   "mcpServers": {
     "spotify": {
       "command": "node",
-      "args": ["/ABSOLUTE/PATH/TO/sanctum/examples/spotify/connector/mcp/server.mjs"],
-      "env": { "SPOTIFY_CREDENTIAL_DIR": "/ABSOLUTE/PATH/TO/sanctum/data/spotify" }
+      "args": ["/ABSOLUTE/PATH/TO/sanctum/examples/spotify/connector/mcp/server.mjs"]
     }
   }
 }
