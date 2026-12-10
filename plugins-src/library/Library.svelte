@@ -905,7 +905,7 @@
           <article class="reading-column" class:sans={prefs.font === 'sans'} style:--reading-size={prefs.size + 'px'}>
             <header class="chapter-heading">
               <p class="eyebrow">Chapter {chapter.index + 1} / {chapter.totalChapters}</p>
-              <h1 tabindex="-1" bind:this={chapterHeading}>{chapter.title}</h1>
+              <h1 dir="auto" tabindex="-1" bind:this={chapterHeading}>{chapter.title}</h1>
             </header>
 
             <div bind:this={paragraphList}>
@@ -916,6 +916,7 @@
                 <div class="paragraph" class:selected={selected === index} class:marked={paragraphMarks.length > 0}>
                   <p><button
                     class="reading-text"
+                    dir="auto"
                     aria-pressed={selected === index}
                     onclick={() => selectParagraph(index)}
                   >{paragraph}</button></p>
