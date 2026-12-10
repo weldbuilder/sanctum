@@ -149,7 +149,7 @@ details (the Linux folder from step 1, the Keychain items under `spotify-local-f
 - **"Dry run first" is a request to the model, not a lock.** The connector only changes things when the call says
   `execute: true`, but the companion makes that call, and can make it in one step with no preview. The tool
   descriptions ask it to preview first and wait for your approval; a model that is confused or has been fed bad text
-  can still send `execute: true`. Sanctum does not gate outside tools yet, and does not keep receipts of their calls.
+  can still send `execute: true`. Sanctum's **Outside tools** permission (Settings → Permissions) covers this connector: switched off, the connector is not started at all; switched on, each call leaves a receipt on Claude (the tool and the names of its arguments), while on Codex and dsh the app cannot stop a single call. It does not judge what a call does.
   If you would not let it do something, do not connect it.
 - **The companion can read the token file.** Sanctum does not gate file reads, and the file is readable by anything
   running as you. With its shell the companion could also run the connector's command line itself with `--execute`,
