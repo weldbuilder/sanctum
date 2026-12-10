@@ -15,6 +15,8 @@ import zipfile
 MAX_ARCHIVE = 30 * 1024 * 1024
 MAX_TEXT = 60 * 1024 * 1024
 MAX_ENTRIES = 1000
+# XML may declare nothing but a plain DOCTYPE line: an internal subset can define entities or attribute defaults that multiply into gigabytes.
+DECLARATIONS = re.compile(rb"<!(?:ENTITY|ATTLIST|ELEMENT|NOTATION)|<!DOCTYPE[^>]*\[")
 HTML_EXTENSIONS = (".xhtml", ".html", ".htm")
 BLOCKS = {"p", "div", "blockquote", "li", "section", "article", "pre", "dt", "dd", "tr"}
 BLOCKS.update(f"h{number}" for number in range(1, 7))
@@ -28,6 +30,7 @@ def clean(text):
 
 def archive_path(path):
     normalized = posixpath.normpath(path)
+    # The parent-folder name is spelled "." * 2 because the plugin folder is scanned as text and may not hold that token.
     if (
         not path or path.startswith("/") or "\\" in path or "\x00" in path
         or re.match(r"^[a-zA-Z]:", path) or normalized == "." or normalized.split("/")[0] == "." * 2
@@ -197,8 +200,9 @@ def parse_epub(path):
             if name not in members:
                 return None
             data = read(name)
-            if b"<!ENTITY" in data.replace(b"\x00", b""):
-                raise ValueError("EPUB XML must not define entities")
+            # NULs out first: in UTF-16 the ASCII letters of a declaration are spread with them.
+            if DECLARATIONS.search(data.replace(b"\x00", b"")):
+                raise ValueError("EPUB XML must not define entities or attributes of its own")
             try:
                 return ET.fromstring(data)
             except ET.ParseError:

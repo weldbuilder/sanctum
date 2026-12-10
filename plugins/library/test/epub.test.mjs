@@ -148,6 +148,30 @@ describe('a hostile archive', () => {
     expect(await leftovers(dir)).toEqual([]);
   });
 
+  // A DOCTYPE whose internal subset gives every <x/> a 1 MB default for an attribute: two million of them were a gigabyte a second.
+  const subset = `<!DOCTYPE x [<!ATTLIST x a CDATA "${'d'.repeat(1024 * 1024)}">]>`;
+  const withSubset = (target, extra = '', declaration = subset) => zip(files.map(([name, content]) => [name, name === target ? content.replace('?>\n', `?>\n${declaration}\n`).replace(/(<\/\w+>)$/, `${extra}$1`) : content]));
+  needsPython.each([
+    ['the package file', 'OEBPS/content.opf', '<x/>'.repeat(2_000_000)],
+    ['container.xml', 'META-INF/container.xml', ''],
+    ['the nav page', 'OEBPS/nav.xhtml', ''],
+    ['the NCX', 'OEBPS/toc.ncx', ''],
+  ])('refuses an ATTLIST declared in %s at once', async (_, target, extra) => {
+    const started = performance.now();
+    await expect(ingest(freshDir(), withSubset(target, extra))).rejects.toMatchObject(refused(/must not define entities or attributes/));
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  needsPython('refuses any declaration inside the DOCTYPE, in UTF-16 too, and still loads a plain NCX DOCTYPE', async () => {
+    for (const declaration of ['<!DOCTYPE x [<!ELEMENT x ANY>]>', '<!DOCTYPE x [<!NOTATION n SYSTEM "n">]>', '<!DOCTYPE x [ ]>']) {
+      await expect(ingest(freshDir(), withSubset('OEBPS/toc.ncx', '', declaration))).rejects.toMatchObject(refused(/must not define entities or attributes/));
+    }
+    const utf16 = zip(files.map(([name, content]) => [name, name === 'OEBPS/toc.ncx' ? Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(content.replace(/^<\?xml[^>]*\?>\n/, `${subset}\n`), 'utf16le')]) : content]));
+    await expect(ingest(freshDir(), utf16)).rejects.toMatchObject(refused(/must not define entities or attributes/));
+    const plain = '<!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">';
+    expect((await ingest(freshDir(), withSubset('OEBPS/toc.ncx', '', plain))).chapterCount).toBe(3);
+  });
+
   needsPython('reads a spine of 10,000 items in the time a normal book takes, and keeps each page once', async () => {
     const spine = Array.from({ length: 10_000 }, (_, i) => `<itemref idref="c${(i % 3) + 1}"/>`).join('');
     const started = performance.now();
