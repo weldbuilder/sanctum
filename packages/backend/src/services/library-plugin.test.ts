@@ -1,7 +1,7 @@
 // The shipped Library plugin through the real loader and mount: loading, the session check, and person-trust ratification.
 // The plugin's own behaviour is tested in plugins/library/test.
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { cpSync, mkdtempSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -98,6 +98,19 @@ describe('the Library plugin under person trust', () => {
     ratifyDirectory(currentLedgerFile(), 'library', found.dir);
     expect(pluginList().find((p) => p.id === 'library')).toMatchObject({ error: null, ratification: { state: 'ok' } });
     expect(await call('GET', '/library/books', session)).toEqual({ status: 200, body: { books: [] } });
+    await stop();
+  });
+
+  it('stops answering when the parser script is changed, until it is ratified again', async () => {
+    h.trust = 'person';
+    const { call, stop } = await start();
+    const found = loadPlugins({ roots: [h.shipped] }).find((p) => p.id === 'library')!;
+    ratifyDirectory(currentLedgerFile(), 'library', found.dir);
+    expect((await call('GET', '/library/books', session)).status).toBe(200);
+    appendFileSync(join(found.dir, 'parse-ebook.py'), '# changed\n');
+    expect((await call('GET', '/library/books', session)).body).toMatchObject({ error: 'plugin_not_ratified', state: 'changed', changes: [{ path: 'parse-ebook.py', kind: 'modified' }] });
+    ratifyDirectory(currentLedgerFile(), 'library', found.dir);
+    expect((await call('GET', '/library/books', session)).status).toBe(200);
     await stop();
   });
 });

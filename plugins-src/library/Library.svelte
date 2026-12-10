@@ -14,7 +14,7 @@
   let names = $state({ person: 'You', companion: 'Companion' })
 
   const PREFS_KEY = 'sanctum.library.prefs'
-  const MAX_UPLOAD = 5 * 1024 * 1024
+  const MB = 1024 * 1024 // the server's limits: 30 MB for an EPUB, 5 MB for text
   const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
   const bookPath = (id) => '/books/' + encodeURIComponent(id)
   const plural = (number, word) => number + ' ' + word + (number === 1 ? '' : 's')
@@ -173,8 +173,9 @@
   async function upload(file) {
     if (!file || uploading || !shelfReady) return
     shelfError = ''
-    if (file.size > MAX_UPLOAD) {
-      shelfError = 'Choose a TXT or MD file up to 5 MB.'
+    const epub = /\.epub$/i.test(file.name)
+    if (file.size > (epub ? 30 : 5) * MB) {
+      shelfError = epub ? 'Choose an EPUB file up to 30 MB.' : 'Choose a TXT or MD file up to 5 MB.'
       return
     }
     uploading = true
@@ -687,7 +688,7 @@
             </button>
             <input
               type="file"
-              accept=".epub,.pdf,.txt,.md,application/epub+zip,application/pdf,text/plain,text/markdown"
+              accept=".epub,.txt,.md,application/epub+zip,text/plain,text/markdown"
               hidden
               bind:this={fileInput}
               onchange={pickFile}
@@ -904,7 +905,7 @@
           <article class="reading-column" class:sans={prefs.font === 'sans'} style:--reading-size={prefs.size + 'px'}>
             <header class="chapter-heading">
               <p class="eyebrow">Chapter {chapter.index + 1} / {chapter.totalChapters}</p>
-              <h1 tabindex="-1" bind:this={chapterHeading}>{chapter.title}</h1>
+              <h1 dir="auto" tabindex="-1" bind:this={chapterHeading}>{chapter.title}</h1>
             </header>
 
             <div bind:this={paragraphList}>
@@ -915,6 +916,7 @@
                 <div class="paragraph" class:selected={selected === index} class:marked={paragraphMarks.length > 0}>
                   <p><button
                     class="reading-text"
+                    dir="auto"
                     aria-pressed={selected === index}
                     onclick={() => selectParagraph(index)}
                   >{paragraph}</button></p>

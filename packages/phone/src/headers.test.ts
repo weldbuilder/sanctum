@@ -80,10 +80,14 @@ describe('headers of the carried Aerie files', () => {
       ...all.map((r) => join(srcDir, r)), join(pkg, 'package.json'), join(pkg, 'index.html'), join(pkg, 'carried.json'), ...publicFiles(join(pkg, 'public')),
       ...['NOTICE', 'THIRD-PARTY.md', 'UPGRADE.md', 'README.md', 'docs/CONFIGURATION.md', 'docs/MULTI-TENANT.md'].map((f) => join(root, f)),
     ];
+    // THIRD-PARTY.md keeps the copyright line of the MIT-licensed Spotify connector, as its licence requires: the one line equal to the Copyright line of the connector's LICENSE, and no other.
+    const connectorCopyright = readFileSync(join(root, 'examples', 'spotify', 'connector', 'LICENSE'), 'utf8').split('\n').find((line) => line.startsWith('Copyright'));
+    const licenceHolderLine = (file: string, line: string) => file.endsWith(`${sep}THIRD-PARTY.md`) && connectorCopyright !== undefined && line === connectorCopyright;
     const resonantAuthors = new Set(['6915771be1c5aa0c', '8192ccdff1a650ff', '0a5d17d3b19f82f8']);
     const hit: string[] = [];
     for (const file of targets) {
       readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+        if (licenceHolderLine(file, line)) return;
         let onThisLine = false;
         for (const word of line.match(/[A-Za-z]+/g) ?? []) {
           for (const part of new Set([word, ...word.split(/(?<=[a-z])(?=[A-Z])/)])) {

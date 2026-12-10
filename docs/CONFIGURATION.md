@@ -576,7 +576,7 @@ A half-set block (a provider and mode but no model, endpoint or key) logs one wa
 
 | Key | Default | Meaning |
 |---|---|---|
-| `enabled` | `true` | Master switch for all autonomous ("wake") activity. |
+| `enabled` | `true` | Master switch for all autonomous ("wake") activity. Off also keeps the house outlook author from starting (its first run is a minute after start, then every 3 hours), so the hearth on Home changes only when you refresh it. Applies at the next start. |
 | `wake_prompts_path` | `./prompts/wake.md` | Legacy single wake-prompt file (migrated automatically to the per-type files below on first boot). |
 | `wake_prompts_dir` | `./prompts/wakes` | The real source: per-type wake prompts (`morning.md`, `midday.md`, `evening.md`, etc.). |
 | `schedules` | `{}` | A map of `wakeType → cron expression`, to add or override scheduled wakes. |
@@ -1431,10 +1431,12 @@ A couple more things worth knowing:
   request, so if your AI suddenly can't reply after you edited
   `.mcp.json`, that file is the first place to look.
 - After editing `.mcp.json`, restart the app so it re-reads the server list.
+- A ready-made entry for Spotify (a third-party connector, with its setup and risks) is in
+  [examples/spotify](../examples/spotify/README.md).
 - A tool from any of these servers is covered by one switch, **Outside tools**, in Settings → Permissions (see
-  "Permissions and the consent gate"). It is on until you turn it off. On Claude each call leaves a receipt; on Codex
-  and dsh the app cannot see single calls, so with the switch off those minds are not given your servers, and with it
-  on their calls are not individually receipted.
+  "Permissions and the consent gate"). It is on until you turn it off. On Claude each call leaves a receipt and can be
+  refused; on Codex and dsh the app cannot stop a single call, so with the switch off those minds are not given your
+  servers. With it on, a dsh call is recorded after it ran and a Codex call is not recorded one by one.
 
 ---
 
