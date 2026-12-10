@@ -1,9 +1,14 @@
 # Skills and commands reach Claude as text only
 
 - Before each Claude run the app now copies the home's `.claude/skills/` and `.claude/commands/` into its own data folder (`data/home-plugin/.claude`) and hands Claude that copy instead of the home's `.claude`. Skills and slash commands work as before and keep their names.
-- Nothing in a skill or command runs by itself any more: inline shell in them is switched off and broken in the copy, and a skill's frontmatter `hooks` are removed. A skill that relied on inline shell now shows the command as text.
+- Nothing in a skill or command runs by itself any more: inline shell in them is switched off and broken in the copy. A skill that relied on inline shell now shows the command as text.
+- A skill's or command's frontmatter is rewritten in the copy to the keys that describe it (`name`, `description`, `when_to_use`, `argument-hint`, `arguments`, `user-invocable`, `disable-model-invocation`, `version`, `paths`, `context`, `agent`). `hooks`, `allowed-tools`, `shell`, `model` and `effort` are dropped. A description with a colon in it, which strict YAML refuses, is now kept.
+- A skill or command whose file or folder name holds anything but letters, digits, spaces, `.`, `_` and `-` is left out, with one warning. Rename it to bring it back.
 - Everything else in the home's `.claude` is ignored: `hooks/hooks.json`, `agents/`, `output-styles/`, `themes/`, `monitors/`, `bin/`, `.claude-plugin/`, `settings.json`, `.mcp.json`, `.lsp.json`. If your home has any of them, the first run logs one warning naming them and `npm run doctor` shows a WARN. Skill folders whose names start with `_` are left out, and so are links.
-- With the shipped `agent.cwd: "."` the repository's own `.claude/CLAUDE.md` and `.claude/skills/_fenced/` no longer reach the companion.
+- With the shipped `agent.cwd: "."` the repository's own `.claude/CLAUDE.md` and `.claude/skills/_fenced/` no longer reach the companion. The repository's `.claude/skills/skin-design/` and `.claude/skills/README.md` still do; rename the folder with a `_` prefix if you want it kept from the companion.
+- The Claude CLI no longer gathers a git status of the home at the start of a session, and its built-in commit and pull request instructions are off. Harness children run git with `core.fsmonitor`, `log.showSignature` and implicit bare repositories off and optional index writes skipped.
+- A Write or Edit into a `.git` folder (or of a file named `.git`) inside the home is now a shell action: refused while Shell is off, receipted while it is on.
+- If your data folder sits inside the companion's home (a tenant whose `agent.cwd` holds its own `data/`), Claude runs now get no skills or commands until you move it out; the log says so once.
 
 Nothing to edit. docs/CONFIGURATION.md, "What a Claude run takes from the home's `.claude`", has the details.
 
