@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: household file links count too.
 /**
  * Deciding what a link inside a message actually is.
  *
@@ -70,7 +71,7 @@ export function houseFileLink(
     return null;
   }
   if (url.origin !== origin) return null;
-  if (!url.pathname.startsWith('/api/')) return null;
+  if (!/^(\/c\/[a-z0-9][a-z0-9-]*)?\/api\//.test(url.pathname)) return null; // (a household companion's own files are under its prefix)
   const base = decodeURIComponent(url.pathname.split('/').pop() || '') || 'file';
   const text = (childText || '').trim();
   // The way we actually write a file link is [notes.txt](/api/files/<uuid>) —

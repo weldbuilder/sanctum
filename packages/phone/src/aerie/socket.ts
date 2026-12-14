@@ -4,6 +4,7 @@
 // Owns the single socket, heartbeat, reconnect, and the server-message handler.
 // Reactive state lives in store.ts; connection internals are module-local here.
 
+import { companionTag } from '../lib/companion-scope';
 import { createSendWatch, newReceiptNonce, RECEIPT_KEY, RECEIPT_OFFLINE_MS } from '../lib/send-receipts';
 import { liveStreamIdFor } from './live-stream';
 import type { ClientMessage, ServerMessage, Message, ThreadSummary } from './protocol';
@@ -264,7 +265,7 @@ function showLocalNotification(title: string, body: string): void {
   if (typeof document === 'undefined' || typeof Notification === 'undefined') return;
   if (!document.hidden) return;
   if (Notification.permission !== 'granted') return;
-  const note = new Notification(title, { body, tag: 'sanctum-local' });
+  const note = new Notification(title, { body, tag: companionTag('sanctum-local') }); // one companion's alert never replaces another's
   note.onclick = () => { window.focus(); note.close(); };
 }
 

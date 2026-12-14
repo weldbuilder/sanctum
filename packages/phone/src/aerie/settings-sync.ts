@@ -1,4 +1,5 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: keeps the house's file address.
 // Cross-browser app-settings sync against /api/app-settings (NOT
 // /api/settings — that's the agent-config KV route, which shadowed this
 // blob's original path for two months). The server stores a single JSON
@@ -84,9 +85,9 @@ export async function storeInlinePicture(dataUrl: string): Promise<string | null
     form.append('file', blob, `wallpaper${extension}`);
     const res = await apiFetch('/api/files', { method: 'POST', body: form });
     if (!res.ok) return null;
-    const stored = (await res.json()) as { fileId?: unknown; size?: unknown };
+    const stored = (await res.json()) as { fileId?: unknown; size?: unknown; url?: unknown };
     if (typeof stored.fileId !== 'string' || stored.size !== blob.size) return null;
-    return `/api/files/${stored.fileId}`;
+    return typeof stored.url === 'string' ? stored.url : `/api/files/${stored.fileId}`; // (the house's own address, prefix and all)
   } catch {
     return null;
   }

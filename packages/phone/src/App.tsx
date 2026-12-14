@@ -1,5 +1,6 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
 // Modified for Sanctum, 2026: phone layout step one, shelf.
+import { pageName } from './lib/companion-scope';
 import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
 import { isBackSwipe } from './lib/edge-swipe';
 import { runBackHandler } from './lib/back-stack';
@@ -369,15 +370,15 @@ export default function App() {
       try {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed.dockAppIds)) parsed.dockAppIds = migrateAppIds(parsed.dockAppIds);
-        return { groupChatName: BRAND, osName: BRAND, fontFamily: 'font-sans', workerUrl: '', customEmojis: [], ...parsed };
+        return { groupChatName: BRAND, osName: pageName(), fontFamily: 'font-sans', workerUrl: '', customEmojis: [], ...parsed };
       } catch (e) {}
     }
-    return { theme: DEFAULT_THEME, contacts: DEFAULT_CONTACTS, groupChatName: BRAND, osName: BRAND, fontFamily: 'font-sans', workerUrl: '', customEmojis: [] };
+    return { theme: DEFAULT_THEME, contacts: DEFAULT_CONTACTS, groupChatName: BRAND, osName: pageName(), fontFamily: 'font-sans', workerUrl: '', customEmojis: [] };
   });
 
   // Update document title
   useEffect(() => {
-    document.title = appSettings.osName || BRAND;
+    document.title = appSettings.osName || pageName();
   }, [appSettings.osName]);
 
   // Sync System Bars removed, merged into theme-color effect above

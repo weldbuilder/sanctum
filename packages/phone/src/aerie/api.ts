@@ -1,8 +1,10 @@
 // Copyright 2026 Aerie Systems. Licensed under the Apache License 2.0. Porting code from here? Keep this line, and credit Aerie in your NOTICE file for this and anything ported before.
+// Modified for Sanctum, 2026: sign-out forgets companion stores.
 // CSRF-aware fetch + auth. Every authenticated call goes through apiFetch or
 // the api helpers below: they attach the session cookie and the x-csrf-token
 // header, which a raw fetch silently omits.
 
+import { forgetThisCompanion } from '../lib/companion-scope';
 import { setState } from './store';
 
 function getCsrfToken(): string | null {
@@ -108,6 +110,7 @@ export async function logout(): Promise<void> {
   } catch (err) {
     console.error('Logout error:', err);
   } finally {
+    await forgetThisCompanion(); // a household phone empties its own stores on this device, never another companion's
     setState((s) => ({ auth: { ...s.auth, authenticated: false } }));
   }
 }

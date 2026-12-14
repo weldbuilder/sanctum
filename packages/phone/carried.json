@@ -250,6 +250,9 @@
   "lib/voice-status.ts",
   "components/ScreeningApp.test.tsx",
   "aerie/socket-story.test.ts",
-  "components/StoryShelfApp.test.tsx"
+  "components/StoryShelfApp.test.tsx",
+  "lib/companion-scope.ts",
+  "lib/companion-scope-install.ts",
+  "lib/companion-scope.test.ts"
  ]
 }

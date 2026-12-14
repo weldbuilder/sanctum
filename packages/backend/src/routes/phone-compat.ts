@@ -1,4 +1,4 @@
-// The routes the phone layout (packages/phone, served at /p/) calls that the rooms app never needed. Single mode only (server.ts does not mount this in tenant mode).
+// The routes the phone layout (packages/phone, served at /p/) calls that the rooms app never needed. In tenant mode, each companion's own (server.ts mounts it only for a request that names its companion).
 //
 // Each answer has the exact shape the phone's client reads (packages/phone/src). All of them need a session. Nothing here changes what the rooms app sees.
 //   GET  /api/companions               the one companion, from the identity, with the owner
