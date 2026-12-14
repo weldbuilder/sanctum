@@ -18,6 +18,10 @@ interface Skill {
   enabled?: boolean;
   trigger?: string;
   category?: string;
+  /** With the skill library on: which tier it comes from, its version, and the tier that hides it. */
+  tier?: 'core' | 'shared' | 'personal';
+  version?: number;
+  shadowedBy?: string;
 }
 
 // ─── Formatters ───────────────────────────────────────────────────────────────
@@ -246,7 +250,7 @@ export function SkillsStatusSection({ base }: { base: string }) {
       ) : (
         <div className="ss-skill-list">
           {skills.map(skill => (
-            <div key={skill.id ?? skill.name} className="ss-skill-row">
+            <div key={skill.id ?? `${skill.tier ?? ''}/${skill.name}`} className="ss-skill-row">
               <div className="ss-skill-info">
                 <span className="ss-skill-name">{skill.name}</span>
                 {skill.description && (
@@ -257,6 +261,12 @@ export function SkillsStatusSection({ base }: { base: string }) {
                 )}
               </div>
               <div className="ss-skill-right">
+                {skill.tier && (
+                  <Pill
+                    color="var(--text-muted, #6a6258)"
+                    label={skill.shadowedBy ? `${skill.tier} · hidden by ${skill.shadowedBy}` : skill.version ? `${skill.tier} v${skill.version}` : skill.tier}
+                  />
+                )}
                 {skill.category && (
                   <Pill
                     color="var(--text-muted, #6a6258)"

@@ -59,6 +59,7 @@ describe('skill library routes', () => {
     expect(p.result.proposal).toMatch(/^[0-9a-f-]{36}$/);
     const listed = await (await call('person', 'GET', '/')).json();
     expect(listed.result.proposals).toMatchObject([{ id: p.result.proposal, name: 'notes', companion: 'companion' }]);
+    expect(listed.result.companion).toBe('companion'); // who this page adopts for
     expect((await call('person', 'POST', `/proposals/${p.result.proposal}/approve`)).status).toBe(200);
     expect((await call('companion', 'POST', '/adopt', { name: 'notes' })).status).toBe(200);
     const seen = await (await call('companion', 'GET', '/')).json();

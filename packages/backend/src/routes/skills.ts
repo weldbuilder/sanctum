@@ -60,6 +60,7 @@ skillLibraryRouter.get('/', handle((_req, l) => {
       adoptedBy: [...adopted.entries()].filter(([, names]) => names.has(s.name)).map(([c]) => c),
     })),
     proposals: [...proposals.entries()].map(([id, p]) => ({ id, ...p })),
+    companion: companionId(),
     ledger: readLedger(l.root).slice(-200).reverse(),
   };
 }));

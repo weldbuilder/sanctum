@@ -5,6 +5,7 @@
 import React from 'react';
 import { Disclosure } from './Disclosure';
 import { SkillsStatusSection } from './SkillsStatusSection';
+import { SkillLibrarySection } from './SkillLibrarySection';
 import { McpSection } from './McpSection';
 import { UsageSection } from './UsageSection';
 import { LogsSection } from './LogsSection';
@@ -18,6 +19,7 @@ export function StatusTab({ base, logsQuery }: { base: string; logsQuery: string
         <InstallBlock base={base} />
       </Disclosure>
       <Disclosure title="skills and status" sub="what the companion can do"><SkillsStatusSection base={base} /></Disclosure>
+      <SkillLibrarySection base={base} />
       <Disclosure title="MCP servers" sub="registered tools"><McpSection base={base} /></Disclosure>
       <Disclosure title="usage and model" sub="spend and context"><UsageSection base={base} /></Disclosure>
       <Disclosure title="Google" sub="accounts and apps"><GoogleSection base={base} /></Disclosure>
