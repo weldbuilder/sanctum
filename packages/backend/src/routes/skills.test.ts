@@ -67,7 +67,7 @@ describe('skill library routes', () => {
 
   it('the internal token cannot approve, publish, roll back or retire: those routes need the person\'s session', async () => {
     const id = (await (await call('companion', 'POST', '/propose', { name: 'notes' })).json()).result.proposal;
-    for (const path of [`/proposals/${id}/approve`, '/core', '/rollback', '/retire']) {
+    for (const path of [`/proposals/${id}/approve`, '/core', '/promote', '/rollback', '/retire']) {
       expect((await call('companion', 'POST', path, { from: 'notes', tier: 'shared', name: 'notes', version: 1 })).status).toBe(404); // no such internal route
       expect((await fetch(`${base}/api/skill-library${path}`, { method: 'POST', headers: { 'x-internal-token': TOKEN } })).status).toBe(401);
     }

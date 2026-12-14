@@ -5,6 +5,7 @@
 //
 //   GET  /api/skill-library                         session   live skills with versions and authors, proposals waiting, the ledger
 //   POST /api/skill-library/core                    session   {from, name?}  publish the companion's own skill `from` as core (a new version if it exists)
+//   POST /api/skill-library/promote                 session   {name, version?}  a shared version becomes core as it is (author and provenance kept)
 //   POST /api/skill-library/proposals/:id/approve   session   the proposal becomes the shared skill's next version
 //   POST /api/skill-library/proposals/:id/reject    session
 //   POST /api/skill-library/rollback                session   {tier, name, version}
@@ -21,7 +22,7 @@ import { appWriteGate } from '../middleware/app-write.js';
 import { getSanctumConfig } from '../config.js';
 import { companionId } from '../tenancy/context.js';
 import {
-  SkillLibraryError, adopt, approve, drop, libraryRoot, libraryState, propose, publishCore, readLedger, reject, retire, rollback, skillsFor,
+  SkillLibraryError, adopt, approve, drop, libraryRoot, promote, libraryState, propose, publishCore, readLedger, reject, retire, rollback, skillsFor,
 } from '../services/skill-library.js';
 
 export const skillLibraryRouter = Router();
@@ -66,6 +67,7 @@ skillLibraryRouter.post('/core', handle((req, l) => {
   const from = str(req.body?.from);
   return publishCore(l.root, str(req.body?.name) || from, join(l.personal, from));
 }));
+skillLibraryRouter.post('/promote', handle((req, l) => promote(l.root, str(req.body?.name), req.body?.version === undefined ? undefined : Number(req.body.version))));
 skillLibraryRouter.post('/proposals/:id/approve', handle((req, l) => approve(l.root, String(req.params.id))));
 skillLibraryRouter.post('/proposals/:id/reject', handle((req, l) => reject(l.root, String(req.params.id))));
 skillLibraryRouter.post('/rollback', handle((req, l) => rollback(l.root, tierOf(req.body?.tier), str(req.body?.name), Number(req.body?.version))));

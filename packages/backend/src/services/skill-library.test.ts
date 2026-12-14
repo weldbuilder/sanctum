@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import {
-  SkillLibraryError, adopt, approve, drop, libraryState, propose, publishCore, readLedger, reject, retire, rollback, skillsFor,
+  SkillLibraryError, adopt, approve, drop, libraryState, promote, propose, publishCore, readLedger, reject, retire, rollback, skillsFor,
 } from './skill-library.js';
 
 const made: string[] = [];
@@ -93,6 +93,23 @@ describe('shared: a companion proposes, the person approves, a companion adopts'
     expect(skillsFor(root, 'echo', null)[0]).toMatchObject({ version: 1, author: 'echo' });
     publishCore(root, 'house', join(personal, 'notes'));
     expect(refusal(() => propose(root, 'echo', 'house', join(personal, 'notes')))).toBe('taken');
+  });
+});
+
+describe('promotion: a shared version becomes core as it is', () => {
+  it('keeps the author, names the shared version and proposal it came from, keeps both histories, and needs a real version', () => {
+    const { root, personal } = setup();
+    skill(personal, 'notes', 'first');
+    const id = propose(root, 'echo', 'notes', join(personal, 'notes'));
+    approve(root, id);
+    skill(personal, 'notes', 'second');
+    approve(root, propose(root, 'sam', 'notes', join(personal, 'notes')));
+    expect(promote(root, 'notes', 1)).toMatchObject({ tier: 'core', version: 1, by: 'person', companion: 'echo', promotedFrom: { tier: 'shared', version: 1, proposal: id } });
+    expect(skillsFor(root, 'sam', null)).toMatchObject([{ tier: 'core', name: 'notes', version: 1, author: 'echo', description: 'first' }]);
+    expect(promote(root, 'notes')).toMatchObject({ version: 2, companion: 'sam', promotedFrom: { version: 2 } }); // no version: the live one
+    expect([...libraryState(root).versions.get('shared/notes')!.keys()]).toEqual([1, 2]);
+    expect(refusal(() => promote(root, 'notes', 7))).toBe('unknown');
+    expect(refusal(() => promote(root, 'nothing'))).toBe('unknown');
   });
 });
 

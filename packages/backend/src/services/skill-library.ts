@@ -32,6 +32,8 @@ export interface LedgerEvent {
   proposal?: string;
   /** The companion a shared skill was proposed by (publish) or adopted for (adopt / drop). */
   companion?: string;
+  /** A core version promoted from a shared one: which version, and the proposal that shared version came from. */
+  promotedFrom?: { tier: 'shared'; version: number; proposal?: string };
   note?: string;
 }
 
@@ -123,6 +125,19 @@ export function publishCore(root: string, name: string, src: string): LedgerEven
   const version = nextVersion(root, 'core', name);
   store(src, name, versionDir(root, 'core', name, version));
   return record(root, { action: 'publish', by: 'person', tier: 'core', name, version });
+}
+
+/** The person promotes a shared version to core as it is, without rewriting it: the core version keeps the shared version's author and names
+ *  where it came from. The shared skill's history stays; a core skill of the same name now shadows it. */
+export function promote(root: string, name: string, version?: number): LedgerEvent {
+  const st = libraryState(root);
+  const v = version ?? st.live.get(`shared/${name}`)?.version;
+  const author = v === undefined ? undefined : st.versions.get(`shared/${name}`)?.get(v);
+  if (v === undefined || author === undefined) throw new SkillLibraryError('unknown', `shared ${name} has no version ${version ?? '(live)'}`);
+  const proposal = readLedger(root).find((e) => e.action === 'publish' && e.tier === 'shared' && e.name === name && e.version === v)?.proposal;
+  const next = nextVersion(root, 'core', name);
+  store(versionDir(root, 'shared', name, v), name, versionDir(root, 'core', name, next));
+  return record(root, { action: 'publish', by: 'person', tier: 'core', name, version: next, companion: author, promotedFrom: { tier: 'shared', version: v, ...(proposal ? { proposal } : {}) } });
 }
 
 /** A companion offers one of its own skills to the shared tier. Nothing is shared until the person approves. */

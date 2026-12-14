@@ -7,7 +7,7 @@ interface. Operational learning and Workshop integration belong to the execution
 
 | Tier | Who writes | Who sees | Where |
 |---|---|---|---|
-| core | the person | every companion | `data/skill-library/core/<name>/v<n>/` |
+| core | the person (new, or promoted from a shared version) | every companion | `data/skill-library/core/<name>/v<n>/` |
 | shared | a companion proposes, the person approves each version | each companion that adopted it | `data/skill-library/shared/<name>/v<n>/` |
 | personal | that companion | that companion | its home's `.claude/skills/<name>/` |
 
@@ -25,6 +25,10 @@ and never reach a companion.
 `adopt`, `drop`, each with the time, who did it (`person` or the companion's id) and, for an approved proposal, the
 companion that wrote it. The live version of each skill, the waiting proposals and the adoptions are read back
 from the ledger; nothing else is state.
+
+**Promotion.** The person can make a shared version core without rewriting it. The core version is a copy of that
+shared version, keeps its author, and its ledger line names the shared version and the proposal it came from
+(`promotedFrom`). The shared skill's own history stays; the new core skill shadows it.
 
 Every version is its own folder and is never deleted. A rollback names an earlier version as live, and can itself
 be rolled forward. Retiring takes a skill out of use and keeps its versions.
@@ -49,6 +53,7 @@ It backs `GET /api/skills` (while the flag is on), `GET /api/internal/skill-libr
 |---|---|
 | `GET /api/skill-library` | live skills with versions, authors and adopters; proposals waiting; the ledger |
 | `POST /api/skill-library/core` `{from, name?}` | publish the companion's own skill `from` as core (a new version if the name exists) |
+| `POST /api/skill-library/promote` `{name, version?}` | make a shared version (default: the live one) core as it is |
 | `POST /api/skill-library/proposals/:id/approve` / `reject` | decide a proposal |
 | `POST /api/skill-library/rollback` `{tier, name, version}` | make an earlier version live |
 | `POST /api/skill-library/retire` `{tier, name}` | take a skill out of use |
