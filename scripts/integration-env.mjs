@@ -10,10 +10,12 @@
 // must match), or a clean `npm ci` with --install.
 // --roundtrip also checks data across an upgrade and a roll back: the base version makes a database, the combined version opens a copy and
 // imports into it, the base version opens that and writes (scripts/upgrade-roundtrip.mts), and each loads a config with the newer keys.
-// Remove it with: git worktree remove --force <dir>
+// <dir> must be outside this checkout and outside the system temp folder. Remove it with: git worktree remove --force <dir>, then delete
+// its integration/<time> branch.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -28,7 +30,9 @@ const fail = (m, code = 1) => { console.error(`[integration] ${m}`); process.exi
 if (!dirArg || branches.length === 0) fail('usage: node scripts/integration-env.mjs <dir> <branch>... [--base origin/main] [--install] [--no-test] [--roundtrip]', 2);
 const dir = resolve(dirArg);
 if (existsSync(dir) && readdirSync(dir).length) fail(`${dir} is not empty: give a new folder`, 2);
-if (dir.startsWith(repo + '/') && !dir.startsWith(join(repo, '.claude'))) fail('give a folder outside this checkout', 2);
+if (dir.startsWith(repo + '/')) fail('give a folder outside this checkout', 2);
+// (setup tests check that a path outside the system temp folder is treated as outside it: a checkout under it fails them)
+if (dir.startsWith(resolve(tmpdir()) + '/')) fail(`give a folder outside ${tmpdir()}`, 2);
 
 const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const run = (cwd, cmd, a) => spawnSync(cmd, a, { cwd, encoding: 'utf8', env: { ...process.env, SANCTUM_SUPERVISED: '', pm_id: '' }, maxBuffer: 1 << 28 });
@@ -96,5 +100,5 @@ if (roundtrip) {
 }
 
 say(failed ? 'FAILED (the worktree is kept for a look)' : 'all passed');
-say(`remove with: git worktree remove --force ${dir}`);
+say(`remove with: git worktree remove --force ${dir} && git branch -D ${name}`);
 process.exit(failed ? 1 : 0);
