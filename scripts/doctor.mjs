@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { AUTH_KEY_IGNORED_LINE, authKeyIgnored, identityPlaceholders, ignoredInHomeClaude } from './setup-lib.mjs';
 import { readAuthMode } from './setup-discord.mjs';
 import { ownReadFile, tenantFilesProblem } from './own-files-lib.mjs';
+import { MOVE_HINT, TEMPLATE_HOME, blockingFiles, insideApp } from './home-placement.mjs';
 import {
   INHERIT_TABLE, TENANT_ID_RE, authKeyMissingProblem, hostsOfFolderLoosely, inheritedBase, isSecretKeyName, overlay, processFilePath, processTimezoneOf,
   tenantFolderProblem, tenantPaths, tenantYamlProblems, tenantsBlockOf, tenantsDirProblem,
@@ -554,11 +555,32 @@ function checkConsent(r, dbPath) {
 
 // ── the command ──────────────────────────────────────────────────────────────
 
+/** The companion's home, the tenants folder and the personal plugin folder against the app folder an update replaces. */
+function checkUpgradeSafety(r, root, ctx) {
+  const places = [['agent.cwd', ctx.cwd, MOVE_HINT]];
+  try {
+    const t = tenantsBlockOf(root, ctx.file);
+    if (t) places.push(['tenants.dir', t.dir, 'Move the folder outside the app and point tenants.dir at it (docs/UPGRADING.md).']);
+  } catch { /* a broken tenants block is the Tenants section's to report */ }
+  const plugins = dig(ctx.file, 'plugins.dir');
+  if (typeof plugins === 'string' && plugins.trim()) places.push(['plugins.dir', resolve(root, expandHome(plugins.trim())), 'Move the folder outside the app and point plugins.dir at it (docs/UPGRADING.md).']);
+  for (const [key, dir, fix] of places) {
+    const rel = insideApp(root, dir);
+    if (rel === null) { r.ok(key, `${dir} is outside the app folder: updates never touch it.`); continue; }
+    if (key === 'agent.cwd' && rel === TEMPLATE_HOME) { r.warn(key, `the live home is ${TEMPLATE_HOME}/, the shipped starter folder, which an update rewrites. ${fix}`); continue; }
+    const files = blockingFiles(root, dir);
+    if (files.length) r.warn(key, `${files.length} of the companion's files in ${dir} would stop a git update (${files.slice(0, 3).join(', ')}${files.length > 3 ? ', ...' : ''}). ${fix}`);
+    else r.ok(key, `${dir} is inside the app folder; nothing in it stops an update.`);
+  }
+}
+
 /** Run every check. `opts`: { root, tenant, env, nodeVersion }. Returns { ok, exitCode, counts, root, sections }. */
 export function runDoctor(opts = {}) {
   const root = resolve(opts.root ?? join(dirname(fileURLToPath(import.meta.url)), '..'));
   const report = newReport();
-  const ctx = checkConfig(report.section('Config'), root, opts.env ?? process.env);
+  const config = report.section('Config');
+  const ctx = checkConfig(config, root, opts.env ?? process.env);
+  checkUpgradeSafety(config, root, ctx);
   const tenants = report.section('Tenants');
   checkTenants(tenants, root, ctx, opts.tenant);
   const tenantSection = report.sections.at(-1);

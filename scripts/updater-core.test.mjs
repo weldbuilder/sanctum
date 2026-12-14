@@ -89,6 +89,21 @@ describe('git checkout', () => {
     expect(read(rb.dir, 'files/packages/backend/dist/server.js')).toContain('1.0.0');
   });
 
+  it('a refusal over the companion files inside the app names them and the move-home command; other changes keep the plain sentence', SLOW, async () => {
+    release('1.1.0');
+    write(app, 'home/journal/day-1.md', 'the first day'); // agent.cwd ./home, not ignored in this checkout
+    const mine = await stageUpdate({ root: app, settings: { ...settings, cwd: './home' }, fetchFn: fakeFetch('1.1.0') }).catch((e) => e);
+    expect(mine).toBeInstanceOf(UpdateError);
+    expect(mine.message).toMatch(/your companion's own files/);
+    expect(mine.message).toMatch(/npm run move-home/);
+    expect(mine.message).toContain('home/');
+    rmSync(join(app, 'home'), { recursive: true });
+    write(app, 'stray.txt', 'x');
+    const other = await stageUpdate({ root: app, settings: { ...settings, cwd: './home' }, fetchFn: fakeFetch('1.1.0') }).catch((e) => e);
+    expect(other.message).toMatch(/Commit or discard them/);
+    expect(other.message).not.toMatch(/move-home/);
+  });
+
   it('nothing in the running folder changes until the swap: not HEAD, node_modules, dist, build, the lockfile, or git status', SLOW, async () => {
     release('1.1.0');
     const before = live();

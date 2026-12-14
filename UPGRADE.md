@@ -1,3 +1,13 @@
+# Companion homes are kept out of an update's way
+
+- `npm run doctor` and a refused update now name the companion's own files that would stop a git update, and say how to move them.
+- `npm run move-home -- <folder>` moves the companion's home out of the app folder: a dry run first, `--apply` to move (every file checked, `agent.cwd` repointed, the old files kept in `data/home-moves/`), `--undo` to put it back. See docs/UPGRADING.md, "Where your files live".
+- With `agent.cwd: "."`, the companion's paths at the app root and a `tenants/` folder are now ignored by git, so they no longer stop an update.
+
+Nothing to edit. A home already outside the app sees no change.
+
+---
+
 # Skills and commands reach Claude as text only
 
 - Before each Claude run the app now copies the home's `.claude/skills/` and `.claude/commands/` into its own data folder (`data/home-plugin/.claude`) and hands Claude that copy instead of the home's `.claude`. Skills and slash commands work as before and keep their names.

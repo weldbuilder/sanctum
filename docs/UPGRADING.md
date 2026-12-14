@@ -245,6 +245,52 @@ dropped with one log line; the first summary fold after the restart is written i
 
 ---
 
+## Where your files live, so updates never touch them
+
+An update replaces the app's own files. What is yours or your companion's is kept, as long as it sits where the
+updater expects:
+
+| What | Where | Kept because |
+|---|---|---|
+| Settings and secrets | `sanctum.yaml`, `.env`, `.mcp.json` in the app folder | never shipped, never written by an update |
+| Database, uploads, identity ledger, wake prompts | `data/`, `prompts/wakes/` in the app folder | ignored by git, protected in a download |
+| The companion's home (identity, journal, notes, skills, its own frame) | a folder **outside** the app, named by `agent.cwd` | the update never looks there |
+| Several companions | `tenants.dir`, best outside the app | as above |
+| Your own plugins | `plugins.dir`, outside the app | as above |
+
+`npm run setup` already puts a new home at `~/Documents/companion-home`. Two older layouts need a look:
+
+- **`agent.cwd: "."`** (the app folder is the home): the companion's paths there (`identity/`, `journal/`,
+  `archive/`, `notes/`, `config/`, `HANDOFF.md`, `AGENTS.md`, `.claude/skills/`, `.agents/`) and a `tenants/`
+  folder are ignored by git, so they no longer stop an update. Moving the home out is still cleaner.
+- **`agent.cwd: ./companion-home`** (the shipped starter folder is the live home): an update rewrites the starter
+  files, and the companion's own files there stop a git update. Move it.
+
+`npm run doctor` says which applies: it names any of the companion's files that would stop an update. A refused
+update says the same. To move the home:
+
+```bash
+npm run move-home -- ~/companion-home
+```
+
+That is a dry run: it lists what would move. Stop the app, then:
+
+```bash
+npm run move-home -- ~/companion-home --apply
+```
+
+It copies every file, checks each one byte for byte, points `agent.cwd` at the new folder (in `.env` if that is
+where `AGENT_CWD` is set, otherwise in `sanctum.yaml`, keeping its comments), and clears the old place. Nothing is
+deleted: the old files are kept in `data/home-moves/<time>/`, and a starter file the companion had changed is kept
+there before it is put back to its shipped text. Start the app again. To put the last move back:
+
+```bash
+npm run move-home -- --undo
+```
+
+The new folder is left as it is after an undo; delete it when you no longer need it. A tenant's home lives in its
+tenant folder: move the whole `tenants.dir` outside the app and point `tenants.dir` at it.
+
 ## Troubleshooting
 
 **The server says it needs Node 20–24 and quits.**

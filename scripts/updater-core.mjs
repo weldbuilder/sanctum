@@ -558,7 +558,11 @@ export async function stageUpdate(opts) {
     if (mode === 'git') {
       const dirty = gitDirty(root);
       if (dirty.length) {
-        throw new UpdateError(`This folder has local changes, so it was not updated. Commit or discard them, then try again:\n${dirty.join('\n')}`, { dirty });
+        // The companion's own files inside the app are not changes to commit or discard: say where they belong instead.
+        // (Loaded here, not at the top: the core also runs from a bare copy of its own files, see update.mjs --rollback.)
+        const place = await import('./home-placement.mjs').catch(() => null);
+        const mine = !!place && place.blockingFiles(root, resolve(root, settings.cwd || '.')).length > 0;
+        throw new UpdateError(`This folder has local changes, so it was not updated. ${mine ? `Some are your companion's own files, which live inside the app folder. ${place.MOVE_HINT} Anything else: commit or discard it` : 'Commit or discard them'}, then try again:\n${dirty.join('\n')}`, { dirty });
       }
       const here = gitBranch(root);
       if (here !== branch) throw new UpdateError(`This checkout is on "${here}" but the update branch is "${branch}" (updates.branch). Switch the checkout to ${branch}, or change updates.branch.`);

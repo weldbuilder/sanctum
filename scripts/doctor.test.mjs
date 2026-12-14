@@ -118,6 +118,42 @@ describe('doctor: the home\'s .claude', () => {
   });
 });
 
+describe('doctor: upgrade safety', () => {
+  const gitInit = (root) => { for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.test', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'app']]) spawnSync('git', a, { cwd: root }); };
+  const safety = (report) => report.sections[0].checks.filter((c) => ['agent.cwd', 'tenants.dir', 'plugins.dir'].includes(c.check) && /update/.test(c.message));
+
+  it('names the companion files that would stop a git update, and says how to move them; a home outside the app is OK', () => {
+    const root = app('plugins:\n  dir: ./my-plugins\n');
+    try {
+      gitInit(root);
+      put(path.join(root, 'home', 'journal', 'day-1.md'), 'x\n', 0o644);
+      put(path.join(root, 'my-plugins', 'garden', 'plugin.json'), '{}\n', 0o644);
+      const lines = safety(go(root));
+      expect(lines.find((c) => c.check === 'agent.cwd')).toMatchObject({ status: 'WARN' });
+      expect(lines.find((c) => c.check === 'agent.cwd').message).toMatch(/home\/journal\/day-1\.md.*npm run move-home/);
+      expect(lines.find((c) => c.check === 'plugins.dir')).toMatchObject({ status: 'WARN' });
+    } finally { cleanup(root); }
+    const outside = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), 'doctor-home-')));
+    const root2 = app();
+    try {
+      homeFor(outside);
+      fs.writeFileSync(path.join(root2, 'sanctum.yaml'), fs.readFileSync(path.join(root2, 'sanctum.yaml'), 'utf-8').replace('cwd: ./home', `cwd: ${outside}`));
+      gitInit(root2);
+      expect(safety(go(root2)).find((c) => c.check === 'agent.cwd')).toMatchObject({ status: 'OK' });
+    } finally { cleanup(root2); cleanup(outside); }
+  });
+
+  it('warns when the live home is the shipped starter folder', () => {
+    const root = app();
+    try {
+      homeFor(path.join(root, 'companion-home'));
+      fs.writeFileSync(path.join(root, 'sanctum.yaml'), fs.readFileSync(path.join(root, 'sanctum.yaml'), 'utf-8').replace('cwd: ./home', 'cwd: ./companion-home'));
+      const line = go(root).sections[0].checks.find((c) => c.check === 'agent.cwd' && c.status === 'WARN');
+      expect(line.message).toMatch(/shipped starter folder.*move-home/);
+    } finally { cleanup(root); }
+  });
+});
+
 describe('doctor: what fails', () => {
   it.skipIf(!posix)('a world-readable tenant .env is a FAIL naming the path and mode, and never the key', () => {
     const root = app();

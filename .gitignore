@@ -48,6 +48,23 @@ scripts/launch.ps1
 /CLAUDE.md
 /.mcp.json
 
+# ── The companion's own files when its home is the app folder (agent.cwd "."), and tenant folders kept in it ──
+# Untracked files here would stop every git update (it refuses a checkout with local changes). The repository's
+# own skills are the _-prefixed folders under .claude/skills/, which never reach the companion.
+/identity/
+/journal/
+/archive/
+/notes/
+/config/
+/shared/
+/HANDOFF.md
+/AGENTS.md
+/.agents/
+/tenants/
+/.claude/skills/*
+!/.claude/skills/README.md
+!/.claude/skills/_*/
+
 # ── Real wake prompts stay local; keep the generic example ────────────────────
 prompts/*
 !prompts/wake.md
