@@ -19,8 +19,6 @@ export function companionOf(pathname: string): string | null {
   return PAGE.exec(pathname)?.[1] ?? null;
 }
 
-/** The companion this page was installed for (null on its own host). */
-export const companionId = (): string | null => current;
 /** A path of this companion's: `/chat` is `/c/<id>/chat` in a household. */
 export const companionHref = (path: string): string => (current ? `/c/${current}${path}` : path);
 /** What the page calls itself: the companion's name on a household phone, else the brand. */
@@ -44,7 +42,7 @@ export function scopeUrl(url: string, id: string | null, at: { origin: string; h
 }
 
 /** A Storage that reads and writes only `c:<id>:` keys of `raw`: its length, key(), and clear() see this companion's keys alone. */
-export function scopedStorage(raw: Storage, id: string): Storage {
+function scopedStorage(raw: Storage, id: string): Storage {
   const p = `c:${id}:`;
   const own = (): string[] => {
     const keys: string[] = [];
