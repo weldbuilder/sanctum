@@ -57,6 +57,21 @@ Not in a bundle: identity and persona files (the identity loader owns those), cr
   Revien, which cannot delete, is a separate, explicit step that says it cannot be undone.
 - **Isolation:** an import writes one companion's database (`--tenant`), never another's.
 
+## Migration requirements (from the migration audit)
+
+Two requirements bind the importer and the live memory path:
+
+1. **Revien ingestion is off on a shadow or migration installation until it is configured on purpose.** An import
+   never writes to Revien. A shadow install sets `revien.enabled: false` until its owner turns it on, and the
+   doctor reports where ingestion is on.
+2. **Stable source identifiers, idempotent ingestion.** An imported row's identity is its source's
+   `(system, id)`, never a time the import was run; importing or retrying the same bundle adds nothing.
+
+The live path does not meet the second yet: `ingestTurn` (`services/revien.ts`) builds each turn's `source_id`
+from the clock, so a retried turn is saved twice. The fix keys it on the persisted message id and keeps a
+per-companion record of what was sent, so a retry is skipped. Its callers sit in `agent.ts` and in the Codex and
+dsh providers, so it lands with the execution workstream's agreement.
+
 ## Export
 
 `npm run memory -- export <folder> [--tenant <id>] [--since <date>]` writes the same format from the app's
