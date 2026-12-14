@@ -25,7 +25,8 @@ and an envelope, nothing assembled. Sanctum keeps what it shows in its own datab
 
 ## Transport
 
-- HTTPS (plain HTTP allowed on loopback), JSON bodies, UTF-8.
+- HTTPS (plain HTTP allowed on loopback, and inside an encrypted private network the owner controls, such as a
+  tailnet), JSON bodies, UTF-8.
 - Streams are Server-Sent Events (`event:` names the event, `data:` is one JSON object, `id:` a
   per-stream sequence number where the runtime supports `resume`).
 - Auth: `Authorization: Bearer <token>`. Sanctum reads the token from an environment variable named in
@@ -89,7 +90,9 @@ interface Message {
 
 `POST /v1/attachments` (multipart, one `file` part) → `201 { "ref": "opaque", "name", "mime", "size" }`
 
-Sanctum uploads before the turn and sends only the `ref`. The runtime never fetches from Sanctum.
+Sanctum uploads before the turn and sends only the `ref`. The runtime never fetches from Sanctum. A turn's
+file item also carries `name` and `mime` for readability; the runtime may ignore them; what was stored at
+upload wins.
 
 ## Conversation (`chat`, required)
 
@@ -113,7 +116,8 @@ Sanctum uploads before the turn and sends only the `ref`. The runtime never fetc
 ```
 
 `tone` is optional: the voice tone measured on a spoken message (name → strength, 0–1). It is data, never
-words added to the input, and it is kept on the message, so a resend carries the same tone.
+words added to the input, and it is kept on the message, so a resend carries the same tone. A runtime
+ignores envelope fields it does not know; later versions may add more.
 
 → `202 { "turnId": "...", "status": "accepted" | "queued" }`
 
@@ -143,7 +147,13 @@ turn whose acceptance is uncertain to another brain.
 | `turn.failed` | `{ code, message, retryable, text? }`: `text` is the partial reply, if any |
 
 Exactly one of `turn.completed` / `turn.failed` ends a stream. A turn that was already finished replays
-its terminal event and closes.
+its terminal event and closes. A stream for a turn the runtime no longer holds live (after a restart, say)
+answers `410 { code: "gone" }`; Sanctum then reads the reply from history and does not open the stream
+again.
+
+**Every turn that ends leaves exactly one companion message** with its `turnId` in history: the reply, or
+the partial reply after a cancel or a failure. A turn that ended with no words leaves one with `text: ""`
+and `partial: true`, so a history lookup always ends. Sanctum shows nothing for an empty one.
 
 **Usage.** When the runtime sends `usage`, Sanctum shows `contextTokens / contextLimit` on its context meter
 and logs `inputTokens` / `outputTokens` in its usage log under the model named in `turn.started`. A runtime
@@ -157,7 +167,9 @@ and a runtime may never send them; Sanctum shows `detail` when it has one, and t
 
 `POST /v1/turns/{turnId}/cancel` → `202`. The stream then ends with `turn.failed`
 `{ code: "cancelled", text }` where `text` is what was written before the stop. Sanctum keeps that
-partial reply, marked as stopped. The runtime keeps it in history with `partial: true`.
+partial reply, marked as stopped. The runtime keeps it in history with `partial: true`. If the reply
+finished before the cancel arrived, the stream ends with `turn.completed` and the whole reply stands, not
+marked partial; a cancel never reaches a later turn.
 
 ### Disconnects and resumption (`resume`)
 

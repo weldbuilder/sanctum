@@ -76,6 +76,7 @@ beforeEach(async () => {
   rt.hold = null;
   rt.stall = false;
   rt.ignoreCancel = false;
+  rt.forgetLiveTurns = false;
   rt.script = () => [['text.delta', { text: 'Hello' }], ['text.delta', { text: ' there.' }], ['turn.completed', { text: 'Hello there.' }]];
   getSanctumConfig().agent.external!.url = rt.url;
   await discover(true);
@@ -213,6 +214,16 @@ describe('thread sync', () => {
     expect(getMessages({ threadId: local, limit: 10 })).toHaveLength(2);
   });
 
+  it('shows nothing for the empty reply row a turn leaves when it ended with no words', async () => {
+    rt.threads.push({ id: 'rt-empty', title: 'Stopped early', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+    rt.messages['rt-empty'] = [
+      { id: 'e2', role: 'companion', text: '', partial: true, createdAt: '2026-12-01T00:00:02.000Z', turnId: 'tE' },
+      { id: 'e1', role: 'person', text: 'Wait', createdAt: '2026-12-01T00:00:01.000Z', turnId: 'tE' },
+    ];
+    await syncThreads();
+    expect(getMessages({ threadId: getConfig('external.local.rt-empty')!, limit: 10 }).map(m => m.content)).toEqual(['Wait']);
+  });
+
   it('carries a rename to the runtime', async () => {
     const t = newThread('Old name');
     await say(t.id, 'hi');
@@ -298,6 +309,17 @@ describe('recovery', () => {
     expect(out).toBe('Hello there.');
     const streams = rt.requests.filter(r => r.path === `/v1/turns/${id}/stream`);
     expect(streams.map(s => s.lastEventId)).toEqual([undefined, '1']);
+  });
+
+  it('a stream the runtime no longer holds (410) is recovered from history, not reopened again', async () => {
+    rt.capabilities = ['chat', 'threads', 'resume'];
+    rt.dropAfter = 1;
+    rt.forgetLiveTurns = true;
+    await discover(true);
+    const t = newThread();
+    const { id, out } = await say(t.id, 'hi');
+    expect(out).toBe('Hello there.');
+    expect(rt.requests.filter(r => r.path === `/v1/turns/${id}/stream`)).toHaveLength(2);
   });
 
   it('without resume, reads the finished reply from history and never reopens the stream', async () => {

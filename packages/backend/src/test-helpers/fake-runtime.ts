@@ -23,6 +23,8 @@ export interface FakeRuntime {
   hold: Promise<void> | null;
   /** Do not answer at all (a runtime that hangs). */
   stall: boolean;
+  /** A turn's stream, once opened, answers 410 when opened again (the runtime restarted and no longer holds it live). */
+  forgetLiveTurns: boolean;
   /** Take a cancel and say nothing back. */
   ignoreCancel: boolean;
   /** Steering inputs by inputId (`steer`): repeated ids are the same input. */
@@ -50,7 +52,7 @@ export async function startFakeRuntime(): Promise<FakeRuntime> {
   const rt: FakeRuntime = {
     url: '', token: 'tok-runtime', api: ['1'], capabilities: ['chat', 'threads', 'attachments'],
     script: () => [['text.delta', { text: 'Hello' }], ['text.delta', { text: ' there.' }], ['turn.completed', { text: 'Hello there.' }]],
-    dropAfter: null, waitForCancel: false, refuseTurns: 0, hold: null, stall: false, ignoreCancel: false,
+    dropAfter: null, waitForCancel: false, refuseTurns: 0, hold: null, stall: false, ignoreCancel: false, forgetLiveTurns: false,
     threads: [], messages: {}, turns: new Map(), uploads: [], requests: [], inputs: new Map(), events: [], replayFrom: 1,
     emit: (event, data) => {
       const e = { id: rt.events.length + 1, ev: [event, data] as Ev };
@@ -161,6 +163,7 @@ export async function startFakeRuntime(): Promise<FakeRuntime> {
         const turnId = decodeURIComponent(m[1]);
         const t = rt.turns.get(turnId);
         if (!t) return err(res, 404, 'not_found');
+        if (rt.forgetLiveTurns && (t as any).connected) return err(res, 410, 'gone');
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         const resume = rt.capabilities.includes('resume');
         const from = resume ? Number(req.headers['last-event-id'] ?? 0) : 0;

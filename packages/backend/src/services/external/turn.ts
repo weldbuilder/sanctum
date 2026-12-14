@@ -118,7 +118,7 @@ export function upsertLocalThread(t: Pick<RuntimeThread, 'id' | 'title' | 'creat
 
 /** Add a runtime message to the display copy unless it is there already. Returns it when it was added. */
 export function cacheRuntimeMessage(local: string, m: RuntimeMessage) {
-  if (cached(local, m)) return null;
+  if (!m.text?.trim() || cached(local, m)) return null; // an empty reply row only marks a turn that ended with no words
   const message = createMessage({
     id: randomUUID(), threadId: local, role: m.role === 'person' ? 'user' : m.role, content: m.text,
     metadata: { external: { id: m.id, ...(m.turnId ? { turnId: m.turnId } : {}), ...(m.partial ? { partial: true } : {}) } },
@@ -378,12 +378,12 @@ export async function runExternalTurn(t: ExternalTurn): Promise<string> {
   };
   if (t.signal.aborted) onStop(); else t.signal.addEventListener('abort', onStop, { once: true });
 
-  const canResume = capabilities.includes('resume');
+  let reopen = capabilities.includes('resume'); // until the runtime says the live turn is gone (410): then history
   let lastId: string | undefined;
   try {
     for (let attempt = 0; !end && attempt <= RECOVERY_TRIES && !streamAc.signal.aborted; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, RECOVERY_WAIT_MS));
-      if (attempt === 0 || canResume) {
+      if (attempt === 0 || reopen) {
         // Without resume a stream is never reopened: the events would replay onto what is already shown.
         try {
           for await (const ev of streamTurn(turnId, streamAc.signal, attempt > 0 ? lastId : undefined)) {
@@ -393,6 +393,7 @@ export async function runExternalTurn(t: ExternalTurn): Promise<string> {
           }
         } catch (err) {
           if (streamAc.signal.aborted) break;
+          if (err instanceof RuntimeError && err.status === 410) reopen = false;
           console.warn(`[external] the stream of turn ${turnId} dropped: ${(err as Error).message}`);
         }
       } else {
