@@ -1,91 +1,106 @@
-# Memory portability: the bundle format (proposal, v0)
+# Memory portability: the interchange envelope
 
-Status: **proposal for review** by the identity-and-migration workstream before anything imports. Nothing here is
-built yet. Companion-agnostic: no companion, person or source system is named or assumed.
+Status: the common envelope and the **thread history** store are built (`packages/backend/src/services/interchange.ts`).
+Other stores are read and held until each has its own typed import. Companion-agnostic: no companion, person or source
+system is named or assumed.
 
-## Why a format first
+## Why
 
-Sanctum has no way to bring an existing memory in or take one out (docs/NATIVE-AUDIT.md, M1). Its memory today is
-spread over three places: the conversation history in the app's database (searched by local recall), Revien (an
-outside service that only appends) and the Mind (read-only from Sanctum). A move needs one neutral format that any
-source can write and Sanctum can check, import, undo and export.
+Sanctum's memory is spread over the conversation history in the app's database, Revien (an outside service that only
+appends) and the Mind (read-only from Sanctum). A move needs one neutral format that any source can write and Sanctum
+can check, import, undo and repeat without adding anything twice.
 
-## The bundle
+## Records
 
-A folder (or the same folder as a `.tar.gz`):
+Records travel as JSON Lines, one record per line. Every record carries the same envelope, whatever it holds:
 
+| field | meaning |
+|---|---|
+| `instance_label` | the source installation, an opaque label |
+| `store_class` | which store the record comes from (`thread_history` is the first typed one) |
+| `stable_id` | the record's id in its source, opaque. A composite key is an ordered array (a tuple); a plain id is a tuple of one |
+| `created_at`, `modified_at` | UTC ISO-8601 ending in `Z`, or `null` when the source does not know |
+| `date_unknown` | `true` exactly when either time is `null`. A time is never inferred, least of all from the import's own clock |
+| `exporter_version`, `export_run_id` | which exporter wrote the record, in which run |
+| `author_kind` | `companion` \| `person` \| `system` \| `unknown` |
+| `derivation` | `original` \| `derived` \| `summarized` \| `unknown` |
+| `visibility`, `consent` | the source's own values, kept as they are. Missing or `unknown` is unresolved |
+| `parent_refs` | optional: the stable ids this record derives from or answers |
+| `content_hash`, `hash_encoding` | SHA-256 (hex) of the record's canonical encoding, and that encoding's version |
+| `payload` | the store's typed content |
+
+**Canonical encoding (`canonical-json-v1`):** UTF-8 JSON with object keys sorted, array order kept, no whitespace; an
+absent key and a `null` one are different. The hash covers the whole record except the run metadata
+(`exporter_version`, `export_run_id`, `content_hash`, `hash_encoding`), so a second export of unchanged content hashes
+the same. A record whose hash does not match is invalid.
+
+## Thread history
+
+Two kinds of `thread_history` record:
+
+- `payload.kind: "thread"`: `thread_id`, `title`, and the source's `thread_type` and `lane` if it has them.
+- `payload.kind: "message"`: `thread_id`, `ordinal` (its place in the thread), `role` (`person` \| `companion` \|
+  `system`), `content`, and optionally `turn_key` (the source's logical turn), `timestamp`, `runtime`, `provider`,
+  `attachments`, `origin`, `trace`, `thinking`, `events`, `markers`, `summary_segment`, `coverage_watermark`,
+  `fold_receipt` and `ingest_receipt`. Fields beyond the first five are kept with the message, untouched.
+
+An imported thread is **historical**: it is archived, so it never becomes a live conversation, and each message carries
+`metadata.historical: true` and `metadata.import` (instance, stable id, author kind, derivation, visibility, consent,
+parent refs and the extra fields). An import has no live effect: no turn runs, nothing is sent, no memory service is
+written, and nothing is ever written back to the source.
+
+## What an import does with each record
+
+Every outcome but `invalid` leaves a **receipt**, unique on (`instance_label`, `store_class`, `stable_id`,
+`content_hash`), written in the same transaction as the rows it made. `imported_at` is the time of the first
+successful import of that stable id and is kept on every later pass.
+
+| outcome | when |
+|---|---|
+| `replay` | the receipt exists: a no-op. A second full pass of the same export creates no rows and no revisions |
+| `new` | a stable id seen for the first time |
+| `revision` | a changed payload for a known id whose `modified_at` is plainly later: the message is edited, the original kept |
+| `superseded` | a changed payload that is older than what is in place: kept as history, nothing changes |
+| `duplicate` | a message under a fresh id with the same `turn_key` and content as one already imported (a source retry). Two identical turns without a shared turn key stay two messages |
+| `held` | unresolved visibility or consent, an unknown date, an ambiguous revision order (no times, or the same time), a message whose thread is not imported, or a store with no typed import yet. Held records are kept outside the thread, so nothing recalls them |
+| `collision` | the local id or the thread position is already taken by something else |
+| `invalid` | the envelope fails validation (above); nothing is kept |
+
+Two imports at once are safe: each takes the database's write lock before it reads a receipt.
+
+## Running it
+
+```bash
+npm run memory -- import records.jsonl --db path/to/companion.db
 ```
-manifest.json
-records.jsonl        one JSON object per line
-files/               attachments named by records, optional
+
+```bash
+npm run memory -- import records.jsonl --db path/to/companion.db --apply
 ```
 
-`manifest.json`:
-
-```json
-{
-  "format": "sanctum-memory", "version": 1,
-  "source": { "system": "opaque name of the source", "exportedAt": "ISO-8601 with offset" },
-  "counts": { "thread": 0, "message": 0, "memory": 0 },
-  "sha256": { "records.jsonl": "hex", "files/<name>": "hex" }
-}
+```bash
+npm run memory -- undo <batch> --db path/to/companion.db
 ```
 
-Records, by `type`. Every record has `type`, an `id` that is stable in the source, and `createdAt`.
+The database is always named; an import never chooses a live companion by itself. Point it at a copy first. Without
+`--apply` it is a **dry run**: the same code runs in a transaction that is rolled back, and the report gives counts by
+outcome plus the stable id and reason code of everything not plainly new (never any record's text). **Undo** removes
+exactly one batch: its new rows, its receipts, and its revisions, which return to the content they replaced. To retry
+held records once the source is fixed, undo the batch that held them and import again.
 
-| type | fields | lands in |
-|---|---|---|
-| `thread` | `title`, `updatedAt?` | the app's threads |
-| `message` | `thread` (a thread id in the bundle), `role`: `person` \| `companion` \| `system`, `text`, `files?` | the thread's history (shown, searchable, local recall) |
-| `memory` | `text`, `kind`: `fact` \| `episode` \| `note` \| `preference` \| `procedure`, `tags?`, `updatedAt?`, `about?` (record ids it refers to) | a native memory store (below) |
-
-Not in a bundle: identity and persona files (the identity loader owns those), credentials and tokens, embeddings
-(Sanctum computes its own), and anything about a third party the source did not mark as shareable.
-
-## Import
-
-`npm run memory -- import <bundle> [--tenant <id>]` is a dry run that prints a report; `--apply` imports.
-
-- **Validation:** the manifest's hashes and counts, every record's schema, references that point nowhere, and
-  timestamps without an offset. Any error stops the import before a row is written.
-- **Provenance:** every imported row carries `import: { batch, system, id }`. A batch is one `--apply`.
-- **Duplicates:** a record whose `(system, id)` was imported before is skipped, so a re-run imports only what is
-  new. A `message` that matches an existing one in the same thread (role, text and time to the second) is skipped
-  and listed.
-- **Undo:** `npm run memory -- undo <batch>` removes exactly the rows of that batch. Nothing outside Sanctum's own
-  database is written by an import, so an undo is complete. Forwarding memories to an outside service such as
-  Revien, which cannot delete, is a separate, explicit step that says it cannot be undone.
-- **Isolation:** an import writes one companion's database (`--tenant`), never another's.
-
-## Migration requirements (from the migration audit)
-
-Two requirements bind the importer and the live memory path:
+## Migration requirements
 
 1. **Revien ingestion is off on a shadow or migration installation until it is configured on purpose.** An import
-   never writes to Revien. A shadow install sets `isolated: true`, which stops every read and write of a
-   production memory service until one is marked as an isolated test service; the doctor names the mode.
-2. **Stable source identifiers, idempotent ingestion.** An imported row's identity is its source's
-   `(system, id)`, never a time the import was run; importing or retrying the same bundle adds nothing.
+   never writes to Revien. A shadow install sets `isolated: true`, which stops every read and write of a production
+   memory service until one is marked as an isolated test service; the doctor names the mode.
+2. **Stable source identifiers, idempotent ingestion.** An imported row's identity is its source's stable id, never a
+   time the import ran; importing or retrying the same export adds nothing.
 
 The live path meets both: each turn is keyed on the persisted message id and recorded before it is sent, and an
-isolated install writes nothing (docs/CONFIGURATION.md, "`revien`").
+isolated install neither reads nor writes production memory (docs/CONFIGURATION.md, "`revien`").
 
-## Export
+## Not yet
 
-`npm run memory -- export <folder> [--tenant <id>] [--since <date>]` writes the same format from the app's
-threads, messages and native memories, so a bundle round-trips. Revien and the Mind keep their own export.
-
-## The native memory store (needs agreement)
-
-`memory` records need a home that Sanctum owns, can undo and can search on any harness: a `memories` table in the
-companion's database, embedded with the same local model local recall already uses, and read through one
-provider-independent call that every harness and autonomous turns can use. Writing to that store from
-autonomous work is the execution workstream's to decide; this format only defines what an imported memory is.
-
-## Questions for review
-
-1. Which record kinds does the source have beyond threads, messages and memories (links, summaries, mood, places)?
-2. Rough volume: messages and memories, so the import can batch and report sensibly.
-3. Does any memory carry a privacy level that should limit where it is shown or recalled?
-4. Should memories that refer to messages (`about`) keep that link visible in the app?
-5. Is a native memory store the right target, or should imported memories go to an outside service first?
+- Typed imports for the other store classes (they are held today, so a later typed import can release them).
+- Export from Sanctum in this envelope, and a native memory store for records that are not conversation history.
+- A review step that releases held records without an undo.

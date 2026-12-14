@@ -9,7 +9,8 @@
     "build": "tsc",
     "start": "node boot.mjs",
     "check": "tsc --noEmit",
-    "db:init": "tsx src/db-init.ts"
+    "db:init": "tsx src/db-init.ts",
+    "memory": "tsx src/memory-cli.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.2.139",

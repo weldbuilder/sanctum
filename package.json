@@ -22,7 +22,8 @@
     "update": "node scripts/update.mjs",
     "setup": "node scripts/setup.mjs",
     "doctor": "node scripts/doctor.mjs",
-    "move-home": "node scripts/move-home.mjs"
+    "move-home": "node scripts/move-home.mjs",
+    "memory": "npm run memory -w packages/backend --"
   },
   "engines": {
     "node": ">=20.0.0 <25.0.0"
