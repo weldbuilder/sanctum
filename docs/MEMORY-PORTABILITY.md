@@ -31,15 +31,17 @@ Records travel as JSON Lines, one record per line. Every record carries the same
 
 **Canonical encoding (`canonical-json-v1`):** UTF-8 JSON with object keys sorted, array order kept, no whitespace; an
 absent key and a `null` one are different. The hash covers the whole record except the run metadata
-(`exporter_version`, `export_run_id`, `content_hash`, `hash_encoding`), so a second export of unchanged content hashes
-the same. A record whose hash does not match is invalid.
+(`exporter_version`, `export_run_id`, `content_hash`, `hash_encoding`) and a message's `payload.ordinal`, which is ordering
+metadata only, so a second export of unchanged content hashes the same even when rows were inserted before it. A record
+whose hash does not match is invalid.
 
 ## Thread history
 
 Two kinds of `thread_history` record:
 
 - `payload.kind: "thread"`: `thread_id`, `title`, and the source's `thread_type` and `lane` if it has them.
-- `payload.kind: "message"`: `thread_id`, `ordinal` (its place in the thread), `role` (`person` \| `companion` \|
+- `payload.kind: "message"`: `thread_id`, `ordinal` (its place in the thread now; identity is the stable id, never the
+  ordinal, so rows reordered or inserted between exports move and keep their identity), `role` (`person` \| `companion` \|
   `system`), `content`, and optionally `turn_key` (the source's logical turn), `timestamp`, `runtime`, `provider`,
   `attachments`, `origin`, `trace`, `thinking`, `events`, `markers`, `summary_segment`, `coverage_watermark`,
   `fold_receipt` and `ingest_receipt`. Fields beyond the first five are kept with the message, untouched.
@@ -59,14 +61,18 @@ successful import of that stable id and is kept on every later pass.
 |---|---|
 | `replay` | the receipt exists: a no-op. A second full pass of the same export creates no rows and no revisions |
 | `new` | a stable id seen for the first time |
-| `revision` | a changed payload for a known id whose `modified_at` is plainly later: the message is edited, the original kept |
+| `revision` | a changed payload for a known id whose `modified_at` is plainly later: the message is edited (the first text kept), and its provenance and lineage become the newer record's. A summary that gains a parent in a later run is a revision, never a second memory |
 | `superseded` | a changed payload that is older than what is in place: kept as history, nothing changes |
 | `duplicate` | a message under a fresh id with the same `turn_key` and content as one already imported (a source retry). Two identical turns without a shared turn key stay two messages |
-| `held` | unresolved visibility or consent, an unknown date, an ambiguous revision order (no times, or the same time), a message whose thread is not imported, or a store with no typed import yet. Held records are kept outside the thread, so nothing recalls them |
-| `collision` | the local id or the thread position is already taken by something else |
+| `held` | unresolved visibility or consent, an unknown creation time (`created_unknown`; a known creation time with no modification time is imported, the missing time kept missing), an ambiguous revision order (no modification times, or the same one), a message whose thread is not imported, or a store with no typed import yet. Held records are kept outside the thread, so nothing recalls them |
+| `collision` | the local thread id is already taken by something the import did not make |
 | `invalid` | the envelope fails validation (above); nothing is kept |
 
-Two imports at once are safe: each takes the database's write lock before it reads a receipt.
+Two imports at once into a companion database are safe: each takes the database's write lock before it reads a receipt.
+(Two processes that both *create* the same new database file at once can race in the app's own schema setup; import
+into a database the app has opened at least once.) An import cut off part-way keeps nothing, so a retry starts clean.
+`services/interchange.integration.test.ts` runs every case the interchange specification asks to be tested against
+synthetic exports, through the command, from two processes at once included.
 
 ## Running it
 
@@ -98,6 +104,24 @@ held records once the source is fixed, undo the batch that held them and import 
 
 The live path meets both: each turn is keyed on the persisted message id and recorded before it is sent, and an
 isolated install neither reads nor writes production memory (docs/CONFIGURATION.md, "`revien`").
+
+## Coordination: the next typed stores
+
+The import is built so a store can be added without touching the envelope: a store with no typed import is held, and a
+later typed import releases it (undo the holding batch, import again). Proposed order, and what each needs from the
+identity-and-migration workstream before it is built:
+
+| store class | lands in | needs agreed |
+|---|---|---|
+| `entry_journal` | a journal document per companion, entries in order | the entry id (entry date and order are ordering, not identity), the document encoding |
+| `handoff_memo` | the companion's notes, historical | the memo id, and whether a memo is person- or companion-authored |
+| `continuity_history` | read-only evidence beside the threads | which snapshots are complete, and the evidence link format |
+| `ruling_evidence` | its own table, links kept | revision ids and order, the link targets in other stores |
+
+Rebuild-class stores (turn context view, session resume index, presence views) are never imported: Sanctum rebuilds
+them. Questions open for the source side: which rows have immutable ids and durable turn keys, which read paths are free
+of side effects (the export must read a restored copy otherwise), and the consent and visibility values each store uses,
+so they can be mapped rather than held.
 
 ## Not yet
 

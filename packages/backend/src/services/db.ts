@@ -34,10 +34,11 @@ export function initDb(dbPath: string): Database.Database {
 export function openDb(dbPath: string): Database.Database {
   const db = new Database(dbPath);
 
+  // Busy timeout prevents SQLITE_BUSY errors under concurrent access. First: switching a new file to WAL takes a lock, and a second process
+  // opening the same new file at that moment must wait for it, not fail.
+  db.pragma('busy_timeout = 5000');
   // Enable WAL mode for better concurrency
   db.pragma('journal_mode = WAL');
-  // Busy timeout prevents SQLITE_BUSY errors under concurrent async access
-  db.pragma('busy_timeout = 5000');
 
   // Performance pragmas (optimization audit win #1, 2026-07-03). Safe with WAL:
   // NORMAL still syncs the WAL at checkpoint, so a crash can lose at most the

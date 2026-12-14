@@ -49,8 +49,10 @@ export function canonical(v: unknown): string {
   return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonical(o[k])}`).join(',')}}`;
 }
 
+/** The hash of a record's logical content. A message's `ordinal` is ordering metadata only (a row inserted before it moves it), so it is outside. */
 export function contentHash(rec: Record<string, unknown>): string {
-  const body = Object.fromEntries(Object.entries(rec).filter(([k]) => !RUN_FIELDS.includes(k)));
+  const body: Record<string, unknown> = Object.fromEntries(Object.entries(rec).filter(([k]) => !RUN_FIELDS.includes(k)));
+  if (body.payload && typeof body.payload === 'object') { const { ordinal: _o, ...rest } = body.payload as Record<string, unknown>; body.payload = rest; }
   return createHash('sha256').update(canonical(body), 'utf8').digest('hex');
 }
 
@@ -105,7 +107,8 @@ export function importRecords(db: Database.Database, records: unknown[], opts: {
         db.prepare('INSERT INTO memory_import VALUES (?,?,?,?,?,?,?,?,?,?,?)').run(rec.instance_label, rec.store_class, key, rec.content_hash, rec.hash_encoding, outcome, reason, local, report.batch, first.t ?? now(), JSON.stringify(rec));
         note(key, outcome, reason ?? '');
       };
-      if (db.prepare('SELECT 1 FROM memory_import WHERE instance_label=? AND store_class=? AND stable_id=? AND content_hash=?').get(rec.instance_label, rec.store_class, key, rec.content_hash)) { note(key, 'replay'); continue; }
+      const seen = db.prepare('SELECT local_id FROM memory_import WHERE instance_label=? AND store_class=? AND stable_id=? AND content_hash=?').get(rec.instance_label, rec.store_class, key, rec.content_hash) as { local_id: string | null } | undefined;
+      if (seen) { if (seen.local_id && rec.payload?.kind === 'message') moveTo(db, seen.local_id, rec.payload.ordinal); note(key, 'replay'); continue; }
       if (rec.store_class !== 'thread_history') { row('held', 'unsupported_store_class', null); continue; }
       const [outcome, reason, local] = threadHistory(db, rec, key);
       row(outcome, reason, local);
@@ -135,7 +138,7 @@ function threadHistory(db: Database.Database, rec: Envelope, key: string): Appli
   if (p.kind === 'message' && (!Number.isInteger(p.ordinal) || !(p.role in ROLES) || typeof p.content !== 'string')) return ['invalid', 'bad_message', null];
   // Nothing is shown or recalled whose permissions or dates are unknown: a time is never made up from the import's own.
   if (!str(rec.visibility) || rec.visibility === 'unknown' || !str(rec.consent) || rec.consent === 'unknown') return ['held', 'permission_unresolved', null];
-  if (rec.date_unknown) return ['held', 'date_unknown', null];
+  if (rec.created_at === null) return ['held', 'created_unknown', null]; // a known modification time alone cannot place it, and none is made up
 
   const prev = current(db, rec, key);
   if (prev) {
@@ -143,7 +146,11 @@ function threadHistory(db: Database.Database, rec: Envelope, key: string): Appli
     if (later(old.modified_at, rec.modified_at)) return ['superseded', 'older_revision', null];
     if (!later(rec.modified_at, old.modified_at)) return ['held', 'revision_order_ambiguous', null];
     if (p.kind === 'thread') db.prepare('UPDATE threads SET name=? WHERE id=?').run(p.title, prev.local_id);
-    else db.prepare('UPDATE messages SET content=?, edited_at=?, original_content=COALESCE(original_content, content) WHERE id=?').run(p.content, rec.modified_at, prev.local_id);
+    else {
+      // A revision is the same memory: its text, and its provenance and lineage, become the newer record's (the first text is kept).
+      db.prepare('UPDATE messages SET content=?, edited_at=?, metadata=?, original_content=COALESCE(original_content, content) WHERE id=?').run(p.content, rec.modified_at, JSON.stringify(importMetadata(rec)), prev.local_id);
+      resequence(db, (db.prepare('SELECT thread_id FROM messages WHERE id=?').get(prev.local_id) as { thread_id: string }).thread_id);
+    }
     return ['revision', null, prev.local_id];
   }
 
@@ -151,7 +158,8 @@ function threadHistory(db: Database.Database, rec: Envelope, key: string): Appli
   if (p.kind === 'thread') {
     if (db.prepare('SELECT 1 FROM threads WHERE id=?').get(threadLocal)) return ['collision', 'local_thread_exists', null];
     // Imported history is historical: archived, so it never becomes a live conversation.
-    db.prepare("INSERT INTO threads (id, name, type, created_at, archived_at, last_activity_at) VALUES (?,?,'named',?,?,?)").run(threadLocal, p.title, rec.created_at, rec.modified_at, rec.modified_at);
+    const last = rec.modified_at ?? rec.created_at;
+    db.prepare("INSERT INTO threads (id, name, type, created_at, archived_at, last_activity_at) VALUES (?,?,'named',?,?,?)").run(threadLocal, p.title, rec.created_at, last, last);
     return ['new', null, threadLocal];
   }
   if (!db.prepare('SELECT 1 FROM memory_import WHERE instance_label=? AND store_class=? AND local_id=? AND outcome=?').get(rec.instance_label, rec.store_class, threadLocal, 'new')) return ['held', 'thread_not_imported', null];
@@ -160,17 +168,40 @@ function threadHistory(db: Database.Database, rec: Envelope, key: string): Appli
     const twin = db.prepare(`SELECT id FROM messages WHERE thread_id=? AND json_extract(metadata,'$.import.turn_key')=? AND content=?`).get(threadLocal, p.turn_key, p.content) as { id: string } | undefined;
     if (twin) return ['duplicate', 'same_turn_key', twin.id];
   }
-  if (db.prepare('SELECT 1 FROM messages WHERE thread_id=? AND sequence=?').get(threadLocal, p.ordinal)) return ['collision', 'ordinal_taken', null];
   const id = localId('message', rec.instance_label, key);
-  const { kind: _k, thread_id: _t, ordinal: _o, role: _r, content: _c, ...extra } = p;
-  const metadata = {
-    historical: true,
-    import: { instance_label: rec.instance_label, stable_id: key, author_kind: rec.author_kind, derivation: rec.derivation, visibility: rec.visibility,
-      consent: rec.consent, parent_refs: rec.parent_refs ?? [], modified_at: rec.modified_at, turn_key: p.turn_key ?? null, extra },
-  };
+  const metadata = importMetadata(rec);
+  const end = (db.prepare('SELECT COALESCE(MAX(sequence), -1) + 1 AS n FROM messages WHERE thread_id=?').get(threadLocal) as { n: number }).n;
   db.prepare("INSERT INTO messages (id, thread_id, sequence, role, content, platform, metadata, created_at) VALUES (?,?,?,?,?,'api',?,?)")
-    .run(id, threadLocal, p.ordinal, ROLES[p.role], p.content, JSON.stringify(metadata), rec.created_at);
+    .run(id, threadLocal, end, ROLES[p.role], p.content, JSON.stringify(metadata), rec.created_at);
+  resequence(db, threadLocal);
   return ['new', null, id];
+}
+
+/** What an imported message keeps of its record: it is historical, and its provenance, restrictions, lineage and the source's other fields. */
+function importMetadata(rec: Envelope): Record<string, unknown> {
+  const { kind: _k, thread_id: _t, ordinal, role: _r, content: _c, ...extra } = rec.payload;
+  return {
+    historical: true,
+    import: { instance_label: rec.instance_label, stable_id: idKey(rec.stable_id), author_kind: rec.author_kind, derivation: rec.derivation, visibility: rec.visibility,
+      consent: rec.consent, parent_refs: rec.parent_refs ?? [], modified_at: rec.modified_at, turn_key: rec.payload.turn_key ?? null, ordinal, extra },
+  };
+}
+
+/** An imported thread's rows in the order their source gives now: by ordinal, then time. Only imported (archived) threads are renumbered. */
+function resequence(db: Database.Database, thread: string): void {
+  const ids = (db.prepare(`SELECT id FROM messages WHERE thread_id=? ORDER BY CAST(json_extract(metadata,'$.import.ordinal') AS INTEGER), created_at, id`).all(thread) as { id: string }[]).map((r) => r.id);
+  const set = db.prepare('UPDATE messages SET sequence=? WHERE id=?');
+  ids.forEach((id, i) => set.run(-1 - i, id)); // (two passes: the (thread, sequence) index is unique)
+  ids.forEach((id, i) => set.run(i, id));
+}
+
+/** A row the source moved (rows inserted or reordered before it): its content is the same, only its place changes. */
+function moveTo(db: Database.Database, id: string, ordinal: unknown): void {
+  if (!Number.isInteger(ordinal)) return;
+  const row = db.prepare('SELECT thread_id, metadata FROM messages WHERE id=?').get(id) as { thread_id: string; metadata: string } | undefined;
+  if (!row || JSON.parse(row.metadata).import?.ordinal === ordinal) return;
+  db.prepare(`UPDATE messages SET metadata=json_set(metadata,'$.import.ordinal',?) WHERE id=?`).run(ordinal, id);
+  resequence(db, row.thread_id);
 }
 
 /** Take one batch back out: its new rows go, its revisions return to the content they replaced, its receipts go. */
@@ -185,8 +216,8 @@ export function undoBatch(db: Database.Database, batch: string): number {
           .get(r.instance_label, r.store_class, r.stable_id, r.rowid) as { outcome: string; record: string };
         const was = JSON.parse(before.record) as Envelope;
         if (rec.payload.kind === 'thread') db.prepare('UPDATE threads SET name=? WHERE id=?').run(was.payload.title, r.local_id);
-        else db.prepare(`UPDATE messages SET content=?, edited_at=?, original_content=CASE WHEN ?='new' THEN NULL ELSE original_content END WHERE id=?`)
-          .run(was.payload.content, before.outcome === 'new' ? null : was.modified_at, before.outcome, r.local_id);
+        else db.prepare(`UPDATE messages SET content=?, edited_at=?, metadata=?, original_content=CASE WHEN ?='new' THEN NULL ELSE original_content END WHERE id=?`)
+          .run(was.payload.content, before.outcome === 'new' ? null : was.modified_at, JSON.stringify(importMetadata(was)), before.outcome, r.local_id);
       } else if (r.outcome === 'new') {
         if (rec.payload.kind === 'message') db.prepare('DELETE FROM messages WHERE id=?').run(r.local_id);
         else db.prepare('DELETE FROM threads WHERE id=? AND NOT EXISTS (SELECT 1 FROM messages WHERE thread_id=?)').run(r.local_id, r.local_id);

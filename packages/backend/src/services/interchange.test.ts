@@ -83,7 +83,7 @@ describe('thread history', () => {
     const db = openDb(':memory:');
     const r = importRecords(db, [thread(), msg('m1', 0, 'a', {}, { consent: 'unknown' }), msg('m2', 1, 'b', {}, { visibility: null }), msg('m3', 2, 'c', {}, { created_at: null })], { apply: true });
     expect(r.counts).toMatchObject({ new: 1, held: 3 });
-    expect(r.notes.map((n) => n.reason)).toEqual(['permission_unresolved', 'permission_unresolved', 'date_unknown']);
+    expect(r.notes.map((n) => n.reason)).toEqual(['permission_unresolved', 'permission_unresolved', 'created_unknown']);
     expect(count(db, 'messages')).toBe(0);
     expect(JSON.stringify(r)).not.toContain('"a"'); // a report carries ids and reasons, never text
   });
