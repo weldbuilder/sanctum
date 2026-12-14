@@ -3,7 +3,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import express from 'express';
 import { join, resolve } from 'node:path';
-import { rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { bootTenants } from './boot.js';
@@ -75,7 +75,7 @@ describe('tenants.auth absent', () => {
   });
   it('a tenant .env that is a link to an outside file holding APP_PASSWORD is no sign', () => {
     const { root } = boot({ ada: {} }, {});
-    const outside = join(root, '..', 'outside.env');
+    const outside = join(mkdtempSync(join(tmpdir(), 'outside-')), 'outside.env');
     writeFileSync(outside, 'APP_PASSWORD=operator\n');
     rmSync(join(root, 'ada', '.env'), { force: true });
     try { symlinkSync(outside, join(root, 'ada', '.env'), 'file'); } catch { return; } // (links need privileges on some platforms)

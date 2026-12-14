@@ -1,5 +1,5 @@
 // The Expression block rides the session-mode orientation only while a tag's capability is on, and only on the owner's chat surfaces.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const h = vi.hoisted(() => ({ image: true, voice: true }));
 vi.mock('../config.js', () => ({
@@ -28,7 +28,8 @@ const ctx = (platform: HookContext['platform'] = 'web'): HookContext => ({
   threadId: 't', threadName: 'n', threadType: 'daily', streamMsgId: 's', isAutonomous: false,
   registry: {} as any, sessionId: null, platform, toolInsertions: [], getTextLength: () => 0,
 });
-beforeEach(() => { h.image = true; h.voice = true; });
+beforeEach(() => { h.image = true; h.voice = true; vi.stubEnv('GIPHY_API_KEY', ''); }); // a key on the machine offers [gif:]
+afterEach(() => { vi.unstubAllEnvs(); });
 
 describe('Expression block in the orientation', () => {
   it('lists image and voice when both are offered', async () => {

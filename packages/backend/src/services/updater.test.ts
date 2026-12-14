@@ -177,7 +177,7 @@ describe('an update job', () => {
     expect(calls).toEqual(['close', 'stop']);
     expect(onDisk).toBe('restarting');
     // the replacement process starts (another pid, another start time): it reads the file
-    _setUpdaterEnv({ root, dataDir: () => data, busy: () => false, self: () => ({ pid: process.pid + 1, boot_at: 1 }) });
+    _setUpdaterEnv({ root, dataDir: () => data, busy: () => false, supervised: () => false, self: () => ({ pid: process.pid + 1, boot_at: 1 }) });
     const next = getJob()!;
     expect(next).toMatchObject({ state: 'done', from: '1.0.0', to: '1.1.0', kind: 'update' });
     expect(next.log.length).toBeGreaterThan(3);

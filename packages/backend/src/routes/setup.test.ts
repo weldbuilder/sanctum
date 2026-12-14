@@ -70,6 +70,7 @@ function lay() {
   mkdirSync(join(companionHome, 'identity'), { recursive: true });
   writeFileSync(join(companionHome, 'identity', 'profile.md'), 'p\n');
   process.env.CODEX_HOME = join(home, '.codex');
+  process.env.HOME = join(h.root, 'no-home'); // the plan asks to create ~/Documents/companion-home only when it is missing
   delete process.env.APP_PASSWORD;
   delete process.env.ANTHROPIC_API_KEY;
 }

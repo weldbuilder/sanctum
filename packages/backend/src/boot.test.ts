@@ -85,7 +85,7 @@ function cutSwap(point: Point) {
   mkdirSync(join(app, '.update-stage'), { recursive: true });
 }
 const entry = (name: string) => (name === 'boot.mjs' ? join(app, 'packages', 'backend', name) : join(app, 'packages', 'backend', 'dist', name));
-const run = (script: string, env: Record<string, string> = {}) => spawnSync(process.execPath, [script], { cwd: app, encoding: 'utf-8', env: { ...process.env, ...env }, timeout: 60_000 });
+const run = (script: string, env: Record<string, string> = {}) => spawnSync(process.execPath, [script], { cwd: app, encoding: 'utf-8', env: { ...process.env, pm_id: undefined, SANCTUM_SUPERVISED: undefined, ...env }, timeout: 60_000 });
 const served = (out: string) => JSON.parse(/SERVING (.*)/.exec(out)![1]);
 const OLD = { server: 'OLD', version: '1.0.0', head: '', build: 'OLD-BUILD', modules: 'OLD-MODULES', reexeced: null };
 

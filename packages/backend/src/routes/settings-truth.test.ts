@@ -44,7 +44,8 @@ beforeAll(async () => { vi.spyOn(console, 'log').mockImplementation(() => {});
   registerProcessFile(() => ({ discord: { enabled: true }, telegram: { enabled: true } })); // the sanctum.yaml the process was started with
   await new Promise<void>((r) => { server = app.listen(0, '127.0.0.1', () => r()); }); base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`; });
 afterAll(async () => { await new Promise((r) => server.close(r)); });
-beforeEach(() => { h.kv.clear(); });
+// The machine's own env must not leak into the sources these tests assert.
+beforeEach(() => { h.kv.clear(); for (const k of ['TZ', 'USER_NAME', 'COMPANION_NAME', 'TELEGRAM_ENABLED', 'DISCORD_ENABLED', 'PORT', 'DISCORD_BOT_TOKEN']) vi.stubEnv(k, undefined); });
 afterEach(() => { vi.unstubAllEnvs(); });
 const get = async (path: string): Promise<any> => (await fetch(`${base}${path}`)).json();
 
