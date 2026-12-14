@@ -1,38 +1,40 @@
-# External runtime contract (draft v0)
+# External runtime contract (v1)
 
-Status: **draft for agreement.** Nothing here is built yet. Once both sides sign off, this file is the
-contract: the Sanctum side builds an `external` provider and its panels against it, and the runtime side
-implements it. A change after sign-off bumps the version (see "Versions").
+Status: **agreed, v1.** This file is the single contract between Sanctum and an independently running
+companion runtime. Sanctum's `external` provider is a client of it; the runtime implements it. A change
+that is not purely additive bumps the major version (see "Versions and discovery").
 
-Sanctum stays a complete app on its own. The `external` provider is optional, off by default, and
-companion-agnostic: nothing in it knows who the companion is.
+Sanctum stays a complete app on its own. The `external` provider is optional, off by default, behind a
+preview flag, and companion-agnostic: nothing in it knows who the companion is. Mocks and fixtures follow
+this file; they never define runtime behaviour of their own.
 
 ## Who owns what
 
 | Sanctum (this repository) | The runtime (built separately) |
 |---|---|
-| The rooms, the phone, channels (Discord, Telegram, voice) | The companion's persona, identity, memory and context |
-| Threads and messages as people see them | Model calls, compaction, tool execution |
-| The `external` provider: a client of this API | Scheduling, workers, skills, learning |
-| Workshop, Skills and Autonomy panels: views and controls | Enforcing autonomy, quiet hours and limits |
-| Falling back when the runtime is unreachable | Its own state and storage |
+| The rooms, the phone, channels (Discord, Telegram, voice) | Authoritative conversation history and thread ids |
+| A display cache of threads and messages | The companion's persona, identity, memory and context |
+| The `external` provider: a client of this API | Model calls, compaction, tool execution, permissions |
+| Capability panels (later): views and controls | Scheduling, workers, skills, learning, approvals |
+| Keeping unsent messages when the runtime is away | Enforcing autonomy, quiet hours and limits |
 
-Sanctum does not grow a second scheduler, memory or worker. On `external`, Sanctum's own persona,
-identity block, memory recall, rolling context and summarizer are **not** applied to turns: the runtime
-gets the person's words and an envelope, nothing assembled.
+On `external`, a turn branches away from Sanctum before its normal turn path: no persona or identity
+block, no context or rolling-history assembly, no memory recall or ingestion, no summarizer, digest,
+handoff or outlook run, no plugins and no app hooks. The runtime gets the person's words, their files
+and an envelope, nothing assembled. Sanctum keeps what it shows in its own database as a display cache.
 
 ## Transport
 
 - HTTPS (plain HTTP allowed on loopback), JSON bodies, UTF-8.
-- Streams are Server-Sent Events. Every event carries an `id:` (a per-stream sequence number) so a
-  dropped connection resumes with `Last-Event-ID`.
+- Streams are Server-Sent Events (`event:` names the event, `data:` is one JSON object, `id:` a
+  per-stream sequence number where the runtime supports `resume`).
 - Auth: `Authorization: Bearer <token>`. Sanctum reads the token from an environment variable named in
-  config, never from `sanctum.yaml` itself.
-- Every request carries `Sanctum-Api: 1` (the major version Sanctum speaks).
+  its config, never from `sanctum.yaml` itself.
+- Every request carries `Sanctum-Api: 1`.
 - Errors: an HTTP status and `{ "error": { "code": string, "message": string, "retryable": boolean } }`.
-- Who dials whom: **Sanctum always opens the connection.** Sanctum usually sits behind a home router;
-  the runtime may live anywhere. Anything the runtime wants to say unprompted comes down the event
-  stream Sanctum holds open (see "Runtime events").
+- Sanctum always opens the connection. It usually sits behind a home router; the runtime may be anywhere.
+  Nothing in this contract needs the runtime to reach Sanctum.
+- Pagination: `?limit=&cursor=` → `{ "items": [...], "nextCursor": string | null }`. `cursor` is opaque.
 
 ## Versions and discovery
 
@@ -42,22 +44,53 @@ gets the person's words and an envelope, nothing assembled.
 {
   "api": ["1"],
   "runtime": { "name": "string", "version": "string" },
-  "capabilities": ["chat", "tools", "approvals", "workshop", "skills", "autonomy", "events"]
+  "capabilities": ["chat", "threads", "attachments", "steer", "resume", "events", "stop"]
 }
 ```
 
-- Sanctum picks the highest major version both list. None in common: the provider reports
-  `incompatible` in Settings and turns go to the fallback brain.
-- Within a major version, fields are only ever added. Both sides ignore fields they do not know.
-- A panel appears only when its capability is listed. A runtime that only does chat lists `["chat"]`.
+- Sanctum speaks the highest major version both list. None in common: Sanctum reports `incompatible`
+  and sends no turns.
+- Within a major version, fields and events are only ever added. Both sides ignore what they do not know.
+- `chat` and `threads` are required. Everything else is optional; Sanctum uses only what is listed.
 
 `GET /v1/health` (auth)
 
 ```json
-{ "status": "ok" | "degraded" | "down", "detail": "string?", "workers": { "running": 0, "max": 2 } }
+{ "status": "ok" | "degraded" | "down" | "stopped", "detail": "string?" }
 ```
 
-## Conversation
+`stopped` means an owner emergency stop is in force (see "Emergency stop").
+
+## Threads (`threads`, required)
+
+The runtime owns history and makes thread ids. They are opaque to Sanctum, which keeps one mapping from
+its own display thread to the runtime's thread id.
+
+```ts
+interface Thread { id: string; title: string; createdAt: string; updatedAt: string }
+interface Message {
+  id: string; role: 'person' | 'companion' | 'system';
+  text: string; createdAt: string;
+  turnId?: string;          // a person's message: the turn it started; a companion reply: the turn that wrote it
+  partial?: boolean;        // a reply that was cancelled or cut short
+  files?: { ref: string; name: string; mime: string }[];
+}
+```
+
+| method | path | |
+|---|---|---|
+| GET | `/v1/threads` | Paginated, newest activity first |
+| POST | `/v1/threads` | `{ title? }` → `201` Thread |
+| GET | `/v1/threads/{threadId}/messages` | Paginated, newest first |
+| PATCH | `/v1/threads/{threadId}` | `{ title }` → Thread |
+
+## Attachments (`attachments`)
+
+`POST /v1/attachments` (multipart, one `file` part) → `201 { "ref": "opaque", "name", "mime", "size" }`
+
+Sanctum uploads before the turn and sends only the `ref`. The runtime never fetches from Sanctum.
+
+## Conversation (`chat`, required)
 
 ### Start a turn
 
@@ -65,175 +98,143 @@ gets the person's words and an envelope, nothing assembled.
 
 ```json
 {
-  "turnId": "client-generated uuid; a repeat with the same id is the same turn (idempotent)",
+  "turnId": "client-generated uuid",
   "kind": "chat" | "wake",
-  "input": [{ "type": "text", "text": "..." }, { "type": "image", "url": "...", "mime": "image/png" }],
+  "input": [{ "type": "text", "text": "..." }, { "type": "file", "ref": "...", "name": "...", "mime": "..." }],
   "envelope": {
     "sender": "person" | "system",
-    "channel": "app" | "phone" | "discord" | "telegram" | "voice",
+    "channel": "app" | "phone" | "discord" | "telegram" | "voice" | "api",
     "sentAt": "ISO-8601 with offset",
     "timezone": "IANA name"
   }
 }
 ```
 
-→ `202 { "turnId": "...", "stream": "/v1/turns/{turnId}/stream" }`
+→ `202 { "turnId": "...", "status": "accepted" | "queued" }`
 
-`threadId` is Sanctum's thread id. The runtime maps it to whatever session it keeps; Sanctum never
-stores a runtime session id. Continuity across restarts, upgrades and reconnects follows from that.
+**Idempotency, always:** a repeat of a `turnId` the runtime already has is the same turn: `202` with the
+same answer, never a second run. Sanctum relies on this to resend a turn whose acceptance it could not
+confirm. It sends the same `turnId` again; it never sends the words under a new id, and never hands a
+turn whose acceptance is uncertain to another brain.
 
-`image.url` points back at Sanctum's own file route with a short-lived signed link, so the runtime fetches
-only what it is given. (Open: see question 4.)
+`kind: "wake"` is a check-in Sanctum's scheduler sends. Sanctum sends none to a runtime that lists
+`autonomy` (one scheduler per companion: the runtime's).
 
 ### Stream a turn
 
-`GET /v1/turns/{turnId}/stream` (SSE; `Last-Event-ID` resumes; a finished turn replays and closes)
+`GET /v1/turns/{turnId}/stream` (SSE)
 
 | event | data |
 |---|---|
 | `turn.started` | `{ model? }` |
 | `text.delta` | `{ text }` |
-| `thinking.delta` | `{ text }` (Sanctum shows it only where thinking is on) |
-| `block.end` | `{ kind: "text" \| "thinking" }` |
-| `tool.started` | `{ callId, name, input }` |
-| `tool.finished` | `{ callId, ok, output }` (output is text, trimmed by the runtime) |
-| `approval.requested` | `{ approvalId, what, detail }` (see Approvals) |
-| `usage` | `{ inputTokens, outputTokens, contextTokens?, contextLimit? }` |
-| `turn.completed` | `{ text }` (the final reply, whole) |
-| `turn.failed` | `{ code, message, retryable }` |
+| `text.reset` | `{}`: discard the reply drafted so far in this turn; replacement text follows |
+| `thinking.delta` | `{ text }` |
+| `tool.started` | `{ callId, name, detail?, input? }` |
+| `tool.finished` | `{ callId, ok, detail?, output? }` |
+| `input.delivered` | `{ inputId }` (see Steering) |
+| `usage` | `{ inputTokens?, outputTokens?, contextTokens?, contextLimit? }` |
+| `turn.completed` | `{ text }`: the whole final reply |
+| `turn.failed` | `{ code, message, retryable, text? }`: `text` is the partial reply, if any |
 
-Exactly one of `turn.completed` / `turn.failed` ends a stream. Tool names are the runtime's own; Sanctum
-paints any unknown name as a generic tool pill. Sanctum maps these onto the message shapes its other
-providers already produce, so chat, phone, voice and channels need no change.
+Exactly one of `turn.completed` / `turn.failed` ends a stream. A turn that was already finished replays
+its terminal event and closes.
+
+**Tool privacy.** `callId` is stable for the life of the call and pairs `started` with `finished`.
+`detail` is a short line for people ("Read notes.md", "3 tests passed"). `input` and `output` are optional
+and a runtime may never send them; Sanctum shows `detail` when it has one, and the tool name otherwise.
 
 ### Cancel
 
-`POST /v1/turns/{turnId}/cancel` → `202`. The stream then ends with `turn.failed` `{ code: "cancelled" }`.
+`POST /v1/turns/{turnId}/cancel` → `202`. The stream then ends with `turn.failed`
+`{ code: "cancelled", text }` where `text` is what was written before the stop. Sanctum keeps that
+partial reply, marked as stopped. The runtime keeps it in history with `partial: true`.
 
-## Runtime events
+### Disconnects and resumption (`resume`)
 
-`GET /v1/events` (SSE, held open by Sanctum, resumed with `Last-Event-ID`)
+- With `resume`: every stream event has an `id:`; Sanctum reconnects with `Last-Event-ID` and continues.
+- Without it: Sanctum does not reopen the stream. It recovers the finished reply from history:
+  `GET /v1/threads/{threadId}/messages` until a companion message with that `turnId` appears.
+- Either way the turn is never started again under a new id.
+
+### Steering (`steer`)
+
+`POST /v1/turns/{turnId}/input` `{ "inputId": "client uuid", "input": [...same items as a turn...] }`
+→ `202 { "inputId": "...", "status": "queued" }`
+
+The runtime emits `input.delivered { inputId }` on the turn's stream when the model actually receives it.
+If the turn ends first, the runtime carries the input into the next turn itself; Sanctum does not send it
+again. Without `steer`, Sanctum holds a message sent during a turn and starts a new turn with it once the
+active turn ends.
+
+## Runtime events (`events`)
+
+`GET /v1/events` (SSE, held open by Sanctum)
 
 | event | data | Sanctum does |
 |---|---|---|
-| `message` | `{ threadId, text, notify: boolean }` | Posts it in the thread; pushes a notification only if `notify` |
-| `task.updated` | a Task | Refreshes the Workshop |
-| `approval.requested` | an Approval | Shows it in the Workshop and as a notice |
-| `skill.updated` | a Skill | Refreshes Skills |
+| `message` | `{ threadId, message: Message, notify: boolean }` | Adds it to the thread; pushes only if `notify` |
+| `thread.updated` | Thread | Refreshes the cached thread |
 | `health` | the health body | Updates the connection light |
 
-Quiet hours live in the runtime: during them it keeps working and sends `notify: false`. Sanctum does
-not keep a second quiet-hours clock.
+Quiet hours live in the runtime: it keeps working and sends `notify: false`. Sanctum keeps no second
+quiet-hours clock. Further event names are reserved for the capability groups below.
 
-## Workshop
+## Emergency stop (`stop`)
 
-Capability `workshop`. All under `/v1/workshop`.
+Required for any runtime that lists `workshop` or `autonomy`.
 
-```ts
-type TaskState = 'queued' | 'running' | 'paused' | 'blocked' | 'awaiting_approval'
-               | 'awaiting_review' | 'done' | 'failed' | 'cancelled';
-interface Project { id: string; name: string; summary?: string; taskCounts: Partial<Record<TaskState, number>> }
-interface Task {
-  id: string; projectId: string; title: string; state: TaskState;
-  blockedReason?: string; sessionId?: string;
-  tests?: { passed: number; failed: number; skipped: number; at: string };
-  createdAt: string; updatedAt: string;
-}
-interface WorkSession { id: string; taskId: string; startedAt: string; activity: string; usage?: Usage }
-interface Usage { tokens?: number; costUsd?: number; wallSeconds?: number }
-interface Approval { id: string; taskId?: string; what: string; detail: string; requestedAt: string }
-```
-
-| method | path | |
-|---|---|---|
-| GET | `/projects` | Projects |
-| GET | `/tasks?state=&projectId=` | The queue, filterable |
-| GET | `/tasks/{id}` | One task with `log` (latest lines) |
-| POST | `/tasks/{id}/pause` \| `/resume` \| `/cancel` | Controls |
-| POST | `/tasks/{id}/review` | `{ decision: "accept" \| "reject", note? }` for `awaiting_review` |
-| GET | `/sessions` | Running sessions with live `activity` |
-| GET | `/approvals` | Open approvals |
-| POST | `/approvals/{id}` | `{ decision: "approve" \| "deny", note? }` |
-| GET | `/usage` | `{ today: Usage, limits: Limits }` |
-
-## Skills and capabilities
-
-Capability `skills`.
-
-```ts
-interface Skill {
-  id: string; name: string; description: string; tools: string[];
-  enabled: boolean; origin: 'installed' | 'discovered' | 'created';
-  test?: { status: 'passing' | 'failing' | 'untested'; at?: string };
-  revision: number; updatedAt: string;
-}
-interface Capability { id: string; name: string; status: 'connected' | 'disconnected' | 'error'; detail?: string }
-```
-
-| method | path | |
-|---|---|---|
-| GET | `/v1/skills` | All skills |
-| GET | `/v1/skills/{id}/revisions` | `[{ revision, at, summary }]` |
-| PATCH | `/v1/skills/{id}` | `{ enabled }` |
-| POST | `/v1/skills/{id}/test` | Starts a test run; the result comes as `skill.updated` |
-| GET | `/v1/capabilities` | Connections and their status |
-
-Creating and revising skills is the runtime's work; Sanctum shows the history and does not edit skill text.
-
-## Autonomy
-
-Capability `autonomy`. The runtime stores and enforces these; Sanctum reads and writes them.
-
-`GET /v1/autonomy` · `PUT /v1/autonomy` (whole object; unknown fields kept)
-
-```ts
-type Level = 'off' | 'ask' | 'act_and_report' | 'act';
-interface Autonomy {
-  personal: Level;            // reaching out, personal actions
-  development: Level;         // starting and running dev work
-  selfScheduling: boolean;
-  proactive: 'off' | 'quiet' | 'normal';
-  quietHours: { start: 'HH:MM'; end: 'HH:MM'; timezone: string; days?: number[] } | null; // mutes notify, never work
-  concurrentWorkers: number;
-  limits: Limits;
-}
-interface Limits { dailyCostUsd?: number; monthlyCostUsd?: number; maxTaskMinutes?: number; maxTokensPerTask?: number }
-```
+- `POST /v1/stop` → `202`: stops running turns and workers and holds all scheduled execution.
+- `POST /v1/resume` → `202`: lifts it.
+- While stopped, `/v1/health` says `stopped`, and a new turn is refused with `409 { code: "stopped" }`.
+- A stop survives a runtime restart until it is lifted.
 
 ## When the runtime is unreachable
 
-- A turn that cannot start goes to Sanctum's fallback brain if one is configured (the existing
-  `agent.fallback`), with the same notice that brain already shows. Without one, the turn fails with a
-  plain sentence and the message is kept.
-- Workshop, Skills and Autonomy show their last loaded copy, read-only, with "runtime unreachable".
-- Sanctum retries `/v1/health` with backoff and reopens `/v1/events` when it answers.
-- Nothing else in the app changes: reminders, care log, files, plugins keep working.
+- Sanctum's own fallback brain is **off** for `external` by default. A message that cannot be sent is kept
+  in the thread, marked unsent, with its `turnId`. When the runtime answers again Sanctum resends it
+  under the same `turnId`.
+- A fallback for `external` is used only when the owner turns it on explicitly. Its replies are marked as
+  fallback replies, and they are reconciled into the runtime's history through an import endpoint that is
+  not part of v1. Until that endpoint is agreed, Sanctum offers no fallback on `external`.
+- Everything that does not need the companion keeps working: reminders, care log, files, plugin pages.
 
 ## Sanctum configuration
 
-In `sanctum.yaml` (personal, untracked; survives updates like every other setting):
+In `sanctum.yaml` (personal and untracked; kept through updates like every other setting):
 
 ```yaml
 agent:
   provider: "external"
   external:
+    preview: true                        # required while the provider is in preview
     url: "http://127.0.0.1:7600"
     token_env: "SANCTUM_RUNTIME_TOKEN"   # the token itself goes in .env
 ```
 
-Until it ships, the provider and its panels sit behind `agent.external.preview: true`; without it,
-`provider: external` is refused at load with a sentence. Existing installs see no change.
+Without `preview: true`, `provider: external` is refused at load with a sentence and the app runs on
+Claude. Existing installs see no change.
 
-## Open questions for sign-off
+## Decisions
 
-1. **Who schedules wakes on `external`?** Proposed: the runtime (`selfScheduling`), and Sanctum's
-   orchestrator stands down for that companion so there is one scheduler. Sanctum keeps sending its
-   existing check-in wakes only if the runtime does not list `autonomy`.
-2. **Tool guards.** On Claude, Sanctum's hooks can deny a tool call. On `external` the runtime executes
-   tools itself, so (as on dsh) Sanctum records them and cannot block them. Proposed: accepted, and
-   approvals are the runtime's way to ask first.
-3. **Sanctum's own tools.** Should the runtime be able to call Sanctum's app features (reminders, care log,
-   canvas) the way the companion does today through `res`? Proposed for v1: no; a later capability.
-4. **Attachments.** Signed links back to Sanctum (proposed), or the bytes inline in the turn body?
-5. **Workshop placement.** A built-in room (skinned in every skin, like the other rooms) or a plugin tab
-   (ships off, framed, outside the skin system)? Proposed: built-in rooms, behind the preview flag.
+- **Scheduling:** the runtime's, when it lists `autonomy`. One scheduler per companion.
+- **Tool guards:** the runtime enforces permissions and approvals; the owner keeps the emergency stop.
+  Sanctum's own hooks do not run on `external`.
+- **Sanctum's internal tools** (reminders, care log, canvas): not in v1.
+- **Attachments:** uploaded by Sanctum to `POST /v1/attachments`; no inbound connection to Sanctum.
+- **Workshop:** a built-in room, skinned in every skin, behind the preview flag.
+
+## Reserved for later versions
+
+Each is specified in its own contract before anything is built: **Workshop**, **Skills**, **Autonomy**
+and **companion communication**. What is already agreed for them:
+
+- Skills: personal, shared and core operational skills; individual overrides; promotion; validation;
+  version history.
+- Autonomy: `GET /v1/autonomy` returns the settings and the list of fields the runtime holds read-only;
+  `PUT` returns the effective settings after the runtime has applied its own rules. Sanctum shows
+  read-only fields without switches. The owner's spending and resource limits are always writable.
+  Quiet hours mute notifications, never work.
+- **Learning boundary:** automated lessons and corrections are operational and procedural only. Nothing
+  automated corrects the companion's personality, identity, personal memories or relationships. Skill
+  learning stays separate from identity and personal memory.
