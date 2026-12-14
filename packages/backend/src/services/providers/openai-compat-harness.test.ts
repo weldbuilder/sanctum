@@ -37,7 +37,7 @@ const say = (content: string) => ok({ choices: [{ message: { role: 'assistant', 
 const call = (id: string, name: string, args: unknown, content = '') =>
   ok({ choices: [{ message: { role: 'assistant', content, tool_calls: [{ id, type: 'function', function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 200, completion_tokens: 20 } });
 
-const sanctum = { threadId: 't1', userContent: 'set a timer', contextBlock: '[Context]\nenv\n[/Context]' };
+const sanctum = { threadId: 't1', turnId: 'm1', userContent: 'set a timer', contextBlock: '[Context]\nenv\n[/Context]' };
 async function drain(q: any) { const out: any[] = []; for await (const m of q) out.push(m); return out; }
 function run(extra: Record<string, unknown> = {}, deps: any = { exec: async () => ({ content: '{"ok":true}', isError: false }) }, prompt = '[Context]\nenv\n[/Context]\n\nset a timer') {
   return openaiCompatQuery({ prompt, options: { sanctum, abortController: new AbortController(), ...extra } as any }, deps);
@@ -325,7 +325,7 @@ describe('memory and read-only runs', () => {
   it('hands the exchange to memory after a reply, folds history, and never on a held or memory:none turn', async () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => say('reply')));
     await drain(run());
-    expect(h.ingests).toEqual([{ threadId: 't1', user: 'set a timer', assistant: 'reply' }]);
+    expect(h.ingests).toEqual([{ threadId: 't1', messageId: 'm1', user: 'set a timer', assistant: 'reply' }]);
     await new Promise((r) => setTimeout(r, 0));
     expect(h.compacts).toBe(1);
     h.ingests = [];

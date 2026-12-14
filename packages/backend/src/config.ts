@@ -213,7 +213,12 @@ export interface SanctumConfig {
     url: string;
     recall_limit: number;
     timeout_ms: number;
+    /** Hand finished turns to Revien. Unset: yes, except on an isolated install. */
+    ingest?: boolean;
   };
+  /** A testing or migration install (docs/CONFIGURATION.md "Isolated mode"): no memory written to Revien and no background ingestion, unless
+   *  revien.ingest is set true on purpose (for a test daemon). */
+  isolated?: boolean;
   // The skill library (docs/SKILLS.md): core and shared skills kept beside the companion's own. Off until it is finished.
   skills?: {
     library: boolean;

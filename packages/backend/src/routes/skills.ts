@@ -19,8 +19,9 @@ import { authMiddleware } from '../middleware/auth.js';
 import { internalOnly } from '../middleware/internal-token.js';
 import { appWriteGate } from '../middleware/app-write.js';
 import { getSanctumConfig } from '../config.js';
+import { companionId } from '../tenancy/context.js';
 import {
-  SkillLibraryError, adopt, approve, companionId, drop, libraryRoot, libraryState, propose, publishCore, readLedger, reject, retire, rollback, skillsFor,
+  SkillLibraryError, adopt, approve, drop, libraryRoot, libraryState, propose, publishCore, readLedger, reject, retire, rollback, skillsFor,
 } from '../services/skill-library.js';
 
 export const skillLibraryRouter = Router();

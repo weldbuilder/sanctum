@@ -180,6 +180,11 @@ revien:
   url: "http://127.0.0.1:7437"
   recall_limit: 6                 # memories added per message
   timeout_ms: 2500                # give up on recall after this long
+  # ingest: false                 # never hand finished turns to Revien (unset: yes, except when isolated)
+
+# A testing or migration install beside a live one: nothing is written to Revien
+# (docs/CONFIGURATION.md "Isolated mode").
+# isolated: true
 
 # ── Skill library (docs/SKILLS.md) ────────────────────────────────────────────
 # Core skills you write and shared skills companions propose and you approve, kept

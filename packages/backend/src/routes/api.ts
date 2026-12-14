@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { companionId, libraryRoot, skillsFor } from '../services/skill-library.js';
+import { libraryRoot, skillsFor } from '../services/skill-library.js';
 import { discordRouter } from './discord.js';
 import { deriveCanvasTitle } from '../services/canvas-title.js';
 import type { DiscordService } from '../services/discord/index.js';
@@ -93,7 +93,7 @@ import {
   logoutHandler,
   sessionCheckHandler,
 } from '../middleware/auth.js';
-import { tenantOrNull, tenantLocal, tenancyEnabled, bootedTenants, runInTenant } from '../tenancy/context.js';
+import { tenantOrNull, tenantLocal, tenancyEnabled, bootedTenants, runInTenant, companionId } from '../tenancy/context.js';
 import { tenantEnter } from '../tenancy/resolve.js';
 import { insideCurrentTenant } from '../tenancy/confine.js';
 import { handleUnavailable } from '../tenancy/errors.js';

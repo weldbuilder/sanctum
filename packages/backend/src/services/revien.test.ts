@@ -7,6 +7,9 @@ const local = vi.hoisted(() => ({ calls: [] as unknown[][] }));
 vi.mock('./local-recall.js', () => ({ localRecall: async (...args: unknown[]) => { local.calls.push(args); return '- Oct 24, Sam: the lighthouse'; } }));
 
 import { recallForPrompt, ingestTurn, _resetRevienWarning } from './revien.js';
+import { initDb } from './db.js';
+
+initDb(':memory:');
 
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 6, timeout_ms: 2500 };
 let fetchMock: ReturnType<typeof vi.fn>;
@@ -63,14 +66,14 @@ describe('revien plugin', () => {
     expect(await recallForPrompt('q')).toBe('');
   });
 
-  it('ingest posts USER/ASSISTANT content with a unique per-turn source_id', async () => {
+  it('ingest posts USER/ASSISTANT content under a source id built from the companion, the thread and the message id', async () => {
     fetchMock.mockResolvedValue({ ok: true, json: async () => ({}) });
-    await ingestTurn({ threadId: 'thr-1', user: 'hi there', assistant: 'hello!' });
+    await ingestTurn({ threadId: 'thr-1', messageId: 'msg-1', user: 'hi there', assistant: 'hello!' });
     const [url, init] = fetchMock.mock.calls[0];
     expect(url).toBe('http://127.0.0.1:7437/v1/ingest');
     const body = JSON.parse(init.body);
     expect(body.content).toBe('USER: hi there\nASSISTANT: hello!');
-    expect(body.source_id).toMatch(/^sanctum-mobile:thr-1:\d{4}-\d{2}-\d{2}T[\d:.]+Z$/);
+    expect(body.source_id).toBe('sanctum-mobile:thr-1:companion:msg-1');
     expect(body.content_type).toBe('conversation');
   });
 });

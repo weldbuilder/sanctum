@@ -791,6 +791,29 @@ Every outgoing Discord message goes through one gated send path (`services/disco
 
 Saving a `mind.*` setting while a check is running queues exactly one more check, so the result always reflects the saved settings.
 
+### `revien` — the local memory daemon, and isolated mode
+
+| Key | Default | Meaning |
+|---|---|---|
+| `revien.enabled` | `true` | Recall from a local Revien daemon before each message and hand it each finished turn. Unreachable: nothing breaks. |
+| `revien.url` | `http://127.0.0.1:7437` | The daemon's address. |
+| `revien.recall_limit` / `revien.timeout_ms` | `6` / `2500` | Memories added per message; how long recall may take. |
+| `revien.ingest` | unset | Hand finished turns to the daemon. Unset: yes, except on an isolated install. `false`: never. `true`: also on an isolated install. |
+| `isolated` | `false` | **Isolated mode**, for a testing or migration install. |
+
+**One memory per turn.** Each finished turn is sent under a source id made of the thread, the companion and the
+persisted id of the message it answers, never the time. The companion's database records every turn it hands
+over (`memory_ingest`), so a turn that is retried, redelivered or finished twice is sent once. A send the daemon
+did not take stays pending and is sent again, with its original time, after a later turn gets through (up to ten
+tries). A send whose answer was lost after the daemon stored it may be repeated under the same source id.
+
+**Isolated mode** (`isolated: true`) is for an install that runs beside a live one, to test or to rehearse a
+migration. It writes nothing to Revien: no finished turn is sent and none is recorded to send later, so turning it
+off later does not replay the test's conversations. Recall still reads whatever `revien.url` names; point it at a
+test daemon, or turn `revien.enabled` off. To test ingest itself, set `revien.ingest: true` with a test daemon's
+`revien.url`. `npm run doctor` names the mode. In a household, `isolated: true` in the operator's file holds for
+every companion.
+
 ### `google` — Google Workspace
 
 | Key | Default | Meaning |

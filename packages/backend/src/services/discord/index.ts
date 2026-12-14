@@ -632,6 +632,7 @@ export class DiscordService {
         promptContent: this.frameText(batch),
         ...(got.saved.length ? { images: got.saved.map((a) => ({ fileId: a.fileId, filename: a.filename, contentType: a.contentType })) } : {}),
         threadMeta: { name: threadName, type: 'named' },
+        sourceId: incomingMsg.id,
         platformContext,
         lane,
         deliver: (text) => sendGated({ kind: 'reply', message: lastMessage }, text, lane),

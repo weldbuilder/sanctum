@@ -384,6 +384,21 @@ export function openDb(dbPath: string): Database.Database {
   `);
   db.exec('CREATE INDEX IF NOT EXISTS idx_companion_actions_created_at ON companion_actions(created_at DESC)');
 
+  // Turns handed to Revien (services/revien.ts): one row per source id, so a retried, reconnected or doubled turn is sent once. `pending` keeps
+  // the payload until the daemon has taken it; `sent` drops it.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS memory_ingest (
+      source_id TEXT PRIMARY KEY,
+      payload TEXT,
+      state TEXT NOT NULL CHECK (state IN ('pending', 'sent')),
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )
+  `);
+  db.exec("CREATE INDEX IF NOT EXISTS idx_memory_ingest_pending ON memory_ingest(state, updated_at) WHERE state = 'pending'");
+
   return db;
 }
 

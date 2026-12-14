@@ -110,8 +110,15 @@ describe('the web path is unchanged', () => {
     expect(types()).toContain('stream_start');
     expect(types()).toContain('stream_end');
     await settle();
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply' }]);
+    expect(h.ingested).toEqual([{ threadId: 't1', messageId: expect.any(String), user: 'hello there', assistant: 'the reply' }]);
     expect(h.pushes).toHaveLength(1);
+    expect(h.ingested[0].messageId).toBe(companionMessages()[0].id); // no sourceId: the reply's own persisted id
+  });
+
+  it('memory keys the turn on the person\'s message id when the caller gives one, so the same message is one memory', async () => {
+    await service().processMessage('t1', 'hello there', { name: 'T', type: 'named' }, { platform: 'web', sourceId: 'user-msg-1' });
+    await settle();
+    expect(h.ingested.map((p: any) => p.messageId)).toEqual(['user-msg-1']);
   });
 });
 
@@ -158,7 +165,7 @@ describe('a held Discord reply', () => {
     expect(companionMessages()).toHaveLength(1);
     expect(companionMessages()[0]).toMatchObject({ threadId: 't1', content: 'the reply', platform: 'discord' });
     expect(h.broadcasts.filter((b) => b.type === 'message' && b.message.role === 'companion')).toHaveLength(1);
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply' }]);
+    expect(h.ingested).toEqual([{ threadId: 't1', messageId: expect.any(String), user: 'hello there', assistant: 'the reply' }]);
     expect(JSON.stringify(h.ingested)).not.toContain('Answer again');
     expect(h.pushes).toHaveLength(1);
   });
@@ -187,7 +194,7 @@ describe('a held Discord reply', () => {
     expect(h.ingested).toEqual([]);
     held.commit();
     await settle();
-    expect(h.ingested).toEqual([{ threadId: 't1', user: 'hello there', assistant: 'the reply' }]);
+    expect(h.ingested).toEqual([{ threadId: 't1', messageId: expect.any(String), user: 'hello there', assistant: 'the reply' }]);
   });
 
   it('on the Claude path nothing extra rides in the options', async () => {

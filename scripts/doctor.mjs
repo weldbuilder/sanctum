@@ -249,6 +249,11 @@ const UPGRADE_PICTURES = 'UPGRADE.md, "Pictures and companion-voiced summaries"'
 function checkOptionalFeatures(r, file, env) {
   const clean = (v) => (typeof v === 'string' ? v.trim() : '');
   const provider = clean(dig(file, 'imagegen.provider')).toLowerCase();
+  if (dig(file, 'isolated') === true) {
+    r.info('isolated', dig(file, 'revien.ingest') === true
+      ? 'isolated install, but revien.ingest is true: finished turns ARE written to the Revien daemon at revien.url. Point it at a test daemon only.'
+      : 'isolated install: no finished turn is written to Revien and nothing is ingested in the background (docs/CONFIGURATION.md "Isolated mode").');
+  }
   if (!provider || provider === 'none') r.info('imagegen', `image generation off; see ${UPGRADE_PICTURES}.`);
   else if (!Object.hasOwn(IMAGEGEN_KEY_ENV, provider)) r.warn('imagegen', `imagegen.provider is ${JSON.stringify(provider)}; use "none", "runware" or "replicate". Pictures are off.`);
   else {

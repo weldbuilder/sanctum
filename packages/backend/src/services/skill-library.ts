@@ -14,7 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import yaml from 'js-yaml';
 import { readSkillFolder } from './home-plugin.js';
 import { fileWriteCapability } from './consent/tools.js';
-import { currentTenant, getProcessConfig, tenancyEnabled } from '../tenancy/context.js';
+import { companionId, getProcessConfig, tenancyEnabled } from '../tenancy/context.js';
 import { PROJECT_ROOT, type SanctumConfig } from '../config.js';
 
 export type Tier = 'core' | 'shared' | 'personal';
@@ -217,9 +217,6 @@ export function libraryRoot(cfg: Pick<SanctumConfig, 'skills' | 'agent' | 'serve
   const root = join(dirname(resolve(db)), 'skill-library');
   return fileWriteCapability(root, { agentCwd: cfg.agent.cwd, installDir: PROJECT_ROOT }) === null ? null : root;
 }
-
-/** Which companion this is, as the ledger names it: the tenant's id, or `companion` in a single-companion install. */
-export const companionId = (): string => currentTenant()?.id ?? 'companion';
 
 /** The library skills a run hands this companion, in tier order, none shadowed. [] while the flag is off. */
 export function deliveredLibrarySkills(cfg: Pick<SanctumConfig, 'skills' | 'agent' | 'server'>): Array<{ name: string; dir: string }> {

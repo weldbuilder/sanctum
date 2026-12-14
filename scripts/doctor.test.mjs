@@ -118,6 +118,15 @@ describe('doctor: the home\'s .claude', () => {
   });
 });
 
+describe('doctor: isolated mode', () => {
+  it('says an isolated install writes no memory, and says loudly when revien.ingest turns writes back on', () => {
+    const isolated = (yaml) => { const root = app(yaml); try { return go(root).sections.flatMap((s) => s.checks).find((c) => c.check === 'isolated'); } finally { cleanup(root); } };
+    expect(isolated('')).toBeUndefined();
+    expect(isolated('isolated: true\n')).toMatchObject({ status: 'INFO', message: expect.stringMatching(/no finished turn is written to Revien/) });
+    expect(isolated('isolated: true\nrevien:\n  ingest: true\n').message).toMatch(/ARE written/);
+  });
+});
+
 describe('doctor: upgrade safety', () => {
   const gitInit = (root) => { for (const a of [['init', '-q'], ['add', '-A'], ['-c', 'user.name=Sam', '-c', 'user.email=sam@example.test', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'app']]) spawnSync('git', a, { cwd: root }); };
   const safety = (report) => report.sections[0].checks.filter((c) => ['agent.cwd', 'tenants.dir', 'plugins.dir'].includes(c.check) && /update/.test(c.message));

@@ -196,3 +196,6 @@ export function backgroundRunsOff(): boolean {
   const rt = currentTenant();
   return !!rt && rt.services.backgroundRuns === false;
 }
+
+/** Which companion this is, as ledgers and memory source ids name it: the tenant's id, or `companion` in a single-companion install. */
+export const companionId = (): string => currentTenant()?.id ?? 'companion';

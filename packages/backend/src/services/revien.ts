@@ -7,7 +7,9 @@
 //   - Neither (memory "none", "own" or the harness's built-in): nothing is recalled here.
 // Both functions never throw. When the daemon is down, one line is logged the first time; later calls retry quietly.
 import { getSanctumConfig } from '../config.js';
-import { tenancyEnabled } from '../tenancy/context.js';
+import { createHash } from 'node:crypto';
+import { companionId, getProcessConfig, tenancyEnabled } from '../tenancy/context.js';
+import { getDb } from './db.js';
 import { localRecall } from './local-recall.js';
 
 /** Header for recalled memory in a prompt. One wording for every harness and both sources (each line says when, and who). */
@@ -66,25 +68,73 @@ export async function recallForPrompt(query: string, threadId?: string): Promise
   }
 }
 
-/**
- * Save one finished turn. source_id carries the ISO timestamp so every turn is
- * its own source: Revien's /v1/ingest never sets an ingest_key, so it always
- * appends, and a unique source_id keeps turns from sharing one.
- */
-export async function ingestTurn(p: { threadId: string; user: string; assistant: string }): Promise<void> {
+/** The operator's `isolated: true` holds for every companion in a household, whatever a tenant.yaml says. */
+function processIsolated(): boolean {
+  try { return getProcessConfig().isolated === true; } catch { return false; } // no process config (a test harness): only the tenant's own counts
+}
+
+/** Whether finished turns go to Revien: Revien on, `revien.ingest` not false, and an isolated install only when `revien.ingest` is true. */
+function ingestSettings() {
   const r = settings();
+  if (!r || r.ingest === false) return null;
+  const isolated = getSanctumConfig().isolated === true || (tenancyEnabled() && processIsolated());
+  return isolated && r.ingest !== true ? null : r;
+}
+
+/** A turn's source id: the companion, the thread and a persisted message id, so the same turn always gets the same one. A caller with no
+ *  message id gets a hash of the turn's text (a retried identical turn is still one source). */
+export function turnSourceId(p: { threadId: string; user: string; assistant: string; messageId?: string }): string {
+  const id = p.messageId || `sha256-${createHash('sha256').update(`${p.threadId}\0${p.user}\0${p.assistant}`).digest('hex').slice(0, 32)}`;
+  return `sanctum-mobile:${p.threadId}:${companionId()}:${id}`;
+}
+
+const sending = new Set<string>();
+const RETRY_BATCH = 20;
+const RETRY_MAX_ATTEMPTS = 10;
+
+/** Send one recorded turn. It is marked sent only once the daemon has answered OK; a failure leaves it pending for a later retry. */
+async function send(sourceId: string, r: NonNullable<ReturnType<typeof ingestSettings>>): Promise<boolean> {
+  if (sending.has(sourceId)) return false; // the same turn is already on its way
+  const db = getDb();
+  const row = db.prepare("SELECT payload, created_at FROM memory_ingest WHERE source_id = ? AND state = 'pending'").get(sourceId) as { payload: string; created_at: string } | undefined;
+  if (!row) return false;
+  sending.add(sourceId);
+  try {
+    await post(`${r.url}/v1/ingest`, { source_id: sourceId, content: row.payload, content_type: 'conversation', timestamp: row.created_at }, Math.max(r.timeout_ms, 10_000));
+    db.prepare("UPDATE memory_ingest SET state = 'sent', payload = NULL, last_error = NULL, attempts = attempts + 1, updated_at = ? WHERE source_id = ?").run(new Date().toISOString(), sourceId);
+    return true;
+  } catch (err) {
+    db.prepare('UPDATE memory_ingest SET attempts = attempts + 1, last_error = ?, updated_at = ? WHERE source_id = ?').run(String((err as Error)?.message ?? err).slice(0, 200), new Date().toISOString(), sourceId);
+    noteFailure(r.url, err);
+    return false;
+  } finally { sending.delete(sourceId); }
+}
+
+/**
+ * Save one finished turn, once. The turn is recorded in the companion's database under its source id first (a second record of the same id is
+ * ignored), then sent; a turn the daemon did not take stays pending and is sent again after a later turn gets through, up to
+ * RETRY_MAX_ATTEMPTS times. Revien's /v1/ingest has no idempotency key, so a send whose answer was lost after the daemon stored it can be
+ * repeated under the same source id; nothing else can store a turn twice.
+ */
+export async function ingestTurn(p: { threadId: string; user: string; assistant: string; messageId?: string }): Promise<void> {
+  const r = ingestSettings();
   if (!r) return;
   try {
-    const at = new Date().toISOString();
-    await post(`${r.url}/v1/ingest`, {
-      source_id: `sanctum-mobile:${p.threadId}:${at}`,
-      content: `USER: ${p.user}\nASSISTANT: ${p.assistant}`,
-      content_type: 'conversation',
-      timestamp: at,
-    }, Math.max(r.timeout_ms, 10_000));
+    const sourceId = turnSourceId(p);
+    const now = new Date().toISOString();
+    getDb().prepare("INSERT OR IGNORE INTO memory_ingest (source_id, payload, state, created_at, updated_at) VALUES (?, ?, 'pending', ?, ?)")
+      .run(sourceId, `USER: ${p.user}\nASSISTANT: ${p.assistant}`, now, now);
+    if (await send(sourceId, r)) await retryPending(r);
   } catch (err) {
-    noteFailure(r.url, err);
+    console.warn(`[revien] could not record a turn for memory: ${(err as Error).message}`);
   }
+}
+
+/** Turns left pending by an earlier failure, oldest first, a batch at a time; stops at the first failure (the daemon is down again). */
+async function retryPending(r: NonNullable<ReturnType<typeof ingestSettings>>): Promise<void> {
+  const rows = getDb().prepare("SELECT source_id FROM memory_ingest WHERE state = 'pending' AND attempts < ? ORDER BY created_at LIMIT ?")
+    .all(RETRY_MAX_ATTEMPTS, RETRY_BATCH) as Array<{ source_id: string }>;
+  for (const { source_id } of rows) if (!(await send(source_id, r))) return;
 }
 
 /** Test hook: forget that the unreachable line was already logged. */

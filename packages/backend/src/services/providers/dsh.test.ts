@@ -236,6 +236,14 @@ describe('dsh adapter', () => {
     expect(h.exec.params).toMatchObject({ runKind: 'helper' });
   });
 
+  it('hands a finished turn to memory keyed on the persisted message id; a wake hands nothing', async () => {
+    await drain(dshQuery({ prompt: 'hi', options: { sanctum: { threadId: 'th1', turnId: 'M7', userContent: 'hi' } } as any }));
+    expect(h.ingestCalls).toHaveLength(1);
+    expect(h.ingestCalls[0]).toMatchObject({ threadId: 'th1', messageId: 'M7', user: 'hi' });
+    await drain(dshQuery({ prompt: 'hi', options: { sanctum: { threadId: 'th2', turnId: 'M8', userContent: 'hi', autonomous: true } } as any }));
+    expect(h.ingestCalls).toHaveLength(1);
+  });
+
   it('passes the sender-is-owner answer through untouched; an unanswered one stays unset (the loader decides the default per run kind)', async () => {
     await drain(dshQuery({ prompt: 'hi', options: { sanctum: { threadId: 'th1', userContent: 'hi' } } as any }));
     expect(h.exec.params.senderIsOwner).toBeUndefined();

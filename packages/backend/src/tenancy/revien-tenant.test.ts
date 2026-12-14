@@ -11,6 +11,7 @@ import { fakeRuntime, makeTenantsDir, processConfigFor } from './test-runtime.js
 import { parkDuplicateRevien, reconcileRevienOnReload, revienClashes } from './revien.js';
 import { mergeConfigDefaults, type SanctumConfig } from '../config.js';
 import { ingestTurn, recallForPrompt } from '../services/revien.js';
+import { openDb } from '../services/db.js';
 
 afterEach(() => { vi.restoreAllMocks(); enableTenancy(false); });
 const procBase = resolve(tmpdir(), 'sanctum-process');
@@ -58,10 +59,11 @@ describe('Revien in tenant mode', () => {
       const root = makeTenantsDir({ ada: { yaml: `revien:\n  enabled: true\n  url: ${JSON.stringify(url)}\n` }, bea: {} });
       const file = { revien: { url: 'http://operator-daemon.example.net:7437' } }; // the operator's own daemon (not ada's address); neither tenant inherits it
       enableTenancy(true);
-      const A = fakeRuntime('ada', { config: load(file, root, 'ada') });
-      const B = fakeRuntime('bea', { config: load(file, root, 'bea') });
+      const A = fakeRuntime('ada', { config: load(file, root, 'ada'), db: openDb(':memory:') }); // a real database: each turn is recorded before it is sent
+      const B = fakeRuntime('bea', { config: load(file, root, 'bea'), db: openDb(':memory:') });
       await runInTenant(A, () => ingestTurn({ threadId: 't1', user: 'ada private diagnosis', assistant: 'noted' }));
       expect(store).toHaveLength(1); // A, which turned Revien on with its own address, did reach it
+      expect(JSON.parse(seen[0].body).source_id).toMatch(/^sanctum-mobile:t1:ada:sha256-/); // scoped to the companion
       const before = seen.length;
       const got = await runInTenant(B, () => recallForPrompt('diagnosis'));
       await runInTenant(B, () => ingestTurn({ threadId: 't2', user: 'bea words', assistant: 'ok' }));

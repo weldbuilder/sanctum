@@ -597,6 +597,9 @@ export class AgentService {
      *  nothing handed to memory afterwards. Nothing sets it today but the guarantee lives here, so a caller
      *  cannot forget a piece of it. */
     memory?: 'none';
+    /** The persisted id of the message this turn answers (the person's message row). Memory keys the turn on it, so a redelivered or retried
+     *  message is handed to memory once. Without it, the reply's own id is used. */
+    sourceId?: string;
   }): Promise<string> {
     if (updateBlocking()) throw new UpdateBlockedError(); // an in-app update is installing: no new turn until it ends
     // Determine priority based on platform
@@ -641,7 +644,7 @@ export class AgentService {
     });
   }
 
-  private async _processQuery(threadId: string, content: string, isAutonomous = false, threadMeta?: { name: string; type: 'daily' | 'named' }, platformOpts?: { platform?: 'web' | 'discord' | 'telegram' | 'api'; platformContext?: string; senderIsOwner?: boolean; images?: AgentImageInput[]; hold?: HoldOptions; memory?: 'none' }, modelOverride?: string, autonomousOpts?: { needsTools?: boolean }): Promise<string> {
+  private async _processQuery(threadId: string, content: string, isAutonomous = false, threadMeta?: { name: string; type: 'daily' | 'named' }, platformOpts?: { platform?: 'web' | 'discord' | 'telegram' | 'api'; platformContext?: string; senderIsOwner?: boolean; images?: AgentImageInput[]; hold?: HoldOptions; memory?: 'none'; sourceId?: string }, modelOverride?: string, autonomousOpts?: { needsTools?: boolean }): Promise<string> {
     if (this.fenced()) throw new AgentTurnError('tenant_parked'); // parked: no new turn, whatever queued it
     ensureInit();
     const noMemory = platformOpts?.memory === 'none';
@@ -652,6 +655,7 @@ export class AgentService {
 
     // Stream message placeholder
     const streamMsgId = crypto.randomUUID();
+    const memoryKey = platformOpts?.sourceId || streamMsgId; // the id memory keys this turn on (revien.ts turnSourceId)
 
     // Response and tool tracking (declared early so hookContext can reference)
     let fullResponse = '';
@@ -1003,7 +1007,7 @@ export class AgentService {
       // is needed, which keeps resume/session handling simple and uniform.
       // Codex / dsh: the adapter owns thread history and needs the raw user message.
       // The fallback brain reads the same option, so it is set whenever a fallback may run, on Claude too.
-      if (activeProvider() !== 'claude' || fallbackReady()) (options as any).sanctum = { threadId, userContent: content, contextBlock, autonomous: isAutonomous, senderIsOwner: isAutonomous ? undefined : senderIsOwnerFor(platformOpts?.platform, platformOpts?.senderIsOwner), ...(hold ? { noIngest: true } : {}), ...(noMemory ? { memory: 'none' } : {}), ...(rollingHistory ? { assembled: true } : {}), ...(claudeRolling ? { ingested: true } : {}) };
+      if (activeProvider() !== 'claude' || fallbackReady()) (options as any).sanctum = { threadId, turnId: memoryKey, userContent: content, contextBlock, autonomous: isAutonomous, senderIsOwner: isAutonomous ? undefined : senderIsOwnerFor(platformOpts?.platform, platformOpts?.senderIsOwner), ...(hold ? { noIngest: true } : {}), ...(noMemory ? { memory: 'none' } : {}), ...(rollingHistory ? { assembled: true } : {}), ...(claudeRolling ? { ingested: true } : {}) };
       // One call site for every brain: the router picks the primary harness or the fallback and moves a turn that failed before
       // it began (signed out, out of credit, rate limited, offline, binary missing, hung) to the other. See providers/router.ts.
       const result = routedQuery({ prompt: enrichedPrompt, options }, { onEvent: (e) => this.announceBrain(threadId, e) });
@@ -1511,12 +1515,12 @@ export class AgentService {
       // reply. Neither blocks or fails the turn. (Codex does the same in its adapter.)
       const ingestOk = !noMemory && (hold ? hold.ingest : true);
       if (claudeRolling && fullResponse) {
-        if (!isAutonomous && ingestOk) void ingestTurn({ threadId, user: hold ? hold.userText : content, assistant: fullResponse });
+        if (!isAutonomous && ingestOk) void ingestTurn({ threadId, messageId: memoryKey, user: hold ? hold.userText : content, assistant: fullResponse });
         if (!noMemory) try { void Promise.resolve(getRolling().maybeCompact(threadId)).catch(() => {}); } catch { /* ignore */ }
       } else if (hold && ingestOk && fullResponse && !isAutonomous && activeProvider() !== 'claude') {
         // Codex and dsh ingest inside their adapters; a held turn told them not to, so it is done here.
         // Claude with rolling off ingests nothing on the web path, so a held turn does not either.
-        void ingestTurn({ threadId, user: hold.userText, assistant: fullResponse });
+        void ingestTurn({ threadId, messageId: memoryKey, user: hold.userText, assistant: fullResponse });
       }
 
       // End stream (a held reply was never streamed: it arrives as one message)

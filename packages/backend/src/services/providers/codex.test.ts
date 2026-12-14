@@ -332,7 +332,7 @@ describe('codex adapter', () => {
   });
 
   describe('rolling mode', () => {
-    const sanctumOpts = (extra: any = {}) => ({ sanctum: { threadId: 'T1', userContent: 'raw hello' }, ...extra }) as any;
+    const sanctumOpts = (extra: any = {}) => ({ sanctum: { threadId: 'T1', turnId: 'M1', userContent: 'raw hello' }, ...extra }) as any;
     const t = (id: string, role: string, content: string) => ({ id, role, content, at: '2026-01-01T00:00:00Z' });
 
     beforeEach(() => {
@@ -403,7 +403,7 @@ describe('codex adapter', () => {
     it('recalls with the raw user content and ingests the finished turn once', async () => {
       await drain(codexQuery({ prompt: 'ENRICHED raw hello', options: sanctumOpts() }));
       expect(h.recallCalls).toEqual(['raw hello']);
-      expect(h.ingestCalls).toEqual([{ threadId: 'T1', user: 'raw hello', assistant: 'Blessed be, friend.' }]);
+      expect(h.ingestCalls).toEqual([{ threadId: 'T1', messageId: 'M1', user: 'raw hello', assistant: 'Blessed be, friend.' }]); // keyed on the persisted message id
     });
 
     it('asks the Mind for per-message recall with the raw content and seats it after Revien memory, before the summary', async () => {

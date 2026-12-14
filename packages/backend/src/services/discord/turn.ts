@@ -17,6 +17,8 @@ export interface GatedTurnOptions {
   /** Owner attachments (saved files) for the turn's filepath note; the rewrite carries the same ones. */
   images?: AgentImageInput[];
   threadMeta: { name: string; type: 'daily' | 'named' };
+  /** The persisted id of the person's message (memory keys the turn on it). */
+  sourceId?: string;
   platformContext: string;
   lane: Lane;
   /** Send through the gated path. */
@@ -39,6 +41,7 @@ export async function runGatedTurn(o: GatedTurnOptions): Promise<RetryOutcome> {
         platform: 'discord',
         platformContext: o.platformContext,
         senderIsOwner: o.lane === 'owner',
+        ...(o.sourceId ? { sourceId: o.sourceId } : {}),
         ...(o.images && o.images.length ? { images: o.images } : {}),
         hold: {
           userText: o.content,
