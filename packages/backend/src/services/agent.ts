@@ -6,6 +6,7 @@ import { getRolling, rollingEnabledForActiveProvider } from './rolling-context.j
 import { assembleRollingHistory, conversationBlock } from './rolling-history.js';
 import { getInternalToken } from '../middleware/internal-token.js';
 import { recallForPrompt, ingestTurn, MEMORY_HEADER } from './revien.js';
+import { deliveredLibrarySkills } from './skill-library.js';
 import type { McpServerInfo, EffortLevel } from '@sanctum/shared';
 import { getFile } from './files.js';
 import { createMessage, updateThreadSession, getThread, updateThreadActivity, createSessionRecord, endSessionRecord, setConfig, getConfig } from './db.js';
@@ -836,7 +837,7 @@ export class AgentService {
       // Claude's auto-memory follows agent.harness_memory (default off), so it
       // never fights Revien or the person's own memory system for the same job.
       // The plugin is an app-owned copy of the home's skills and commands, never the home's own .claude (home-plugin.ts).
-      ...homeRunOptions(st().agentCwd, cfg.server.db_path, cfg.agent),
+      ...homeRunOptions(st().agentCwd, cfg.server.db_path, cfg.agent, deliveredLibrarySkills(cfg)),
 
       includePartialMessages: true,
       // Thinking display is driven by the PER-THREAD setting (thread.show_thinking).

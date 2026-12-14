@@ -206,6 +206,16 @@ switch (cmd) {
     break;
   }
 
+  // res skills | propose <name> [note] | adopt <name> | drop <name>   the skill library (docs/SKILLS.md); answers 404 while it is off
+  case 'skills': {
+    const [verb, name, ...note] = args;
+    if (!verb || verb === 'list') { await get('skill-library'); break; }
+    if (['propose', 'adopt', 'drop'].includes(verb) && name) { await post(`skill-library/${verb}`, { name, ...(note.length ? { note: note.join(' ') } : {}) }); break; }
+    console.log('Usage: res skills [list] | res skills propose <name> [why] | res skills adopt <name> | res skills drop <name>');
+    process.exitCode = 1;
+    break;
+  }
+
   // res identity status                      read-only: is what is on disk what the person ratified? (state, what is waiting, by whom)
   case 'identity': {
     if (args[0] === 'status' || !args[0]) { await get('identity/status'); break; }

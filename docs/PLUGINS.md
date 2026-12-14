@@ -924,4 +924,4 @@ desires, appraisal. It owns none of the heartbeat. Nothing waits for it.
   ingest path hand off to the mind process, or does the mind own ingest outright?
 - Approvals setting: one switch per install, or per thread?
 - Watchdog alerts: web push, Telegram, or a system line in the daily thread?
-- Tier-1 skills location, given it must sit outside the companion home.
+- Tier-1 skills location: decided. `data/skill-library/core/`, beside the install's database, outside every home (docs/SKILLS.md).

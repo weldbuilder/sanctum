@@ -188,6 +188,9 @@
       "recall_limit": 6,
       "timeout_ms": 2500
     },
+    "skills": {
+      "library": false
+    },
     "updates": {
       "check": true,
       "repo": "weldbuilder/sanctum",
@@ -385,6 +388,9 @@
       "url": "http://127.0.0.1:7437",
       "recall_limit": 6,
       "timeout_ms": 2500
+    },
+    "skills": {
+      "library": false
     },
     "updates": {
       "check": true,

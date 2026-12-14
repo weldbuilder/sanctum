@@ -434,6 +434,7 @@ by `tenancy/config.ts`); the code, the wizard and this list all read it, and a t
 | `media.*` | inline media settings (the gif rating; GIPHY_API_KEY is the tenant's own .env) |
 | `skins`, `appearance` | skins and appearance |
 | `plugins.enabled`, `plugins.trust` | which plugins are on and who manages them |
+| `skills` | the skill library switch (the library itself is the house's, one for every companion) |
 | `command_center.*`, `handoff.*`, `outlook.*` | Command Center, handoff and outlook settings |
 | `discord.*`, `telegram.*` | channel switches and limits (the bots and their tokens are the tenant's own) |
 | `(any other key)` | a key this table does not name is inherited, unless its name looks like a secret (the last row below) |

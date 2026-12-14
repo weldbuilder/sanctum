@@ -214,6 +214,10 @@ export interface SanctumConfig {
     recall_limit: number;
     timeout_ms: number;
   };
+  // The skill library (docs/SKILLS.md): core and shared skills kept beside the companion's own. Off until it is finished.
+  skills?: {
+    library: boolean;
+  };
   // Newer-version notice. One request to GitHub for the project's package.json,
   // at most every six hours. `npm run update` reads the same two keys.
   updates: {
@@ -612,6 +616,9 @@ const DEFAULTS: SanctumConfig = {
     url: 'http://127.0.0.1:7437',
     recall_limit: 6,
     timeout_ms: 2500,
+  },
+  skills: {
+    library: false,
   },
   updates: {
     check: true,

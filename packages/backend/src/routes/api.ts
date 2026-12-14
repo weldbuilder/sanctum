@@ -1,4 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
+import { companionId, libraryRoot, skillsFor } from '../services/skill-library.js';
 import { discordRouter } from './discord.js';
 import { deriveCanvasTitle } from '../services/canvas-title.js';
 import type { DiscordService } from '../services/discord/index.js';
@@ -4214,6 +4215,9 @@ router.get('/skills', (req, res) => {
     const agentCwd = config.agent.cwd;
     const skillsDir = join(agentCwd, '.claude', 'skills');
     if (!insideCurrentTenant(skillsDir)) { res.status(403).json({ error: 'outside the tenant folder' }); return; }
+    // With the skill library on: every tier this companion sees, each with its tier (and version and author for library skills).
+    const library = libraryRoot(config);
+    if (library) { res.json({ skills: skillsFor(library, companionId(), skillsDir).map(({ dir: _dir, ...s }) => s) }); return; }
 
     if (!existsSync(skillsDir)) {
       res.json({ skills: [] });

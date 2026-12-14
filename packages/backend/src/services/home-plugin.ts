@@ -107,9 +107,16 @@ function readOne(path: string, rel: string, w: Walk): void {
   } finally { closeSync(fd); }
 }
 
+/** One skill folder as the copy holds it: regular files only, Markdown neutralised, under `<name>/`. The skill library reads through this too. */
+export function readSkillFolder(dir: string, name: string): { files: Walk['files']; skipped: string[] } {
+  const w: Walk = { entries: 0, bytes: 0, files: [], skipped: [] };
+  walk(dir, name, w);
+  return { files: w.files, skipped: w.skipped };
+}
+
 /** Rebuild <dataDir>/home-plugin/.claude from `home`'s .claude/skills and .claude/commands and return its path, or null when the home has none (an old copy is
  *  removed). Names, once per process, what the home's .claude holds that is now ignored, and anything a cap left out. */
-export function buildHomePlugin(home: string, dataDir: string): string | null {
+export function buildHomePlugin(home: string, dataDir: string, library: Array<{ name: string; dir: string }> = []): string | null {
   const src = join(home, '.claude');
   const root = join(dataDir, 'home-plugin');
   const out = join(root, '.claude');
@@ -117,6 +124,12 @@ export function buildHomePlugin(home: string, dataDir: string): string | null {
   let top: Dirent[] = [];
   try { if (lstatSync(src).isDirectory()) top = ownReadDir(src, { withFileTypes: true }) as Dirent[]; } catch { /* no .claude */ }
   for (const e of top) if ((e.name === 'skills' || e.name === 'commands') && e.isDirectory()) walk(join(src, e.name), e.name, w);
+  // Library skills (skill-library.ts) the companion sees, already in tier order; a home skill of the same name gives way to them.
+  if (library.length) {
+    const taken = new Set(library.map((s) => `skills/${s.name}/`));
+    w.files = w.files.filter((f) => ![...taken].some((t) => f.rel.startsWith(t)));
+    for (const s of library) walk(s.dir, `skills/${s.name}`, w);
+  }
 
   const ignored = ignoredInHomeClaude(top.map((e) => e.name));
   if (ignored.length) warnOnce(`[home-plugin] ${src} holds ${ignored.join(', ')}: ignored. A Claude run gets only skills/ and commands/ from there, as text (UPGRADE.md).`);
@@ -143,14 +156,14 @@ export function buildHomePlugin(home: string, dataDir: string): string | null {
 /** The part of a Claude run's options that decides what the CLI takes from the home. Inline shell in skills and commands is switched off by the CLI's own
  *  setting as well, and so are its git instructions and the git status it gathers at session start (read from the merged settings, which `settings`
  *  joins as the flag layer; child-env.ts sets the matching variable). A failed build runs the turn with no plugin, never the home's. */
-export function homeRunOptions(agentCwd: string, dbPath: string, agent: { auto_compact?: boolean; harness_memory?: boolean }): Pick<Options, 'plugins' | 'settings'> {
+export function homeRunOptions(agentCwd: string, dbPath: string, agent: { auto_compact?: boolean; harness_memory?: boolean }, library: Array<{ name: string; dir: string }> = []): Pick<Options, 'plugins' | 'settings'> {
   let path: string | null = null;
   try {
     const dataDir = dirname(resolve(dbPath));
     // An in-memory database (tests) has no data folder; a data folder the companion can write without a gate would make the copy its own again.
     if (dbPath === ':memory:') { /* no plugin */ }
     else if (fileWriteCapability(join(dataDir, 'home-plugin'), { agentCwd, installDir: PROJECT_ROOT }) === null) warnOnce(`[home-plugin] ${dataDir} is inside the companion's home, where it writes without a gate; Claude runs get no skills or commands until the data folder is moved out (docs/CONFIGURATION.md).`);
-    else path = buildHomePlugin(agentCwd, dataDir);
+    else path = buildHomePlugin(agentCwd, dataDir, library);
   } catch (e) { console.warn(`[home-plugin] could not build the skills copy; this run has no skills: ${(e as Error).message}`); }
   return {
     settings: { autoCompactEnabled: !!agent.auto_compact, autoMemoryEnabled: !!agent.harness_memory, disableSkillShellExecution: true, includeGitInstructions: false },

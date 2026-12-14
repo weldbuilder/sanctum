@@ -160,6 +160,13 @@ export function toolHelpSections(o: ToolHelpOptions): Record<ToolTopic, string[]
       `  ${SC} identity status          (read-only: ok | pending | unratified | unavailable | legacy (no identity/ folder: identity is CLAUDE.md), what is waiting, and who changed it)`,
       '  While a change waits, every run uses the ratified version. You cannot ratify; the person does, in Settings → You & them.',
     ],
+    skills: [
+      'SKILLS (the skill library, when the person has it on): core skills the person wrote, shared skills you adopted, then your own .claude/skills.',
+      `  ${SC} skills                       what you see, tier by tier, with versions and authors (a name a higher tier holds shadows yours)`,
+      `  ${SC} skills propose <name> [why]  offer one of your own skills to the shared tier; nothing is shared until the person approves`,
+      `  ${SC} skills adopt <name> | drop <name>   start or stop using a shared skill`,
+      '  A skill is text: it grants no permission, credential or memory access.',
+    ],
     browser: o.browser ? [
       'BROWSER (tools from the `browser` MCP server, not res; the same browser the person watches in the Browser tab):',
       '  browser_navigate, browser_snapshot, browser_click, browser_type, browser_take_screenshot, browser_tabs, browser_wait_for',

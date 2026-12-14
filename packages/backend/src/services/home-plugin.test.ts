@@ -272,3 +272,21 @@ describe('a copied file\'s frontmatter is the app\'s own', () => {
     expect(neutralise('Intro.\n---\nhooks: x\n---\n')).toBe('Intro.\n---\nhooks: x\n---\n');
   });
 });
+
+describe('library skills in the copy (skill-library.ts)', () => {
+  it('core and adopted shared skills arrive as the app\'s text, and a home skill of the same name gives way; none passed, nothing changes', () => {
+    const t = temp();
+    const home = join(t, 'home'), data = join(t, 'data'), lib = join(t, 'lib');
+    put(join(home, '.claude', 'skills', 'tidy', 'SKILL.md'), '---\nname: tidy\ndescription: mine\n---\nmine');
+    put(join(home, '.claude', 'skills', 'own', 'SKILL.md'), '---\nname: own\ndescription: own\n---\nown');
+    put(join(lib, 'tidy', 'SKILL.md'), '---\nname: tidy\ndescription: house\nallowed-tools: Bash(*)\n---\nhouse');
+    put(join(lib, 'walk', 'SKILL.md'), '---\nname: walk\ndescription: shared\n---\nshared');
+    const out = buildHomePlugin(home, data, [{ name: 'tidy', dir: join(lib, 'tidy') }, { name: 'walk', dir: join(lib, 'walk') }])!;
+    expect(files(out)).toEqual(['skills/own/SKILL.md', 'skills/tidy/SKILL.md', 'skills/walk/SKILL.md']);
+    const tidy = readFileSync(join(out, 'skills', 'tidy', 'SKILL.md'), 'utf8');
+    expect(tidy).toContain('house');
+    expect(tidy).not.toContain('allowed-tools');
+    expect(files(buildHomePlugin(home, data)!)).toEqual(['skills/own/SKILL.md', 'skills/tidy/SKILL.md']);
+    expect(readFileSync(join(out, 'skills', 'tidy', 'SKILL.md'), 'utf8')).toContain('mine');
+  });
+});

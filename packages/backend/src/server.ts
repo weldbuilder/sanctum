@@ -43,6 +43,7 @@ import { appWriteGate } from './middleware/app-write.js';
 import { authMiddleware } from './middleware/auth.js';
 import { createPluginMount } from './services/plugins.js';
 import { identityRouter, identityInternalRouter } from './routes/identity.js';
+import { skillLibraryRouter, skillLibraryInternalRouter } from './routes/skills.js';
 import { startIdentityGate } from './services/identity/notify.js';
 import { setSystemLineRegistry } from './services/system-line.js';
 import { writePluginsEnabled } from './services/plugin-config.js';
@@ -225,6 +226,9 @@ app.use('/plugins/:id/ui', pluginMount.ui);
 // (Tenant mode: the same routers, per tenant: every handler reads the tenant's own config, ledger folder and database.)
 app.use('/api/identity', identityRouter);
 app.use('/api/internal/identity', identityInternalRouter);
+// The skill library (docs/SKILLS.md), the same way: the person's session, or the internal token. 404 while skills.library is off.
+app.use('/api/skill-library', skillLibraryRouter);
+app.use('/api/internal/skill-library', skillLibraryInternalRouter);
 
 // The setup wizard (docs/CONFIGURATION.md, "The setup code"): its own gate, a session once a password exists and the one-time code
 // printed below before one does, so it is mounted ahead of the main router.

@@ -181,6 +181,12 @@ revien:
   recall_limit: 6                 # memories added per message
   timeout_ms: 2500                # give up on recall after this long
 
+# ── Skill library (docs/SKILLS.md) ────────────────────────────────────────────
+# Core skills you write and shared skills companions propose and you approve, kept
+# beside the companion's own. Not finished: off until the settings page lands.
+skills:
+  library: false
+
 # ── Updates ───────────────────────────────────────────────────────────────────
 # The app asks GitHub, at most every six hours, whether a newer version exists
 # and shows a small notice if so. `npm run update` uses the same two keys.

@@ -30,6 +30,7 @@ export const INHERIT_TABLE = Object.freeze([
   { inherit: true, paths: ['media.*'], why: 'inline media settings (the gif rating; GIPHY_API_KEY is the tenant\'s own .env)' },
   { inherit: true, paths: ['skins', 'appearance'], why: 'skins and appearance' },
   { inherit: true, paths: ['plugins.enabled', 'plugins.trust'], why: 'which plugins are on and who manages them' },
+  { inherit: true, paths: ['skills'], why: 'the skill library switch (the library itself is the house\'s, one for every companion)' },
   { inherit: true, paths: ['command_center.*', 'handoff.*', 'outlook.*'], why: 'Command Center, handoff and outlook settings' },
   { inherit: true, paths: ['discord.*', 'telegram.*'], why: 'channel switches and limits (the bots and their tokens are the tenant\'s own)' },
   { inherit: true, paths: ['(any other key)'], why: 'a key this table does not name is inherited, unless its name looks like a secret (the last row below)' },
