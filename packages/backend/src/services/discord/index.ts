@@ -38,7 +38,9 @@ import { announceMissingWords } from './upgrade.js';
 import { exclusionSource } from './intake.js';
 import { publicHarnessSupported } from './harness.js';
 import type { MessageBatch } from './types.js';
-import type { AgentService } from '../agent.js';
+import type { AgentService, AgentImageInput } from '../agent.js';
+import type { Message } from '@sanctum/shared';
+import { registerRedelivery } from '../external/turn.js';
 import { postSystemLine } from '../system-line.js';
 import { noteDiscordSendOk } from './failure-alert.js';
 import { createMessage, createThread, getThread, ensureDailyThread, getConfig, setConfig, updateThreadActivity, countThreadsWithPrefix } from '../db.js';
@@ -634,6 +636,7 @@ export class DiscordService {
         threadMeta: { name: threadName, type: 'named' },
         platformContext,
         lane,
+        messageId: incomingMsg.id,
         deliver: (text) => sendGated({ kind: 'reply', message: lastMessage }, text, lane),
         onBlock: (info) => {
           console.log(`[Discord] Reply withheld in ${channelId} (lane=${lane}, attempt ${info.attempt}${info.willRetry ? ', retrying once' : ', no more tries'})`);
@@ -791,6 +794,26 @@ export class DiscordService {
   }
 
   /** A short system line in the owner's thread. Entry names only, never what a reply said. */
+  /** An owner message the external runtime could not take at the time, sent again under its own id through the gate. */
+  private async redeliver(m: Message, images?: AgentImageInput[]): Promise<void> {
+    const meta = (m.metadata ?? {}) as { discordLane?: string; discordChannelId?: string };
+    if (meta.discordLane !== 'owner' || !meta.discordChannelId) return; // only the owner's conversation is resent
+    const channel = await this.client.channels.fetch(meta.discordChannelId).catch(() => null);
+    if (!channel || !('send' in channel)) return;
+    await runGatedTurn({
+      agent: this.agentService,
+      threadId: m.thread_id,
+      content: m.content,
+      ...(images?.length ? { images } : {}),
+      threadMeta: { name: getThread(m.thread_id)?.name ?? 'Discord', type: 'named' },
+      platformContext: '=== PLATFORM: DISCORD ===\nA message that could not be delivered earlier, sent again now.',
+      lane: 'owner',
+      messageId: m.id,
+      deliver: (text) => sendGated({ kind: 'channel', channel: channel as TextChannel }, text, 'owner'),
+      onBlock: (info) => this.postOwnerNotice(m.thread_id, withheldNotice(info)),
+    });
+  }
+
   private postOwnerNotice(threadId: string, text: string): void {
     // kind: withheld keeps it out of the model's history (rolling-context.ts), where it would read as the person's words.
     this.postSystemLine(threadId, text, { discordWithheld: true, kind: 'withheld' });
@@ -1193,6 +1216,8 @@ export class DiscordService {
       await this.client.login(token);
       if (gen !== this.generation) { this.client.destroy(); return; } // stop() came while logging in
       this.started = true;
+      // The external provider resends an owner message it could not deliver; the reply goes back to its channel.
+      registerRedelivery('discord', (m, images) => this.redeliver(m, images));
       await this.restoreQueues(gen);
       if (gen !== this.generation) return; // stop() came during the restore: no timer, no batch
 

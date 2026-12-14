@@ -58,7 +58,7 @@ import googleRoutes from './routes/google-routes.js';
 import { startOutlookPoller, stopOutlookPoller } from './services/outlook.js';
 import { startOutlookAuthor, stopOutlookAuthor } from './services/outlook-author.js';
 import { startHandoffSchedule, stopHandoffSchedule } from './services/handoff.js';
-import { startExternalProvider } from './services/external/turn.js';
+import { startExternalProvider, stopExternalProvider } from './services/external/turn.js';
 import { MindWatchdog, setMindWatchdog } from './services/mind-watchdog.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
 import { parseTenantsBlock } from './tenancy/config.js';
@@ -499,7 +499,7 @@ async function gracefulStop(signal: string): Promise<void> {
   orchestrator?.stop(); // (null in tenant mode)
   mindWatchdog?.stop();
   if (tenantRuntimes) await stopTenantServices(tenantRuntimes.values()); // each tenant's orchestrator, watchdog and timers, then its database below
-  if (!TENANT_MODE) { stopOutlookPoller(); stopOutlookAuthor(); stopHandoffSchedule(); } // (tenant mode: per tenant, in stopTenantServices)
+  if (!TENANT_MODE) { stopOutlookPoller(); stopOutlookAuthor(); stopHandoffSchedule(); stopExternalProvider(); } // (tenant mode: per tenant, in stopTenantServices)
   if (discordService) await discordService.stop();
   if (telegramService) await telegramService.stop();
   wss.clients.forEach(ws => ws.close());

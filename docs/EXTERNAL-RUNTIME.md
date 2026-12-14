@@ -71,7 +71,8 @@ interface Thread { id: string; title: string; createdAt: string; updatedAt: stri
 interface Message {
   id: string; role: 'person' | 'companion' | 'system';
   text: string; createdAt: string;
-  turnId?: string;          // a person's message: the turn it started; a companion reply: the turn that wrote it
+  turnId?: string;          // a person's message: the id Sanctum sent it under (its turnId, or its inputId when it
+                            // steered a turn: one id space); a companion reply: the turn that wrote it
   partial?: boolean;        // a reply that was cancelled or cut short
   files?: { ref: string; name: string; mime: string }[];
 }
@@ -105,10 +106,14 @@ Sanctum uploads before the turn and sends only the `ref`. The runtime never fetc
     "sender": "person" | "system",
     "channel": "app" | "phone" | "discord" | "telegram" | "voice" | "api",
     "sentAt": "ISO-8601 with offset",
-    "timezone": "IANA name"
+    "timezone": "IANA name",
+    "tone": { "calm": 0.8 }
   }
 }
 ```
+
+`tone` is optional: the voice tone measured on a spoken message (name → strength, 0–1). It is data, never
+words added to the input, and it is kept on the message, so a resend carries the same tone.
 
 → `202 { "turnId": "...", "status": "accepted" | "queued" }`
 
@@ -133,12 +138,16 @@ turn whose acceptance is uncertain to another brain.
 | `tool.started` | `{ callId, name, detail?, input? }` |
 | `tool.finished` | `{ callId, ok, detail?, output? }` |
 | `input.delivered` | `{ inputId }` (see Steering) |
-| `usage` | `{ inputTokens?, outputTokens?, contextTokens?, contextLimit? }` |
+| `usage` | `{ inputTokens?, outputTokens?, contextTokens?, contextLimit? }`: optional; see below |
 | `turn.completed` | `{ text }`: the whole final reply |
 | `turn.failed` | `{ code, message, retryable, text? }`: `text` is the partial reply, if any |
 
 Exactly one of `turn.completed` / `turn.failed` ends a stream. A turn that was already finished replays
 its terminal event and closes.
+
+**Usage.** When the runtime sends `usage`, Sanctum shows `contextTokens / contextLimit` on its context meter
+and logs `inputTokens` / `outputTokens` in its usage log under the model named in `turn.started`. A runtime
+that sends none shows no meter and logs nothing; Sanctum never estimates it.
 
 **Tool privacy.** `callId` is stable for the life of the call and pairs `started` with `finished`.
 `detail` is a short line for people ("Read notes.md", "3 tests passed"). `input` and `output` are optional
@@ -159,13 +168,21 @@ partial reply, marked as stopped. The runtime keeps it in history with `partial:
 
 ### Steering (`steer`)
 
-`POST /v1/turns/{turnId}/input` `{ "inputId": "client uuid", "input": [...same items as a turn...] }`
-→ `202 { "inputId": "...", "status": "queued" }`
+`POST /v1/turns/{turnId}/input` `{ "inputId": "client uuid", "input": [...same items as a turn...], "envelope": {...} }`
+→ `202 { "inputId": "...", "status": "queued" | "delivered" }`
 
-The runtime emits `input.delivered { inputId }` on the turn's stream when the model actually receives it.
-If the turn ends first, the runtime carries the input into the next turn itself; Sanctum does not send it
-again. Without `steer`, Sanctum holds a message sent during a turn and starts a new turn with it once the
-active turn ends.
+- `inputId` and `turnId` share **one id space**: Sanctum uses the person's message id for whichever it
+  sends. A repeated `inputId` is the same input: the same answer (its current status), never a second
+  delivery.
+- The runtime emits `input.delivered { inputId }` on the turn's stream when the model actually receives it,
+  and on `/v1/events` too (a surface that is not watching the stream still sees it). Sanctum shows the
+  message as queued until then, delivered after, on every surface.
+- Taken (`202`) but the turn ends before delivery: the runtime carries the input into the next turn itself.
+  Sanctum does not send it again.
+- Not taken because the turn is already over: `409 { code: "turn_ended" }`. Sanctum then starts a turn
+  with it under the same id.
+- Sanctum steers only a message from the same surface into the same thread as the running turn. Without
+  `steer`, it holds a message sent during a turn and starts a new turn with it once the active turn ends.
 
 ## Runtime events (`events`)
 
@@ -175,7 +192,18 @@ active turn ends.
 |---|---|---|
 | `message` | `{ threadId, message: Message, notify: boolean }` | Adds it to the thread; pushes only if `notify` |
 | `thread.updated` | Thread | Refreshes the cached thread |
+| `input.delivered` | `{ inputId }` | Marks the steered message delivered |
 | `health` | the health body | Updates the connection light |
+| `sync.required` | `{}` | Re-reads threads and messages through `/v1/threads` |
+
+- **Ids and reconnection.** Every event has an `id:`. Sanctum stores the last id it handled (a restart
+  resumes too) and reconnects with `Last-Event-ID`, backing off from 1 s to 60 s. The runtime replays what
+  came after that id. If it no longer can, it sends `sync.required` (with the current id) first.
+- **Deduplication.** Sanctum adds a message only once: by its `id`, by the id a person's message was sent
+  under, and by the `turnId` of a reply. A reply to the turn Sanctum is streaming is left to that stream.
+  A replay is therefore harmless.
+- **Every surface.** What arrives here reaches every open app window and phone at once, as the stream does.
+  After a reconnect Sanctum also syncs `/v1/threads`, so a gap is filled from history.
 
 Quiet hours live in the runtime: it keeps working and sends `notify: false`. Sanctum keeps no second
 quiet-hours clock. Further event names are reserved for the capability groups below.
@@ -193,7 +221,9 @@ Required for any runtime that lists `workshop` or `autonomy`.
 
 - Sanctum's own fallback brain is **off** for `external` by default. A message that cannot be sent is kept
   in the thread, marked unsent, with its `turnId`. When the runtime answers again Sanctum resends it
-  under the same `turnId`.
+  under the same `turnId`, with the same attachments and tone, from the surface it came from: the app,
+  or the owner's own Telegram or Discord conversation (only while that surface is running; the reply goes
+  back there). Public Discord messages are never resent.
 - A fallback for `external` is used only when the owner turns it on explicitly. Its replies are marked as
   fallback replies, and they are reconciled into the runtime's history through an import endpoint that is
   not part of v1. Until that endpoint is agreed, Sanctum offers no fallback on `external`.
@@ -210,10 +240,19 @@ agent:
     preview: true                        # required while the provider is in preview
     url: "http://127.0.0.1:7600"
     token_env: "SANCTUM_RUNTIME_TOKEN"   # the token itself goes in .env
+    call_timeout_seconds: 60             # a call (not a stream) that takes longer counts as unreachable
+    cancel_grace_seconds: 10             # how long a stop waits for `cancelled` before closing the stream
+    display_search: false                # index the display copy for the app's own search (never memory)
 ```
 
-Without `preview: true`, `provider: external` is refused at load with a sentence and the app runs on
-Claude. Existing installs see no change.
+**Fails closed.** When `external` is chosen and its configuration is wrong (no `preview: true`, no or a
+malformed `url`, the token variable not set), Sanctum stays on `external`: it logs the reason at start,
+and a message sent is kept, marked unsent, with a `config_error` line in the thread naming what to fix.
+It goes once that is fixed and the app restarts. Sanctum never switches to Claude or another brain on
+its own. Existing installs (any other provider) see no change.
+
+**Display search.** `display_search` builds the app's own search index over the display copy. It is off
+by default and is never memory: no message on `external` is handed to Sanctum's memory or recall.
 
 ## Decisions
 

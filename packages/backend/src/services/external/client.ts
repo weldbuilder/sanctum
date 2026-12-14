@@ -5,7 +5,6 @@ import { getSanctumConfig } from '../../config.js';
 import { envFor, tenantLocal } from '../../tenancy/context.js';
 
 export const API_MAJOR = '1';
-const CALL_TIMEOUT_MS = 60_000;
 
 /** A runtime error with the contract's error body, or a network failure (`status` 0). */
 export class RuntimeError extends Error {
@@ -26,22 +25,36 @@ export type InputItem = { type: 'text'; text: string } | { type: 'file'; ref: st
 export interface Page<T> { items: T[]; nextCursor: string | null }
 export interface StreamEvent { event: string; id?: string; data: any }
 
-function settings(): { url: string; token: string } {
+function settings(): { url: string; token: string; tokenEnv: string; timeoutMs: number } {
   const ext = getSanctumConfig().agent.external;
-  const token = envFor('the external runtime token')[ext?.token_env || 'SANCTUM_RUNTIME_TOKEN'] ?? '';
-  return { url: (ext?.url ?? '').replace(/\/+$/, ''), token };
+  const tokenEnv = ext?.token_env || 'SANCTUM_RUNTIME_TOKEN';
+  const token = envFor('the external runtime token')[tokenEnv] ?? '';
+  return { url: (ext?.url ?? '').replace(/\/+$/, ''), token, tokenEnv, timeoutMs: (ext?.call_timeout_seconds || 60) * 1000 };
+}
+
+/** What is wrong with an external provider that was chosen, or null. The provider fails closed on it: no turn runs anywhere. */
+export function configError(): string | null {
+  const ext = getSanctumConfig().agent.external;
+  const { url, token, tokenEnv } = settings();
+  if (ext?.preview !== true) return 'agent.external.preview is not true: the external provider is in preview and must be turned on explicitly';
+  if (!url) return 'agent.external.url is empty';
+  if (!/^https?:\/\//.test(url)) return `agent.external.url must start with http:// or https:// (it is "${url}")`;
+  if (!token) return `${tokenEnv} is not set in .env`;
+  return null;
 }
 
 async function call(path: string, init: RequestInit & { auth?: boolean } = {}): Promise<Response> {
-  const { url, token } = settings();
+  const bad = configError();
+  if (bad) throw new RuntimeError(0, 'config_error', bad, false);
+  const { url, token, timeoutMs } = settings();
   const headers = new Headers(init.headers);
   headers.set('Sanctum-Api', API_MAJOR);
   if (init.auth !== false) headers.set('Authorization', `Bearer ${token}`);
   if (typeof init.body === 'string') headers.set('Content-Type', 'application/json');
   let res: Response;
   try {
-    // A call that never answers would hold the turn queue: every call but a stream (which a stop ends) gives up after a minute.
-    res = await fetch(url + path, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(CALL_TIMEOUT_MS) });
+    // A call that never answers would hold the turn queue: every call but a stream (which a stop ends) gives up (call_timeout_seconds).
+    res = await fetch(url + path, { ...init, headers, signal: init.signal ?? AbortSignal.timeout(timeoutMs) });
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') throw err;
     throw new RuntimeError(0, 'unreachable', `the runtime at ${url} did not answer (${(err as Error)?.message ?? err})`, true);
@@ -107,14 +120,24 @@ export async function uploadAttachment(path: string, name: string, mime: string)
 
 // ── Turns ──────────────────────────────────────────────────────────────────
 
-export const startTurn = (threadId: string, body: { turnId: string; kind: 'chat' | 'wake'; input: InputItem[]; envelope: Record<string, string> }) =>
+export const startTurn = (threadId: string, body: { turnId: string; kind: 'chat' | 'wake'; input: InputItem[]; envelope: Record<string, unknown> }) =>
   json<{ turnId: string; status: string }>(`/v1/threads/${encodeURIComponent(threadId)}/turns`, { method: 'POST', body: JSON.stringify(body) });
+
+/** Steering (`steer`): `inputId` is in the same id space as turn ids, so a repeat is the same input. */
+export const steerTurn = (turnId: string, body: { inputId: string; input: InputItem[]; envelope: Record<string, unknown> }) =>
+  json<{ inputId: string; status: 'queued' | 'delivered' }>(`/v1/turns/${encodeURIComponent(turnId)}/input`, { method: 'POST', body: JSON.stringify(body) });
 
 export const cancelTurn = (turnId: string) => call(`/v1/turns/${encodeURIComponent(turnId)}/cancel`, { method: 'POST' }).then(() => undefined);
 
 /** The turn's events as they arrive. Ends when the server closes the stream; throws on a dropped connection. */
 export async function* streamTurn(turnId: string, signal: AbortSignal, lastEventId?: string): AsyncGenerator<StreamEvent> {
   const res = await call(`/v1/turns/${encodeURIComponent(turnId)}/stream`, { signal, headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {} });
+  yield* readSse(res.body!);
+}
+
+/** The runtime's own events (`events`), from just after `lastEventId` when given. */
+export async function* streamEvents(signal: AbortSignal, lastEventId?: string): AsyncGenerator<StreamEvent> {
+  const res = await call('/v1/events', { signal, headers: lastEventId ? { 'Last-Event-ID': lastEventId } : {} });
   yield* readSse(res.body!);
 }
 

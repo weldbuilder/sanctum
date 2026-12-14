@@ -11,7 +11,9 @@ import { getTelegramConfig } from './config.js';
 import { TelegramDebouncer } from './debouncer.js';
 import type { TelegramBatch, TelegramQueuedMessage } from './debouncer.js';
 import { splitResponse, getTelegramThreadId } from './utils.js';
-import type { AgentService } from '../agent.js';
+import type { AgentService, AgentImageInput } from '../agent.js';
+import type { Message } from '@sanctum/shared';
+import { registerRedelivery } from '../external/turn.js';
 import type { VoiceService } from '../voice.js';
 import { createMessage, createThread, getThread, getMostRecentActiveThread, updateThreadActivity, setConfig } from '../db.js';
 import { getBotToken } from '../bot-token.js';
@@ -439,7 +441,7 @@ export class TelegramService {
       threadId,
       content,
       { name: threadName, type: 'named' },
-      { platform: 'telegram', platformContext },
+      { platform: 'telegram', platformContext, messageId: incomingMsg.id },
     );
 
     if (!response || response.trim() === '' || response === '[No response]') {
@@ -467,6 +469,14 @@ export class TelegramService {
     }
 
     console.log(`[Telegram] Sent ${chunks.length} text chunk(s)`);
+  }
+
+  /** An owner message the external runtime could not take at the time, sent again under its own id; the reply goes to the owner. */
+  async redeliver(m: Message, images?: AgentImageInput[]): Promise<void> {
+    const thread = getThread(m.thread_id);
+    if (!thread) return;
+    const reply = await this.agentService.processMessage(thread.id, m.content, { name: thread.name, type: thread.type }, { platform: 'telegram', messageId: m.id, ...(images?.length ? { images } : {}) });
+    if (reply.trim()) for (const chunk of splitResponse(reply)) await this.sendToOwner(chunk);
   }
 
   /**
@@ -709,6 +719,8 @@ export class TelegramService {
       });
 
       this.started = true;
+      // The external provider resends a message it could not deliver; its reply comes back here.
+      registerRedelivery('telegram', (m, images) => this.redeliver(m, images));
 
       // Health check every 5 minutes
       this.healthCheckInterval = setInterval(bindCurrentTenant(() => {

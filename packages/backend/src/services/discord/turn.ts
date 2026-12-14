@@ -22,6 +22,8 @@ export interface GatedTurnOptions {
   /** Send through the gated path. */
   deliver: (text: string) => Promise<SendResult>;
   onBlock: (info: BlockInfo) => void | Promise<void>;
+  /** The stored message this turn answers: the external provider's turn id, sent on the first attempt only (a rewrite is a new turn). */
+  messageId?: string;
 }
 
 export async function runGatedTurn(o: GatedTurnOptions): Promise<RetryOutcome> {
@@ -40,6 +42,7 @@ export async function runGatedTurn(o: GatedTurnOptions): Promise<RetryOutcome> {
         platformContext: o.platformContext,
         senderIsOwner: o.lane === 'owner',
         ...(o.images && o.images.length ? { images: o.images } : {}),
+        ...(o.messageId && !note ? { messageId: o.messageId } : {}),
         hold: {
           userText: o.content,
           // Nothing public enters memory.

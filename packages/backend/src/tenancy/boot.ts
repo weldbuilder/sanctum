@@ -22,7 +22,7 @@ import { MindWatchdog, getMindWatchdog, setMindWatchdog } from '../services/mind
 import { startOutlookPoller, stopOutlookPoller } from '../services/outlook.js';
 import { startOutlookAuthor, stopOutlookAuthor } from '../services/outlook-author.js';
 import { startHandoffSchedule, stopHandoffSchedule } from '../services/handoff.js';
-import { startExternalProvider } from '../services/external/turn.js';
+import { startExternalProvider, stopExternalProvider } from '../services/external/turn.js';
 import { announceSetupCode, setTenantAnnounceTap } from '../services/setup-code.js';
 import { registerChannelTenants, startTenantChannels, stopTenantChannels } from './channels.js';
 import { parkDuplicateRevien } from './revien.js';
@@ -314,7 +314,7 @@ export function stopTenantServices(runtimes: Iterable<TenantRuntime>): Promise<u
       for (const stop of [
         () => (rt.services.orchestrator as Orchestrator | undefined)?.stop(),
         () => getMindWatchdog().stop(),
-        stopOutlookPoller, stopOutlookAuthor, stopHandoffSchedule,
+        stopOutlookPoller, stopOutlookAuthor, stopHandoffSchedule, stopExternalProvider,
       ]) { try { stop(); } catch { /* one stopper failing must not keep the others, or the exit, waiting */ } }
     });
     channels.push(stopTenantChannels(rt));

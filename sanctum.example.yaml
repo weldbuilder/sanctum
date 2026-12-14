@@ -91,9 +91,12 @@ agent:
   provider: "codex"               # "claude" | "codex" | "dsh" | "external"  (env: AGENT_PROVIDER). This template sets "codex"; with no value the built-in default is "claude".
   # An independently running companion runtime (preview; see docs/EXTERNAL-RUNTIME.md). Used only when provider is "external".
   # external:
-  #   preview: true               # required while in preview; without it "external" runs Claude
+  #   preview: true               # required while in preview; without it "external" fails closed (messages wait, never Claude)
   #   url: "http://127.0.0.1:7600"
   #   token_env: "SANCTUM_RUNTIME_TOKEN"  # the env var in .env that holds the runtime's token (never the token itself)
+  #   call_timeout_seconds: 60    # a runtime call that takes longer counts as unreachable
+  #   cancel_grace_seconds: 10    # how long Stop waits for the runtime to confirm before closing the stream
+  #   display_search: false       # index the display copy for the app's search (never memory)
   # DeepSeek Harness, the third harness (alpha; see docs/DSH.md). Used only when provider is "dsh".
   # Install it yourself and pin the version: npm i -g @deepseek-ai/dsh@0.2.1-alpha.2
   dsh:

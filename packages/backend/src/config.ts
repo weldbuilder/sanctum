@@ -83,12 +83,16 @@ export interface SanctumConfig {
     // every such write path answers 403 and says where the switch is.
     app_write?: boolean;
     // Which harness runs turns. 'claude' = Agent SDK (original). 'codex' = @openai/codex-sdk.
-    // 'external' = an independently running runtime (docs/EXTERNAL-RUNTIME.md), only with external.preview on.
+    // 'external' = an independently running runtime (docs/EXTERNAL-RUNTIME.md). In preview: without external.preview and a url
+    // it fails closed (no turn runs, the error is shown); it never falls back to another harness.
     provider: 'claude' | 'codex' | 'dsh' | 'external';
     external?: {
-      preview: boolean;         // the provider is in preview: without this, provider "external" runs Claude
-      url: string;              // the runtime's base address
-      token_env: string;        // the env var holding its bearer token
+      preview: boolean;              // required while the provider is in preview
+      url: string;                   // the runtime's base address
+      token_env: string;             // the env var holding its bearer token
+      display_search: boolean;       // index the display copy for the app's own semantic search (never memory); off by default
+      call_timeout_seconds: number;  // a call that is not a stream gives up after this
+      cancel_grace_seconds: number;  // after a stop, how long to wait for the runtime's own `cancelled`
     };
     // DeepSeek Harness (dsh), the third harness. See docs/DSH.md.
     dsh: {
@@ -430,21 +434,8 @@ export function normalizeDiscordConfig(
 export function activeProviderName(): 'claude' | 'codex' | 'dsh' | 'external' {
   const tenant = tenantOrNull('activeProviderName');
   // A tenant's provider is in its own config (its .env's AGENT_PROVIDER was applied when it loaded); the process env is not consulted.
-  const cfg = tenant ? tenant.config : _config;
   const p = (tenant ? (tenant.config.agent.provider || 'claude') : (process.env.AGENT_PROVIDER || _config?.agent.provider || 'claude')).toLowerCase();
-  if (p === 'external') {
-    if (cfg?.agent.external?.preview === true && cfg.agent.external.url) return 'external';
-    warnOnceExternal();
-    return 'claude';
-  }
-  return p === 'codex' ? 'codex' : p === 'dsh' ? 'dsh' : 'claude';
-}
-
-let externalWarned = false;
-function warnOnceExternal(): void {
-  if (externalWarned) return;
-  externalWarned = true;
-  console.warn('[config] agent.provider is "external" but it is in preview: set agent.external.preview: true and agent.external.url to use it. Running on Claude.');
+  return p === 'codex' ? 'codex' : p === 'dsh' ? 'dsh' : p === 'external' ? 'external' : 'claude';
 }
 
 /** Where the config file may live, in order. `sanctum.yaml` is the name; the
@@ -494,7 +485,7 @@ const DEFAULTS: SanctumConfig = {
     // (local_recall is left unset: a stand-in for an unreachable Revien only, until setup chooses it)
     app_write: true,
     provider: 'claude',
-    external: { preview: false, url: '', token_env: 'SANCTUM_RUNTIME_TOKEN' },
+    external: { preview: false, url: '', token_env: 'SANCTUM_RUNTIME_TOKEN', display_search: false, call_timeout_seconds: 60, cancel_grace_seconds: 10 },
     dsh: {
       command: 'dsh',
       model: '',

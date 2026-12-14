@@ -13,7 +13,7 @@ import type {
   WebSession,
   Section,
 } from '@sanctum/shared';
-import { getSanctumConfig } from '../config.js';
+import { getSanctumConfig, activeProviderName } from '../config.js';
 import { tenantOrNull, tenantLocal } from '../tenancy/context.js';
 import { TenantParked } from '../tenancy/errors.js';
 import { embed, vectorToBuffer } from './embeddings.js';
@@ -892,8 +892,10 @@ export function createMessage(params: {
     params.createdAt
   );
 
-  // Fire-and-forget embedding for text messages (non-system)
-  if (params.role !== 'system' && (!params.contentType || params.contentType === 'text') && params.content.length > 10) {
+  // Fire-and-forget embedding for text messages (non-system). On the external provider the messages are a display copy and
+  // the index serves the app's own search only, so it is built only when agent.external.display_search asks for it.
+  const indexed = activeProviderName() !== 'external' || getSanctumConfig().agent.external?.display_search === true;
+  if (indexed && params.role !== 'system' && (!params.contentType || params.contentType === 'text') && params.content.length > 10) {
     embedMessageAsync(params.id, params.content).catch((err) => {
       // Hale #2 (2026-07-02): an empty catch here let the semantic index rot
       // in total silence — every failed embed was invisible. FTS5 keyword

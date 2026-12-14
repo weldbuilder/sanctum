@@ -36,7 +36,10 @@
       "external": {
         "preview": false,
         "url": "",
-        "token_env": "SANCTUM_RUNTIME_TOKEN"
+        "token_env": "SANCTUM_RUNTIME_TOKEN",
+        "display_search": false,
+        "call_timeout_seconds": 60,
+        "cancel_grace_seconds": 10
       },
       "dsh": {
         "command": "dsh",
@@ -239,7 +242,10 @@
       "external": {
         "preview": false,
         "url": "",
-        "token_env": "SANCTUM_RUNTIME_TOKEN"
+        "token_env": "SANCTUM_RUNTIME_TOKEN",
+        "display_search": false,
+        "call_timeout_seconds": 60,
+        "cancel_grace_seconds": 10
       },
       "dsh": {
         "command": "dsh",

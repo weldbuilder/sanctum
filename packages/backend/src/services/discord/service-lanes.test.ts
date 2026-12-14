@@ -93,6 +93,7 @@ vi.mock('../files.js', () => ({
 vi.mock('../bot-token.js', () => ({ getBotToken: () => 'token' }));
 vi.mock('../../config.js', () => ({
   getSanctumConfig: () => ({ identity: { user_name: 'Pat' }, discord: h.cfg }),
+  activeProviderName: () => 'claude',
 }));
 vi.mock('./config.js', () => ({
   DISCORD_CONFIG: {

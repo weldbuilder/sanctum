@@ -4,19 +4,22 @@
 // paints the turn in the rooms with the same socket messages every other provider uses.
 import { randomUUID } from 'node:crypto';
 import { getSanctumConfig, activeProviderName } from '../../config.js';
-import { createMessage, createThread as createLocalThread, getConfig, getDb, getMessage, getThread, setConfig } from '../db.js';
+import { createMessage, createThread as createLocalThread, getConfig, getDb, getMessage, getThread, setConfig, threadToSummary } from '../db.js';
 import { getFile } from '../files.js';
 import { registry } from '../ws.js';
 import { postSystemLine } from '../system-line.js';
 import { bindCurrentTenant, tenantLocal } from '../../tenancy/context.js';
+import { startEvents, stopEvents, lastHealth } from './events.js';
 import { buildSegments, liveAgent, AgentTurnError, type AgentImageInput, type HoldOptions } from '../agent.js';
 import type { ToolInsertion } from '../hooks.js';
+import type { Message } from '@sanctum/shared';
 import {
-  RuntimeError, discover, health, cancelTurn, createThread, renameThread, listThreads, listMessages, startTurn, streamTurn,
-  uploadAttachment, type InputItem, type RuntimeMessage,
+  RuntimeError, discover, health, cancelTurn, createThread, renameThread, listThreads, listMessages, startTurn, streamTurn, steerTurn,
+  uploadAttachment, type InputItem, type RuntimeMessage, type RuntimeThread,
 } from './client.js';
 
-type Platform = 'web' | 'discord' | 'telegram' | 'api';
+export type Platform = 'web' | 'discord' | 'telegram' | 'api';
+export interface RuntimeUsage { inputTokens?: number; outputTokens?: number; contextTokens?: number; contextLimit?: number }
 
 export interface ExternalTurn {
   threadId: string;
@@ -31,10 +34,10 @@ export interface ExternalTurn {
   signal: AbortSignal;
   /** Called with the finished reply (push when nobody is looking). */
   onReply?: (text: string) => void;
+  /** Called with what the runtime says the turn used, and the model it named. */
+  onUsage?: (usage: RuntimeUsage, model: string) => void;
 }
 
-/** How long a stop waits for the runtime's own `cancelled` before the stream is closed here. */
-const CANCEL_GRACE_MS = 10_000;
 /** A stream that dropped: resume attempts (with `resume`), or history checks (without). */
 const RECOVERY_TRIES = 5;
 const RECOVERY_WAIT_MS = 2_000;
@@ -44,6 +47,11 @@ const RECOVERY_WAIT_MS = 2_000;
 
 const runtimeKey = (local: string) => `external.thread.${local}`;
 const localKey = (runtime: string) => `external.local.${runtime}`;
+
+export const localThreadOf = (runtime: string): string | null => {
+  const local = getConfig(localKey(runtime));
+  return local && getThread(local) ? local : null;
+};
 
 function link(local: string, runtime: string): void {
   setConfig(runtimeKey(local), runtime);
@@ -73,8 +81,17 @@ function setExternalMeta(messageId: string, ext: Record<string, unknown> | null)
   const meta = { ...((msg.metadata as Record<string, unknown> | null) ?? {}) };
   if (ext) meta.external = ext; else delete meta.external;
   getDb().prepare('UPDATE messages SET metadata = ? WHERE id = ?').run(JSON.stringify(meta), messageId);
+  registry.broadcast({ type: 'message_updated', message: getMessage(messageId)! }); // every open surface sees unsent, queued, delivered
 }
 
+/** A steering input reached the model. Idempotent: delivered stays delivered, and nothing is ever sent again for it. */
+export function markDelivered(inputId: string): void {
+  const ext = (getMessage(inputId)?.metadata as any)?.external;
+  if (ext?.steer && ext.steer !== 'delivered') setExternalMeta(inputId, { ...ext, steer: 'delivered' });
+}
+
+/** Is this runtime message already in the display copy? A person's message by the id the app sent it under (its turnId,
+ *  or the inputId of a steer: one id space), anything by the runtime's message id, a reply by its turn. */
 function cached(local: string, m: RuntimeMessage): boolean {
   if (m.role === 'person' && m.turnId && getMessage(m.turnId)) return true;
   const row = getDb().prepare(`SELECT 1 FROM messages WHERE thread_id = ? AND (json_extract(metadata, '$.external.id') = ?
@@ -83,30 +100,44 @@ function cached(local: string, m: RuntimeMessage): boolean {
   return !!row;
 }
 
+/** The display thread for a runtime thread: made when new, renamed when its title changed. Every open surface hears it. */
+export function upsertLocalThread(t: Pick<RuntimeThread, 'id' | 'title' | 'createdAt'>): string {
+  const local = localThreadOf(t.id);
+  if (!local) {
+    const thread = createLocalThread({ name: t.title || 'Conversation', type: 'named', createdAt: t.createdAt || new Date().toISOString() });
+    link(thread.id, t.id);
+    registry.broadcast({ type: 'thread_created', thread });
+    return thread.id;
+  }
+  if (t.title && getThread(local)!.name !== t.title) {
+    getDb().prepare('UPDATE threads SET name = ? WHERE id = ?').run(t.title, local);
+    registry.broadcast({ type: 'thread_updated', thread: threadToSummary(getThread(local)!) });
+  }
+  return local;
+}
+
+/** Add a runtime message to the display copy unless it is there already. Returns it when it was added. */
+export function cacheRuntimeMessage(local: string, m: RuntimeMessage) {
+  if (cached(local, m)) return null;
+  const message = createMessage({
+    id: randomUUID(), threadId: local, role: m.role === 'person' ? 'user' : m.role, content: m.text,
+    metadata: { external: { id: m.id, ...(m.turnId ? { turnId: m.turnId } : {}), ...(m.partial ? { partial: true } : {}) } },
+    createdAt: m.createdAt,
+  });
+  registry.broadcast({ type: 'message', message });
+  return message;
+}
+
 /** Bring the runtime's threads, and the newest messages of each that changed, into the display cache. */
 export async function syncThreads(): Promise<void> {
   let cursor: string | null = null;
   for (let pages = 0; pages < 5; pages++) {
     const p = await listThreads(cursor);
     for (const t of p.items) {
-      let local = getConfig(localKey(t.id));
-      if (!local || !getThread(local)) {
-        const thread = createLocalThread({ name: t.title || 'Conversation', type: 'named', createdAt: t.createdAt });
-        link(thread.id, t.id);
-        registry.broadcast({ type: 'thread_created', thread });
-        local = thread.id;
-      }
+      const local = upsertLocalThread(t);
       if (getConfig(`external.synced.${t.id}`) === t.updatedAt) continue;
       const msgs = await listMessages(t.id);
-      for (const m of [...msgs.items].reverse()) {
-        if (cached(local, m)) continue;
-        const message = createMessage({
-          id: randomUUID(), threadId: local, role: m.role === 'person' ? 'user' : m.role, content: m.text,
-          metadata: { external: { id: m.id, ...(m.turnId ? { turnId: m.turnId } : {}), ...(m.partial ? { partial: true } : {}) } },
-          createdAt: m.createdAt,
-        });
-        registry.broadcast({ type: 'message', message });
-      }
+      for (const m of [...msgs.items].reverse()) cacheRuntimeMessage(local, m);
       setConfig(`external.synced.${t.id}`, t.updatedAt);
     }
     cursor = p.nextCursor;
@@ -146,30 +177,51 @@ function scheduleResend(): void {
   st.timer.unref?.();
 }
 
+/** How a waiting message is sent again, by the surface it came from. The app's own is built in; Telegram and Discord register
+ *  theirs when they start, so the reply goes back to the conversation the message came from. A surface that is not running
+ *  leaves its messages waiting. */
+export type Redeliver = (m: Message, images: AgentImageInput[] | undefined) => Promise<void>;
+const redeliveryLocal = tenantLocal<Map<string, Redeliver>>(() => new Map());
+export function registerRedelivery(platform: Platform, fn: Redeliver): void {
+  redeliveryLocal.get().set(platform, fn);
+  // A surface that starts after the runtime answered: what waited for it goes now.
+  if (activeProviderName() === 'external' && unsentMessages().length) void resendUnsent().catch(() => {});
+}
+
+const resendInApp: Redeliver = async (m, images) => {
+  const thread = getThread(m.thread_id)!;
+  await liveAgent()?.processMessage(thread.id, m.content, { name: thread.name, type: thread.type }, { platform: 'web', messageId: m.id, ...(images?.length ? { images } : {}) });
+};
+
 export async function resendUnsent(): Promise<void> {
-  const agent = liveAgent();
-  if (!agent) return;
   for (const id of unsentMessages()) {
     const m = getMessage(id);
-    const thread = m && getThread(m.thread_id);
-    if (!m || !thread) continue;
+    if (!m || !getThread(m.thread_id) || (m.metadata as any)?.external?.unsent !== true) continue; // another pass took it
+    const send = m.platform === 'web' || m.platform === 'api' ? resendInApp : redeliveryLocal.get().get(m.platform);
+    if (!send) continue;
     setExternalMeta(m.id, null);
     const meta = (m.metadata ?? {}) as Record<string, any>;
     const images = Array.isArray(meta.attachments) ? meta.attachments.map((a: any) => ({ fileId: a.fileId, filename: a.filename, contentType: a.contentType })) : undefined;
-    await agent.processMessage(thread.id, m.content, { name: thread.name, type: thread.type }, { platform: 'web', messageId: m.id, ...(images?.length ? { images } : {}) })
-      .catch(err => console.warn(`[external] resend of ${m.id} failed: ${err.message}`));
+    await send(m, images).catch(err => console.warn(`[external] resend of ${m.id} failed: ${err.message}`));
   }
 }
 
 function notSent(t: ExternalTurn, turnId: string, err: unknown): string {
   const e = err instanceof RuntimeError ? err : new RuntimeError(0, 'unreachable', String((err as Error)?.message ?? err), true);
   console.warn(`[external] turn ${turnId} not sent: ${e.code}: ${e.message}`);
-  if (t.hold) throw new AgentTurnError(e.code === 'unreachable' ? 'runtime_unreachable' : 'runtime_refused');
   if (t.kind === 'wake') return '';
-  if (e.retryable && t.messageId) {
+  if (t.messageId && (e.retryable || e.code === 'config_error')) {
+    // Kept, marked unsent, sent again under the same id: when the runtime answers, or (a configuration error) at the
+    // next start once the configuration is put right. A held turn (Discord) gets no reply now: its reply goes later.
     setExternalMeta(t.messageId, { turnId, unsent: true });
-    postSystemLine(t.threadId, 'not sent yet: the runtime did not answer. It goes as soon as it does.', 'brain_notice', { external: 'unsent' }, { registry });
-    scheduleResend();
+    if (e.code === 'config_error') {
+      postSystemLine(t.threadId, `not sent: the external runtime is not configured (${e.message}). It is kept and goes once that is fixed and the app restarts.`, 'brain_notice', { external: 'config_error' }, { registry });
+    } else {
+      postSystemLine(t.threadId, 'not sent yet: the runtime did not answer. It goes as soon as it does.', 'brain_notice', { external: 'unsent' }, { registry });
+      scheduleResend();
+    }
+  } else if (t.hold) {
+    throw new AgentTurnError(e.code === 'unreachable' ? 'runtime_unreachable' : 'runtime_refused');
   } else {
     postSystemLine(t.threadId, `the runtime did not take this message: ${e.message}`, 'brain_notice', { external: e.code }, { registry });
   }
@@ -196,6 +248,44 @@ async function inputFor(t: ExternalTurn, capabilities: string[]): Promise<InputI
 
 const CHANNEL: Record<Platform, string> = { web: 'app', discord: 'discord', telegram: 'telegram', api: 'api' };
 
+/** The envelope: who, where, when, and the voice tone the person's message carried (kept on the message, so a resend has it). */
+function envelopeFor(kind: 'chat' | 'wake', platform: Platform, messageId?: string): Record<string, unknown> {
+  const prosody = messageId ? (getMessage(messageId)?.metadata as any)?.prosody : undefined;
+  return {
+    sender: kind === 'wake' ? 'system' : 'person',
+    channel: CHANNEL[platform],
+    sentAt: new Date().toISOString(),
+    timezone: getSanctumConfig().identity.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    ...(prosody && typeof prosody === 'object' && Object.keys(prosody).length ? { tone: prosody } : {}),
+  };
+}
+
+/** The turn being streamed now, per tenant: steering goes into it, and the live events leave its reply to the stream. */
+const activeLocal = tenantLocal<{ threadId: string; turnId: string; platform: Platform } | null>(() => null);
+export const isStreamingTurn = (turnId: string): boolean => activeLocal.get()?.turnId === turnId;
+
+/** A message sent into a thread while its turn runs, from the same surface, goes into that turn when the runtime steers
+ *  (`steer`). Returns false when it should be a turn of its own instead (no steering, another thread, or the turn ended
+ *  first): it is then sent under the same id, which the runtime treats as the same input. */
+export async function steerExternal(o: { threadId: string; messageId: string; content: string; images?: AgentImageInput[]; platform: Platform }): Promise<boolean> {
+  const active = activeLocal.get();
+  if (!active || active.threadId !== o.threadId || active.platform !== o.platform) return false;
+  let capabilities: string[];
+  try { capabilities = (await discover()).capabilities; } catch { return false; }
+  if (!capabilities.includes('steer')) return false;
+  const t = { ...o, kind: 'chat' as const, signal: new AbortController().signal };
+  try {
+    const r = await steerTurn(active.turnId, { inputId: o.messageId, input: await inputFor(t, capabilities), envelope: envelopeFor('chat', o.platform, o.messageId) });
+    const ext = (getMessage(o.messageId)?.metadata as any)?.external;
+    if (ext?.steer !== 'delivered') setExternalMeta(o.messageId, { inputId: o.messageId, turnId: active.turnId, steer: r.status === 'delivered' ? 'delivered' : 'queued' });
+    return true;
+  } catch (err) {
+    if (err instanceof RuntimeError && err.code === 'turn_ended') return false;
+    notSent(t, o.messageId, err);
+    return true;
+  }
+}
+
 export async function runExternalTurn(t: ExternalTurn): Promise<string> {
   const turnId = t.messageId ?? randomUUID();
   let runtimeThread: string;
@@ -205,21 +295,15 @@ export async function runExternalTurn(t: ExternalTurn): Promise<string> {
     // One scheduler per companion: a runtime with autonomy schedules itself, and the app's check-ins stand down.
     if (t.kind === 'wake' && capabilities.includes('autonomy')) return '';
     runtimeThread = await runtimeThreadFor(t.threadId);
-    await startTurn(runtimeThread, {
-      turnId, kind: t.kind, input: await inputFor(t, capabilities),
-      envelope: {
-        sender: t.kind === 'wake' ? 'system' : 'person',
-        channel: CHANNEL[t.platform],
-        sentAt: new Date().toISOString(),
-        timezone: getSanctumConfig().identity.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
-      },
-    });
+    await startTurn(runtimeThread, { turnId, kind: t.kind, input: await inputFor(t, capabilities), envelope: envelopeFor(t.kind, t.platform, t.messageId) });
   } catch (err) {
     return notSent(t, turnId, err);
   }
 
   const streamMsgId = randomUUID();
   const show = !t.hold;
+  activeLocal.set({ threadId: t.threadId, turnId, platform: t.platform });
+  let model = '';
   if (show) registry.broadcast({ type: 'stream_start', messageId: streamMsgId, threadId: t.threadId });
 
   let text = '';
@@ -266,6 +350,15 @@ export async function runExternalTurn(t: ExternalTurn): Promise<string> {
         if (show) registry.broadcast({ type: 'tool_result', toolId: String(d.callId), output, isError: d.ok === false });
         break;
       }
+      case 'turn.started':
+        model = typeof d.model === 'string' ? d.model : '';
+        break;
+      case 'usage':
+        t.onUsage?.(d, model);
+        break;
+      case 'input.delivered':
+        markDelivered(String(d.inputId));
+        break;
       case 'turn.completed':
         end = { ok: true, text: typeof d.text === 'string' ? d.text : text };
         break;
@@ -281,7 +374,7 @@ export async function runExternalTurn(t: ExternalTurn): Promise<string> {
   let graceTimer: NodeJS.Timeout | null = null;
   const onStop = (): void => {
     cancelTurn(turnId).catch(err => console.warn(`[external] cancel did not reach the runtime: ${err.message}`));
-    graceTimer = setTimeout(() => streamAc.abort(), CANCEL_GRACE_MS);
+    graceTimer = setTimeout(() => streamAc.abort(), (getSanctumConfig().agent.external?.cancel_grace_seconds ?? 10) * 1000);
   };
   if (t.signal.aborted) onStop(); else t.signal.addEventListener('abort', onStop, { once: true });
 
@@ -314,6 +407,7 @@ export async function runExternalTurn(t: ExternalTurn): Promise<string> {
       }
     }
   } finally {
+    if (activeLocal.get()?.turnId === turnId) activeLocal.set(null);
     t.signal.removeEventListener('abort', onStop);
     if (graceTimer) clearTimeout(graceTimer);
     closeThinking();
@@ -376,10 +470,20 @@ export async function startExternalProvider(): Promise<void> {
     console.log(`[external] connected to ${d.runtime?.name ?? 'the runtime'} ${d.runtime?.version ?? ''} (API ${d.api.join(', ')}; ${d.capabilities.join(', ') || 'no capabilities'})`);
     await syncThreads();
     if (unsentMessages().length) await resendUnsent();
+    if (d.capabilities.includes('events')) startEvents();
   } catch (err) {
-    console.warn(`[external] ${(err as Error).message}`);
-    if (unsentMessages().length) scheduleResend();
+    const config = err instanceof RuntimeError && err.code === 'config_error';
+    (config ? console.error : console.warn)(`[external] ${(err as Error).message}`);
+    if (!config && unsentMessages().length) scheduleResend(); // a configuration error waits for the fix and a restart
   }
+}
+
+/** On shutdown: close the events stream and drop the retry timer. */
+export function stopExternalProvider(): void {
+  stopEvents();
+  const st = retryLocal.get();
+  if (st.timer) clearTimeout(st.timer);
+  st.timer = null;
 }
 
 /** What the settings and doctor show. */
@@ -387,7 +491,7 @@ export async function externalStatus(): Promise<Record<string, unknown>> {
   if (activeProviderName() !== 'external') return { provider: activeProviderName() };
   try {
     const d = await discover(true);
-    return { provider: 'external', state: (await health()).status, runtime: d.runtime, capabilities: d.capabilities, unsent: unsentMessages().length };
+    return { provider: 'external', state: (await health()).status, runtime: d.runtime, capabilities: d.capabilities, unsent: unsentMessages().length, events: lastHealth() };
   } catch (err) {
     return { provider: 'external', state: err instanceof RuntimeError ? err.code : 'unreachable', error: (err as Error).message, unsent: unsentMessages().length };
   }

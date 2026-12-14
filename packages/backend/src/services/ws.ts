@@ -41,7 +41,7 @@ import type { VoiceService } from './voice.js';
 import { bindVoiceRecording, voiceModeOf, VOICE_TRANSCRIBE_TIMEOUT_MS, type VoiceRecording } from './voice-recording.js';
 import type { DiscordService } from './discord/index.js';
 import type { TelegramService } from './telegram/index.js';
-import { getSanctumConfig, boundOrigin } from '../config.js';
+import { getSanctumConfig, boundOrigin, activeProviderName } from '../config.js';
 import { buildCommandRegistry, handleCommand } from './commands.js';
 import { bindTenant, currentTenant, runInTenant, tenancyEnabled, tenantLocal, type TenantRuntime } from '../tenancy/context.js';
 import { householdCompanion, isReservedHost, requestHost, resolveTenant, splitCompanionPath } from '../tenancy/resolve.js';
@@ -967,8 +967,9 @@ async function handleMessageSend(
     }
   }
 
-  // Prepend prosody tone context if present
-  if (msg.metadata && typeof msg.metadata === 'object') {
+  // Prepend prosody tone context if present. (The external runtime gets the tone as data in the turn's envelope instead,
+  // read from the message itself, so a resend carries it too.)
+  if (msg.metadata && typeof msg.metadata === 'object' && activeProviderName() !== 'external') {
     const prosody = (msg.metadata as Record<string, unknown>).prosody as Record<string, number> | undefined;
     if (prosody && Object.keys(prosody).length > 0) {
       const toneEntries = Object.entries(prosody)

@@ -463,6 +463,15 @@ export const useChatStore = create<ChatStore>((set, get) => {
         break;
       }
 
+      case 'message_updated': {
+        const msg = m.message;
+        if (msg.thread_id !== state.activeThreadId) break;
+        set(s => s.messages.some(x => x.id === msg.id)
+          ? { messages: s.messages.map(x => x.id === msg.id ? msg : x) }
+          : { messages: [...s.messages, msg] });
+        break;
+      }
+
       case 'stream_start':
         // Multi-client guard: only adopt a stream that belongs to the thread THIS
         // client is viewing. Streams broadcast to every connection, but the streaming

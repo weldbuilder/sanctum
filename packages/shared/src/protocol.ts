@@ -58,6 +58,8 @@ export type ClientMessage =
 
 export type ServerMessage =
   | { type: 'message'; message: Message }
+  /** A stored message changed (its delivery state, for one): replace it where it is shown. */
+  | { type: 'message_updated'; message: Message }
   | { type: 'message_edited'; messageId: string; newContent: string; editedAt: string }
   | { type: 'message_deleted'; messageId: string; hard?: boolean }
   | { type: 'stream_start'; messageId: string; threadId: string }

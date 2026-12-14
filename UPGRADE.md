@@ -1,7 +1,8 @@
 # An external runtime provider (preview)
 
-- A fourth provider, `external`, hands turns to a companion runtime that runs on its own, over the contract in `docs/EXTERNAL-RUNTIME.md`. It is off unless `sanctum.yaml` sets `agent.provider: external` with `agent.external.preview: true` and `agent.external.url`; the token goes in `.env` (`SANCTUM_RUNTIME_TOKEN` unless `agent.external.token_env` names another). Without the flag, `external` runs Claude and the log says so.
-- On it, the runtime owns the conversation: threads and messages here are a display copy, and the runtime's threads come in at start. A message sent while the runtime is away stays in the thread, marked not sent, and goes under the same id when it answers. Stop keeps the partial reply.
+- A fourth provider, `external`, hands turns to a companion runtime that runs on its own, over the contract in `docs/EXTERNAL-RUNTIME.md`. It is off unless `sanctum.yaml` sets `agent.provider: external` with `agent.external.preview: true` and `agent.external.url`; the token goes in `.env` (`SANCTUM_RUNTIME_TOKEN` unless `agent.external.token_env` names another). It fails closed: with the flag, address or token missing, it stays on `external`, says why in the log and in the thread, and keeps messages until it is fixed. It never switches to Claude.
+- On it, the runtime owns the conversation: threads and messages here are a display copy, and the runtime's threads come in at start and live as the runtime sends them (`events`). A message sent while the runtime is away stays in the thread, marked not sent, and goes under the same id when it answers, from the app or the owner's Telegram or Discord conversation. A message sent during a reply goes into that reply when the runtime can steer. Stop keeps the partial reply. Usage the runtime reports shows on the context meter and in the usage log.
+- Optional settings: `call_timeout_seconds` (60), `cancel_grace_seconds` (10), `display_search` (off).
 
 Nothing to edit. Claude, Codex and dsh installs see no change.
 

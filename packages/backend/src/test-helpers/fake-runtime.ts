@@ -19,11 +19,25 @@ export interface FakeRuntime {
   waitForCancel: boolean;
   /** Answer turn starts with a network failure (the socket is destroyed). */
   refuseTurns: number;
+  /** While set, a turn's stream stops after its first event until this resolves (a turn still running). */
+  hold: Promise<void> | null;
+  /** Do not answer at all (a runtime that hangs). */
+  stall: boolean;
+  /** Take a cancel and say nothing back. */
+  ignoreCancel: boolean;
+  /** Steering inputs by inputId (`steer`): repeated ids are the same input. */
+  inputs: Map<string, { turnId: string; body: any; status: 'queued' | 'delivered' }>;
+  /** The `/v1/events` log; `emit` adds one and sends it to every open listener. Events before `replayFrom` are forgotten. */
+  events: Array<{ id: number; ev: Ev }>;
+  replayFrom: number;
+  emit(event: string, data: Record<string, unknown>): void;
+  /** Drop every open `/v1/events` connection. */
+  dropListeners(): void;
   threads: Array<{ id: string; title: string; createdAt: string; updatedAt: string }>;
   messages: Record<string, any[]>;
   turns: Map<string, { threadId: string; body: any; events: Ev[]; done: boolean; cancel?: () => void; starts: number }>;
   uploads: Array<{ ref: string; name: string; mime: string; size: number }>;
-  requests: Array<{ method: string; path: string; auth?: string; api?: string; lastEventId?: string }>;
+  requests: Array<{ method: string; path: string; auth?: string; api?: string; lastEventId?: string; body?: any }>;
   close(): Promise<void>;
 }
 
@@ -31,12 +45,20 @@ const now = () => new Date().toISOString();
 
 export async function startFakeRuntime(): Promise<FakeRuntime> {
   let seq = 0;
+  const listeners = new Set<http.ServerResponse>();
+  const writeEv = (res: http.ServerResponse, id: number, [event, data]: Ev) => res.write(`id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   const rt: FakeRuntime = {
     url: '', token: 'tok-runtime', api: ['1'], capabilities: ['chat', 'threads', 'attachments'],
     script: () => [['text.delta', { text: 'Hello' }], ['text.delta', { text: ' there.' }], ['turn.completed', { text: 'Hello there.' }]],
-    dropAfter: null, waitForCancel: false, refuseTurns: 0,
-    threads: [], messages: {}, turns: new Map(), uploads: [], requests: [],
-    close: async () => { await new Promise<void>(r => server.close(() => r())); server.closeAllConnections?.(); },
+    dropAfter: null, waitForCancel: false, refuseTurns: 0, hold: null, stall: false, ignoreCancel: false,
+    threads: [], messages: {}, turns: new Map(), uploads: [], requests: [], inputs: new Map(), events: [], replayFrom: 1,
+    emit: (event, data) => {
+      const e = { id: rt.events.length + 1, ev: [event, data] as Ev };
+      rt.events.push(e);
+      for (const res of listeners) writeEv(res, e.id, e.ev);
+    },
+    dropListeners: () => { for (const res of listeners) res.socket?.destroy(); listeners.clear(); },
+    close: async () => { rt.dropListeners(); server.closeAllConnections?.(); await new Promise<void>(r => server.close(() => r())); },
   };
 
   const send = (res: http.ServerResponse, status: number, body?: unknown) => {
@@ -58,9 +80,10 @@ export async function startFakeRuntime(): Promise<FakeRuntime> {
     req.on('end', () => {
       const url = new URL(req.url!, 'http://x');
       const path = url.pathname;
-      rt.requests.push({ method: req.method!, path, auth: req.headers.authorization, api: req.headers['sanctum-api'] as string, lastEventId: req.headers['last-event-id'] as string | undefined });
       const raw = Buffer.concat(chunks);
       const body = req.headers['content-type']?.includes('json') && raw.length ? JSON.parse(raw.toString()) : null;
+      rt.requests.push({ method: req.method!, path, auth: req.headers.authorization, api: req.headers['sanctum-api'] as string, lastEventId: req.headers['last-event-id'] as string | undefined, body });
+      if (rt.stall) return;
 
       if (path === '/.well-known/sanctum-runtime') return send(res, 200, { api: rt.api, runtime: { name: 'fake', version: '0' }, capabilities: rt.capabilities });
       if (req.headers.authorization !== `Bearer ${rt.token}`) return err(res, 401, 'unauthorized');
@@ -109,7 +132,30 @@ export async function startFakeRuntime(): Promise<FakeRuntime> {
         return send(res, 202, { turnId: body.turnId, status: 'accepted' });
       }
       m = path.match(/^\/v1\/turns\/([^/]+)\/cancel$/);
-      if (m) { rt.turns.get(decodeURIComponent(m[1]))?.cancel?.(); return send(res, 202, {}); }
+      if (m) { if (!rt.ignoreCancel) rt.turns.get(decodeURIComponent(m[1]))?.cancel?.(); return send(res, 202, {}); }
+      m = path.match(/^\/v1\/turns\/([^/]+)\/input$/);
+      if (m && req.method === 'POST' && rt.capabilities.includes('steer')) {
+        const turnId = decodeURIComponent(m[1]);
+        const t = rt.turns.get(turnId);
+        if (!t) return err(res, 404, 'not_found');
+        const known = rt.inputs.get(body.inputId);
+        if (known) return send(res, 202, { inputId: body.inputId, status: known.status }); // the same input: same answer, no second delivery
+        if (t.done) return err(res, 409, 'turn_ended');
+        rt.inputs.set(body.inputId, { turnId, body, status: 'queued' });
+        rt.messages[t.threadId].unshift({ id: `m${++seq}`, role: 'person', text: body.input.find((i: any) => i.type === 'text')?.text ?? '', createdAt: now(), turnId: body.inputId });
+        // Delivered at the model's next step: just before the turn's last event.
+        t.events.splice(t.events.length - 1, 0, ['input.delivered', { inputId: body.inputId }]);
+        return send(res, 202, { inputId: body.inputId, status: 'queued' });
+      }
+      if (path === '/v1/events' && rt.capabilities.includes('events')) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const last = Number(req.headers['last-event-id'] ?? 0);
+        if (last && last < rt.replayFrom - 1) writeEv(res, rt.events.length, ['sync.required', {}]); // cannot replay that far back
+        else for (const e of rt.events) if (e.id > last && e.id >= rt.replayFrom) writeEv(res, e.id, e.ev);
+        listeners.add(res);
+        res.on('close', () => listeners.delete(res));
+        return;
+      }
       m = path.match(/^\/v1\/turns\/([^/]+)\/stream$/);
       if (m) {
         const turnId = decodeURIComponent(m[1]);
@@ -130,6 +176,16 @@ export async function startFakeRuntime(): Promise<FakeRuntime> {
             write(1, ev);
             res.end();
           };
+          return;
+        }
+        if (rt.hold && !t.done) {
+          // A turn still running: its first event now, the rest once the test lets it finish.
+          write(0, t.events[0]);
+          void rt.hold.then(() => {
+            for (let i = 1; i < t.events.length; i++) write(i, t.events[i]);
+            finish(turnId, t.events[t.events.length - 1]);
+            res.end();
+          });
           return;
         }
         for (let i = from; i < t.events.length; i++) {

@@ -36,7 +36,7 @@ import { setOwnServers } from './consent/tools.js';
 import { describeMindSettings } from './mind-client.js';
 import { homeFramePath, resolveFrameFile } from './frame-file.js';
 import { homeRunOptions } from './home-plugin.js';
-import { runExternalTurn } from './external/turn.js';
+import { runExternalTurn, steerExternal } from './external/turn.js';
 
 /** A finished reply the caller has not let go of yet. Discord asks for this so a reply its gate
  *  withholds is never saved as a companion message, shown on the web, pushed, or handed to memory. */
@@ -456,6 +456,14 @@ export class AgentService {
     state.queue.close(() => new AgentTurnError('tenant_parked'));
   }
 
+  /** A reply reached the person's thread: a push when no app is open. */
+  pushReply(threadId: string, text: string): void {
+    this.pushService?.sendIfOffline({
+      title: getSanctumConfig().identity.companion_name, body: text.substring(0, 120).replace(/\n/g, ' '),
+      threadId, tag: `msg-${threadId}-${Date.now()}`, url: companionPath('/chat'),
+    }).catch(err => console.error('Push error:', err));
+  }
+
   private async runExternal(threadId: string, content: string, isAutonomous: boolean, o?: { platform?: 'web' | 'discord' | 'telegram' | 'api'; images?: AgentImageInput[]; hold?: HoldOptions; messageId?: string }): Promise<string> {
     if (!getThread(threadId)) throw new Error(`Thread ${threadId} not found`);
     const abort = new AbortController();
@@ -466,11 +474,17 @@ export class AgentService {
       return await runExternalTurn({
         threadId, content, kind: isAutonomous ? 'wake' : 'chat', platform: o?.platform ?? 'web',
         messageId: o?.messageId, images: o?.images, hold: o?.hold, signal: abort.signal,
-        onReply: (text) => {
-          this.pushService?.sendIfOffline({
-            title: getSanctumConfig().identity.companion_name, body: text.substring(0, 120).replace(/\n/g, ' '),
-            threadId, tag: `msg-${threadId}-${Date.now()}`, url: companionPath('/chat'),
-          }).catch(err => console.error('Push error:', err));
+        onReply: (text) => this.pushReply(threadId, text),
+        onUsage: (u, model) => {
+          if (u.contextTokens && u.contextLimit) {
+            st().contextTokens = u.contextTokens;
+            st().contextWindow = u.contextLimit;
+            registry.broadcast({ type: 'context_usage', percentage: Math.round((u.contextTokens / u.contextLimit) * 100), tokensUsed: u.contextTokens, contextWindow: u.contextLimit });
+          }
+          if (u.inputTokens || u.outputTokens) {
+            try { recordUsage({ model: model || 'external', inputTokens: u.inputTokens ?? 0, outputTokens: u.outputTokens ?? 0, cacheCreationTokens: 0, cacheReadTokens: 0 }); }
+            catch (err) { console.warn('[external] usage not logged:', (err as Error).message); }
+          }
         },
       });
     } finally {
@@ -641,6 +655,11 @@ export class AgentService {
     } else {
       priority = PRIORITIES.web_interactive;
     }
+
+    // External, while a turn runs in this thread: the message steers that turn when the runtime can take it, instead of
+    // waiting in the queue for a turn of its own.
+    if (opts?.messageId && activeProvider() === 'external'
+      && await steerExternal({ threadId, messageId: opts.messageId, content, images: opts.images, platform })) return '';
 
     return st().queue.enqueue(priority, async () => {
       if (this.fenced()) throw new AgentTurnError('tenant_parked'); // a turn that was queued when the park began never starts

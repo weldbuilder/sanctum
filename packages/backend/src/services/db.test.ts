@@ -20,6 +20,7 @@ vi.mock('../config.js', () => ({
     hooks: { context_injection: false, safe_write_prefixes: [] },
   }),
   PROJECT_ROOT: '/tmp/test',
+  activeProviderName: () => 'claude',
 }));
 
 import {

@@ -15,10 +15,13 @@ vi.mock('./files.js', async (orig) => ({ ...(await orig<any>()), getFile: (id: s
 
 import { startFakeRuntime, type FakeRuntime } from '../test-helpers/fake-runtime.js';
 import { loadConfig, getSanctumConfig, activeProviderName } from '../config.js';
-import { initDb, createThread, createMessage, getMessage, getMessages, getConfig, getThread } from './db.js';
+import { initDb, createThread, createMessage, getMessage, getMessages, getConfig, getThread, getDb } from './db.js';
 import { registry } from './ws.js';
-import { discover, RuntimeError } from './external/client.js';
-import { syncThreads, resendUnsent, renameExternalThread } from './external/turn.js';
+import { discover, configError, RuntimeError } from './external/client.js';
+import { syncThreads, resendUnsent, renameExternalThread, registerRedelivery } from './external/turn.js';
+import { startEvents, stopEvents } from './external/events.js';
+import { runGatedTurn } from './discord/turn.js';
+import { embed } from './embeddings.js';
 import { AgentService, registerAgentService } from './agent.js';
 
 let rt: FakeRuntime;
@@ -27,14 +30,19 @@ let sent: any[] = [];
 const agent = new AgentService();
 
 
-/** A person's message in the display cache, sent as the web socket sends it. */
-async function say(threadId: string, text: string, extra: Record<string, unknown> = {}): Promise<{ id: string; out: string }> {
+/** A person's message in the display cache, sent as the web socket sends it; `out` settles with the reply. */
+function send(threadId: string, text: string, extra: Record<string, unknown> = {}): { id: string; out: Promise<string> } {
   const id = randomUUID();
   createMessage({ id, threadId, role: 'user', content: text, createdAt: new Date().toISOString() });
-  const out = await agent.processMessage(threadId, text, { name: getThread(threadId)!.name, type: 'named' }, { platform: 'web', messageId: id, ...extra });
-  return { id, out };
+  return { id, out: agent.processMessage(threadId, text, { name: getThread(threadId)!.name, type: 'named' }, { platform: 'web', messageId: id, ...extra }) };
 }
-const newThread = (name = 'Plans') => createThread({ id: `t-${randomUUID()}`, name, type: 'named', createdAt: new Date().toISOString() });
+async function say(threadId: string, text: string, extra: Record<string, unknown> = {}): Promise<{ id: string; out: string }> {
+  const { id, out } = send(threadId, text, extra);
+  return { id, out: await out };
+}
+const ext = (id: string) => (getMessage(id)!.metadata as any)?.external;
+const turnStarts = () => rt.requests.filter(r => r.method === 'POST' && /\/turns$/.test(r.path));
+const newThread = (name = 'Conversation') => createThread({ id: `t-${randomUUID()}`, name, type: 'named', createdAt: new Date().toISOString() });
 const ofType = (type: string) => sent.filter(m => m.type === type);
 const companionIn = (threadId: string) => getMessages({ threadId, limit: 200 }).filter(m => m.role === 'companion');
 
@@ -64,21 +72,58 @@ beforeEach(async () => {
   rt.api = ['1'];
   rt.dropAfter = null;
   rt.waitForCancel = false;
+  rt.refuseTurns = 0;
+  rt.hold = null;
+  rt.stall = false;
+  rt.ignoreCancel = false;
   rt.script = () => [['text.delta', { text: 'Hello' }], ['text.delta', { text: ' there.' }], ['turn.completed', { text: 'Hello there.' }]];
   getSanctumConfig().agent.external!.url = rt.url;
   await discover(true);
 });
 
-describe('preview gate', () => {
-  it('runs Claude for provider external without the preview flag or an address, and external with both', () => {
-    const ext = getSanctumConfig().agent.external!;
-    ext.preview = false;
-    expect(activeProviderName()).toBe('claude');
-    ext.preview = true;
-    ext.url = '';
-    expect(activeProviderName()).toBe('claude');
-    ext.url = rt.url;
+describe('fail closed', () => {
+  it('stays external on a broken configuration: says so in the thread, keeps the message, and runs no turn anywhere', async () => {
+    const cfg = getSanctumConfig().agent.external!;
+    cfg.preview = false;
     expect(activeProviderName()).toBe('external');
+    const t = newThread();
+    const { id, out } = await say(t.id, 'hello');
+    expect(out).toBe('');
+    expect(ext(id)).toEqual({ turnId: id, unsent: true });
+    const line = getMessages({ threadId: t.id, limit: 10 }).find(m => m.role === 'system')!;
+    expect((line.metadata as any).external).toBe('config_error');
+    expect(line.content).toContain('preview');
+    expect(turnStarts()).toHaveLength(0);
+    expect(h.routed).toBe(0);
+
+    cfg.preview = true;
+    cfg.url = 'runtime.local';
+    expect(configError()).toMatch(/http:\/\//);
+    cfg.url = '';
+    expect(configError()).toMatch(/url is empty/);
+    cfg.url = rt.url;
+    expect(configError()).toBeNull();
+    await resendUnsent();
+    expect(ext(id)).toBeUndefined();
+    expect(companionIn(t.id).map(m => m.content)).toEqual(['Hello there.']);
+  });
+});
+
+describe('display search', () => {
+  it('indexes the display copy only when display_search is on, and never hands it to memory', async () => {
+    vi.mocked(embed).mockClear();
+    const t = newThread();
+    await say(t.id, 'a message that is long enough to index');
+    await new Promise(r => setTimeout(r, 20));
+    expect(embed).not.toHaveBeenCalled();
+    getSanctumConfig().agent.external!.display_search = true;
+    try {
+      await say(t.id, 'another message long enough to index');
+      await vi.waitFor(() => expect(embed).toHaveBeenCalled());
+    } finally {
+      getSanctumConfig().agent.external!.display_search = false;
+    }
+    expect(h.ingest).toBe(0);
   });
 });
 
@@ -284,5 +329,204 @@ describe('stream events', () => {
     const saved = companionIn(t.id)[0];
     expect(saved.content).toBe('Final');
     expect(JSON.stringify([saved, sent])).not.toMatch(/SECRET/);
+  });
+});
+
+describe('steering', () => {
+  it('sends a message into the running turn once: queued, then delivered, never a second turn or a second copy', async () => {
+    rt.capabilities = ['chat', 'threads', 'steer'];
+    await discover(true);
+    let release!: () => void;
+    rt.hold = new Promise(r => { release = r; });
+    const t = newThread();
+    const first = send(t.id, 'look at the garden');
+    await vi.waitFor(() => expect(ofType('stream_token')).toHaveLength(1));
+
+    const second = await say(t.id, 'and the shed');
+    expect(second.out).toBe('');
+    expect(ext(second.id)).toEqual({ inputId: second.id, turnId: first.id, steer: 'queued' });
+    expect(ofType('message_updated').at(-1).message.id).toBe(second.id);
+    // The same input again (a retry): the runtime answers the same, and it is not delivered twice.
+    await agent.processMessage(t.id, 'and the shed', { name: t.name, type: 'named' }, { platform: 'web', messageId: second.id });
+    expect(rt.requests.filter(r => r.path === `/v1/turns/${first.id}/input`)).toHaveLength(2);
+    expect(rt.inputs.size).toBe(1);
+
+    release();
+    expect(await first.out).toBe('Hello there.');
+    expect(ext(second.id).steer).toBe('delivered');
+    expect(rt.turns.has(second.id)).toBe(false);
+    for (const x of rt.threads) x.updatedAt = new Date().toISOString();
+    await syncThreads();
+    expect(getMessages({ threadId: t.id, limit: 20 }).filter(m => m.content === 'and the shed')).toHaveLength(1);
+  });
+
+  it('a steer the runtime refuses because the turn ended becomes its own turn under the same id', async () => {
+    rt.capabilities = ['chat', 'threads', 'steer'];
+    await discover(true);
+    let release!: () => void;
+    rt.hold = new Promise(r => { release = r; });
+    const t = newThread();
+    const first = send(t.id, 'one');
+    await vi.waitFor(() => expect(ofType('stream_token')).toHaveLength(1));
+    rt.turns.get(first.id)!.done = true; // the runtime finished it just before the input arrived
+    const second = send(t.id, 'two');
+    await vi.waitFor(() => expect(rt.requests.some(r => r.path === `/v1/turns/${first.id}/input`)).toBe(true));
+    release();
+    await first.out;
+    expect(await second.out).toBe('Hello there.');
+    expect(rt.turns.get(second.id)!.starts).toBe(1);
+    expect(rt.inputs.has(second.id)).toBe(false);
+  });
+
+  it('without steer, a message mid-turn waits for its own turn', async () => {
+    let release!: () => void;
+    rt.hold = new Promise(r => { release = r; });
+    const t = newThread();
+    const first = send(t.id, 'one');
+    await vi.waitFor(() => expect(ofType('stream_token')).toHaveLength(1));
+    const second = send(t.id, 'two');
+    release();
+    await first.out;
+    expect(await second.out).toBe('Hello there.');
+    expect(rt.requests.some(r => r.path.endsWith('/input'))).toBe(false);
+  });
+});
+
+describe('live events', () => {
+  it('adds what the runtime says unprompted once, everywhere, resumes from the last id, and syncs when it cannot replay', async () => {
+    rt.capabilities = ['chat', 'threads', 'events'];
+    await discover(true);
+    const t = newThread();
+    await say(t.id, 'hi');
+    const runtimeId = getConfig(`external.thread.${t.id}`)!;
+    const push = vi.spyOn(agent, 'pushReply').mockImplementation(() => {});
+    const unprompted = { id: 'p1', role: 'companion', text: 'Thinking of you', createdAt: new Date().toISOString() };
+    try {
+      startEvents();
+      rt.emit('message', { threadId: runtimeId, message: unprompted, notify: true });
+      await vi.waitFor(() => expect(companionIn(t.id).map(m => m.content)).toContain('Thinking of you'));
+      expect(ofType('message').some(m => m.message.content === 'Thinking of you')).toBe(true);
+      expect(push).toHaveBeenCalledTimes(1);
+
+      rt.dropListeners();
+      rt.emit('message', { threadId: runtimeId, message: unprompted, notify: true }); // a repeat, replayed after the drop
+      rt.emit('thread.updated', { id: runtimeId, title: 'Renamed there', createdAt: unprompted.createdAt });
+      await vi.waitFor(() => expect(getThread(t.id)!.name).toBe('Renamed there'), { timeout: 5000 });
+      expect(rt.requests.filter(r => r.path === '/v1/events').map(r => r.lastEventId)).toEqual([undefined, '1']);
+      expect(companionIn(t.id).filter(m => m.content === 'Thinking of you')).toHaveLength(1);
+      expect(push).toHaveBeenCalledTimes(1);
+
+      stopEvents();
+      rt.threads.push({ id: 'rt-later', title: 'Started elsewhere', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+      rt.messages['rt-later'] = [];
+      rt.emit('thread.updated', { id: 'rt-later', title: 'Started elsewhere' });
+      rt.replayFrom = rt.events.length + 1; // the runtime no longer holds what the app missed
+      startEvents();
+      await vi.waitFor(() => expect(getConfig('external.local.rt-later')).toBeTruthy());
+    } finally {
+      stopEvents();
+      push.mockRestore();
+    }
+  });
+});
+
+describe('other surfaces', () => {
+  it('resends a waiting Telegram message through Telegram, and keeps a Discord one until Discord is running', async () => {
+    const t = newThread();
+    const meta = { name: t.name, type: 'named' as const };
+    const tg = randomUUID(), dc = randomUUID();
+    createMessage({ id: tg, threadId: t.id, role: 'user', content: 'from the phone', platform: 'telegram', createdAt: new Date().toISOString() });
+    createMessage({ id: dc, threadId: t.id, role: 'user', content: 'from the server', platform: 'discord', createdAt: new Date().toISOString() });
+    rt.refuseTurns = 2;
+    expect(await agent.processMessage(t.id, 'from the phone', meta, { platform: 'telegram', messageId: tg })).toBe('');
+    expect(await agent.processMessage(t.id, 'from the server', meta, { platform: 'discord', messageId: dc })).toBe('');
+
+    const replies: string[] = [];
+    registerRedelivery('telegram', async (m) => { replies.push(await agent.processMessage(m.thread_id, m.content, meta, { platform: 'telegram', messageId: m.id })); });
+    await vi.waitFor(() => expect(replies).toEqual(['Hello there.']));
+    expect(ext(tg)).toBeUndefined();
+    expect(rt.turns.get(tg)!.starts).toBe(1);
+    expect(ext(dc)).toEqual({ turnId: dc, unsent: true });
+  });
+
+  it('a Discord rewrite after a block is a new turn: only the first attempt carries the message id', async () => {
+    const ids: unknown[] = [];
+    let n = 0;
+    await runGatedTurn({
+      agent: { processMessage: async (_t: string, _c: string, _m: unknown, o: any) => { ids.push(o.messageId); return 'reply'; } } as any,
+      threadId: 'x', content: 'hi', threadMeta: { name: 'x', type: 'named' }, platformContext: '', lane: 'owner', messageId: 'm-1',
+      deliver: async () => (++n === 1 ? { sent: false, reason: 'word', hits: ['x'] } : { sent: true }) as any,
+      onBlock: () => {},
+    });
+    expect(ids).toEqual(['m-1', undefined]);
+  });
+});
+
+describe('voice tone', () => {
+  it('sends the tone in the envelope, not in the words, and keeps it on a resend', async () => {
+    const t = newThread();
+    const id = randomUUID();
+    createMessage({ id, threadId: t.id, role: 'user', content: 'hello', metadata: { prosody: { calm: 0.8, tired: 0.4 } }, createdAt: new Date().toISOString() });
+    rt.refuseTurns = 1;
+    await agent.processMessage(t.id, 'hello', { name: t.name, type: 'named' }, { platform: 'web', messageId: id });
+    await resendUnsent();
+    const bodies = turnStarts().map(r => r.body);
+    expect(bodies).toHaveLength(2);
+    for (const b of bodies) {
+      expect(b.envelope.tone).toEqual({ calm: 0.8, tired: 0.4 });
+      expect(b.input).toEqual([{ type: 'text', text: 'hello' }]);
+    }
+  });
+});
+
+describe('timeouts', () => {
+  it('gives up on a hung runtime after call_timeout_seconds, and ends an unanswered cancel after cancel_grace_seconds', async () => {
+    const cfg = getSanctumConfig().agent.external!;
+    cfg.call_timeout_seconds = 0.2;
+    cfg.cancel_grace_seconds = 0.2;
+    try {
+      rt.stall = true;
+      const t0 = Date.now();
+      await expect(discover(true)).rejects.toMatchObject({ code: 'unreachable' });
+      expect(Date.now() - t0).toBeLessThan(2000);
+      rt.stall = false;
+      await discover(true);
+
+      rt.waitForCancel = true;
+      rt.ignoreCancel = true;
+      rt.script = () => [['text.delta', { text: 'Partial' }], ['turn.completed', { text: 'Partial rest' }]];
+      const t = newThread();
+      const pending = send(t.id, 'go');
+      await vi.waitFor(() => expect(ofType('stream_token')).toHaveLength(1));
+      const t1 = Date.now();
+      agent.stopGeneration();
+      expect(await pending.out).toBe('Partial');
+      expect(Date.now() - t1).toBeLessThan(2000);
+    } finally {
+      cfg.call_timeout_seconds = 60;
+      cfg.cancel_grace_seconds = 10;
+    }
+  });
+});
+
+describe('usage', () => {
+  const lastUsage = () => getDb().prepare('SELECT model, input_tokens, output_tokens FROM usage_log ORDER BY rowid DESC LIMIT 1').get();
+
+  it('feeds the context meter and the usage log when the runtime reports usage', async () => {
+    rt.script = () => [
+      ['turn.started', { model: 'runtime-model' }],
+      ['usage', { inputTokens: 1200, outputTokens: 80, contextTokens: 50000, contextLimit: 200000 }],
+      ['text.delta', { text: 'Hi' }], ['turn.completed', { text: 'Hi' }],
+    ];
+    await say(newThread().id, 'hi');
+    expect(ofType('context_usage').at(-1)).toMatchObject({ percentage: 25, tokensUsed: 50000, contextWindow: 200000 });
+    expect(lastUsage()).toEqual({ model: 'runtime-model', input_tokens: 1200, output_tokens: 80 });
+  });
+
+  it('reports nothing when the runtime supplies none', async () => {
+    const before = lastUsage();
+    await say(newThread().id, 'hi');
+    expect(ofType('context_usage')).toHaveLength(0);
+    expect(lastUsage()).toEqual(before);
   });
 });
