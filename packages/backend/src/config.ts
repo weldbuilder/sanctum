@@ -86,6 +86,7 @@ export interface SanctumConfig {
     provider: 'claude' | 'codex' | 'dsh';
     // DeepSeek Harness (dsh), the third harness. See docs/DSH.md.
     dsh: {
+      wake_recall?: boolean; // optional lookup on private wakes, no synthetic turn capture
       command: string;          // the dsh executable; 'dsh' = on PATH
       model: string;            // '' → dsh's own default model
       model_autonomous: string; // autonomous runs: wakes and read-only subagents (digest/handoff/outlook); '' = same as model

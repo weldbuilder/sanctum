@@ -96,7 +96,7 @@ export async function checkConnection(input: ConnectionInput, deps: ConnectionDe
   // DeepSeek Harness (docs/DSH.md): its own program, on a DeepSeek API key (the default route). It is installed first, then the key is tried.
   if (input.harness === 'dsh') {
     if (!deps.dshInstalled()) {
-      return { ok: false, state: 'not_installed', message: "DeepSeek Harness isn't installed on this computer yet. Ask your AI to install it (npm i -g @deepseek-ai/dsh@0.2.1-alpha.2), then check again." };
+      return { ok: false, state: 'not_installed', message: "DeepSeek Harness isn't installed on this computer yet. Ask your AI to install it (npm i -g @deepseek-ai/dsh@0.3.0-rc.2), then check again." };
     }
     if (!key) return { ok: false, state: 'no_key', message: 'Paste your DeepSeek API key first.' };
     const r = await askModels(deps, DEEPSEEK_MODELS, { Authorization: `Bearer ${key}` });

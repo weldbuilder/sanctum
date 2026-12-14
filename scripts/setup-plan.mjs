@@ -111,7 +111,7 @@ export function setupPlan(existingConfig, env = {}) {
   const rootsOpts = tenantDir ? { tmpRoot: tp.tmp } : {};
   const isCodex = (v) => v.provider === 'codex';
   const isClaude = (v) => v.provider === 'claude';
-  // DeepSeek Harness (dsh), the third harness (alpha; docs/DSH.md): its route's key lives in .env under api_key_env, else DEEPSEEK_API_KEY.
+  // DeepSeek Harness (dsh), the third harness (Node 24.22.3+ on 24.x; docs/DSH.md): its route's key lives in .env under api_key_env, else DEEPSEEK_API_KEY.
   const isDsh = (v) => v.provider === 'dsh';
   const HARNESS_NAME = { codex: 'Codex', claude: 'Claude', dsh: 'DeepSeek Harness' };
   const dshKeyVar = ex.agent?.dsh?.api_key_env || 'DEEPSEEK_API_KEY';
@@ -199,13 +199,13 @@ export function setupPlan(existingConfig, env = {}) {
     options: [
       { value: 'codex', label: 'Codex', detail: 'Any model Codex can reach. DeepSeek on an API key, a ChatGPT plan, or any provider you add to ~/.codex/config.toml (OpenAI-compatible APIs, local servers).' },
       { value: 'claude', label: 'Claude', detail: 'The Claude Agent SDK, with a Claude login or an Anthropic API key.' },
-      { value: 'dsh', label: 'DeepSeek Harness', detail: 'DeepSeek\'s own agent (alpha), on a DeepSeek API key or another route it knows.' },
+      { value: 'dsh', label: 'DeepSeek Harness', detail: 'DeepSeek\'s own agent (preview), on a DeepSeek API key or another route it knows.' },
     ],
     cli: [
       '1) Codex: any model Codex can reach. DeepSeek on an API key, a ChatGPT plan, or any',
       '   provider you add to ~/.codex/config.toml (OpenAI-compatible APIs, local servers).',
       '2) Claude: the Claude Agent SDK, with a Claude login or an Anthropic API key.',
-      '3) DeepSeek Harness: DeepSeek\'s own agent (alpha), on a DeepSeek API key or another',
+      '3) DeepSeek Harness: DeepSeek\'s own agent (preview), on a DeepSeek API key or another',
       '   route it knows (docs/DSH.md).',
     ],
     fallback: 'codex',
@@ -267,7 +267,7 @@ export function setupPlan(existingConfig, env = {}) {
   add({
     id: 'dshModel', kind: 'text', section: 'The model', when: isDsh,
     help: [
-      'DeepSeek Harness is new (alpha). Install it once, pinned: npm i -g @deepseek-ai/dsh@0.2.1-alpha.2',
+      'DeepSeek Harness needs Node 24.22.3 or later in the 24.x line. Install it once, pinned: npm i -g @deepseek-ai/dsh@0.3.0-rc.2',
       ...(ex.agent?.dsh?.model_provider ? [`It runs on the "${ex.agent.dsh.model_provider}" route; Settings → Mind changes the route.`] : []),
     ],
     question: 'DeepSeek Harness model id (empty = its own default)', default: ex.agent?.dsh?.model || '',

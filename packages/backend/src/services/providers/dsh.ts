@@ -287,12 +287,15 @@ export function dshQuery({ prompt, options }: { prompt: string | AsyncIterable<a
     // networkAccess is passed as false on purpose: there is no flag for it here, so a "web narrowed" receipt would claim something that was not applied.
     const sandboxMode = readOnly ? 'read-only' as const : runLimits({ sandboxMode: dx.sandbox_mode, networkAccess: false }, { harness: 'dsh', threadId: sanctum?.threadId }).sandboxMode;
 
-    const useMemory = !readOnly && !sanctum?.autonomous && !noMemory;
+    const privateTurn = !readOnly && !sealed && !noMemory;
+    const useMemory = privateTurn && !sanctum?.autonomous;
+    const recallWake = privateTurn && dx.wake_recall === true && sanctum?.autonomous === true
+      && !!sanctum.threadId && sanctum.senderIsOwner !== false;
     let memoryBlock = '';
     // Per-message Mind recall. The SDK's UserPromptSubmit hook does not fire on
     // this path, so the adapter asks itself; same gate as Revien.
     let mindBlock = '';
-    if (useMemory) {
+    if (useMemory || recallWake) {
       const [memory, mind] = await Promise.all([
         recallForPrompt(sanctum?.userContent ?? prompt, sanctum?.threadId),
         mindRecallBlock(sanctum?.userContent ?? prompt),

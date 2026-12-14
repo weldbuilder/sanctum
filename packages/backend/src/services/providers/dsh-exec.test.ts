@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 const fakeBin = vi.hoisted(() => ({ path: '' }));
 vi.mock('../../config.js', () => ({ PROJECT_ROOT: '/nonexistent-sanctum-root', getSanctumConfig: () => ({ agent: { dsh: { command: fakeBin.path, home: '', model_provider: '', api_key_env: '', base_url: '' } } }) }));
 import { runDshSummarizer, buildOverlay, buildExecArgs, buildExecEnv, defangTemplate, runDshExec } from './dsh-exec.js';
-import { DSH_BASE_ROW_IDS } from '../plugins.js';
+import { DSH_LEGACY_TOOLS, DSH_BASE_ROW_IDS } from '../plugins.js';
 
 const base = { sandboxMode: 'workspace-write' as const, cwd: '/home/c' };
 const row = (o: any[], id: string) => o.find((r) => r.id === id);
@@ -84,10 +84,10 @@ describe('buildOverlay: sealed (the public lane)', () => {
   const disabled = (o: any[]) => new Set(o.filter((r) => r.disabled === true).map((r) => r.id as string));
   // The rows that provide a tool or reach outside the run, from the committed base list.
   const SEALED_PATTERNS: RegExp[] = [
-    /^tool-/, /^web$/, /^web-search-deepseek$/, /^web-fetch-http$/, /^mcp-resources$/, /^subagent/, /^workflow-ptc$/, /^ptc-runtime$/,
+    /^tool-(?!registry-native$)/, /^web$/, /^web-search-deepseek$/, /^web-fetch-http$/, /^mcp-resources$/, /^subagent/, /^workflow-ptc$/, /^ptc-runtime$/,
     /^plan-mode$/, /^skill$/, /^skill-filesystem$/, /^agent-instructions$/, /^commands$/, /^command-/,
   ];
-  const mustBeOff = [...DSH_BASE_ROW_IDS].filter((id) => SEALED_PATTERNS.some((re) => re.test(id)));
+  const mustBeOff = [...DSH_BASE_ROW_IDS, ...DSH_LEGACY_TOOLS].filter((id) => SEALED_PATTERNS.some((re) => re.test(id)));
 
   it('disables every id of the committed dsh base list that provides a tool or a side effect, so a dsh upgrade that adds a tool row fails here', () => {
     const off = disabled(buildOverlay(sealed));
@@ -95,17 +95,17 @@ describe('buildOverlay: sealed (the public lane)', () => {
     expect(mustBeOff.filter((id) => !off.has(id))).toEqual([]);
   });
 
-  it('names the tool rows dsh ships today (the verifier run had 25 tools)', () => {
+  it('names the tool rows dsh ships today', () => {
     const off = disabled(buildOverlay(sealed));
     for (const id of ['tool-bash', 'tool-pwsh', 'tool-jobs', 'tool-fs', 'tool-fs-search', 'tool-skill', 'tool-subagent', 'tool-subagent-fork',
-      'tool-subagent-control', 'tool-subagent-list-agents', 'tool-workflow', 'tool-web', 'tool-todo', 'tool-goal', 'tool-working-directory',
+      'tool-subagent-control', 'tool-agent-team', 'tool-workflow', 'tool-web', 'tool-todo', 'tool-goal',
       'web', 'web-search-deepseek', 'web-fetch-http', 'mcp-resources', 'workflow-ptc', 'ptc-runtime', 'plan-mode', 'skill', 'skill-filesystem',
-      'agent-instructions', 'commands']) expect(off.has(id), id).toBe(true);
+      'agent-instructions', 'commands', 'upstream-skills', 'agent-team', 'web-deepseek-api', 'remote-access']) expect(off.has(id), id).toBe(true);
   });
 
-  it('disables only ids that exist in the base composition (a typo would silently disable nothing)', () => {
+  it('disables only current and previously pinned tool ids (a typo would silently disable nothing)', () => {
     const off = [...disabled(buildOverlay(sealed))];
-    expect(off.filter((id) => !DSH_BASE_ROW_IDS.has(id))).toEqual([]);
+    expect(off.filter((id) => !DSH_BASE_ROW_IDS.has(id) && !DSH_LEGACY_TOOLS.includes(id))).toEqual([]);
   });
 
   it('writes no mcp row and no plugin row, whatever it is handed', () => {

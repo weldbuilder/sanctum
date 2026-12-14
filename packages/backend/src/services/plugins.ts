@@ -66,30 +66,39 @@ const PKG_NAME_RE = /^@?[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)*$/;
 const ASK_USER_ID = 'tool-ask-user';
 const ASK_USER_NAME = '@deepseek-ai/dsh-tool-ask-user';
 /** Every row id in dsh's real headless composition: the ids in dsh-base/cordis.patch.yml and
- *  dsh-headless/cordis.patch.yml, as shipped in @deepseek-ai/dsh 0.2.1-alpha.2 (extracted with
- *  `grep -E "^\s*(- )?id: "` over both files, 96 unique ids). dsh addresses a row by id, so an
+ *  dsh-headless/cordis.patch.yml, as shipped in @deepseek-ai/dsh 0.3.0-rc.2 (extracted with
+ *  `grep -E "^\s*(- )?id: "` over both files, 106 unique ids). dsh addresses a row by id, so an
  *  inserted row that reuses one is either a duplicate dsh refuses (exit 1) or, written without a
  *  `name`, a nameless entry dsh disables, which takes `approval` and `permission` down with it.
  *  A plugin row with one of these ids is rejected. Re-extract when dsh is upgraded. `mcp-*` ids
  *  belong to buildOverlay's own MCP rows and are reserved by prefix. */
 export const DSH_BASE_ROW_IDS: ReadonlySet<string> = new Set([
-  'agent', 'agent-default-model', 'agent-instructions', 'agent-loop', 'approval', 'attachment-local', 'authorization',
-  'bash-sandbox', 'command-compact', 'command-feedback', 'command-goal', 'commands', 'compaction-basic', 'config-editor',
-  'credentials', 'deepseek-account', 'deepseek-llm-api-extensions', 'fs-observation-policy', 'fs-sandbox', 'goal',
-  'goal-round-driver', 'headless-runner', 'headless-startup', 'hmr', 'image-offload', 'jobs', 'llm', 'llm-deepseek',
-  'llm-deepseek-account', 'llm-pi-ai', 'llm-retry', 'mcp-resources', 'otel', 'permission', 'plan-mode', 'plugin-manager',
-  'plugin-package-inventory-deepseek', 'ptc-runtime', 'pwsh-sandbox', 'repeat-tool-reminder', 'sandbox', 'sandbox-policy',
-  'session', 'session-checkpoint-policy', 'session-log-deepseek', 'session-persistence-jsonl', 'session-projection',
-  'session-projection-cache', 'session-query-sqlite', 'session-telemetry-otel', 'session-title', 'session-title-llm', 'settings',
-  'shell-env', 'skill', 'skill-filesystem', 'spill-local', 'spill-policy', 'storage', 'storage-domain', 'storage-json',
-  'subagent', 'subagent-fork-in-process', 'subagent-spawn-in-process', 'subprocess', 'system-prompt', 'timeout-policy', 'timer',
-  'token-meter', 'tool-bash', 'tool-fs', 'tool-fs-search', 'tool-goal', 'tool-jobs', 'tool-plugin-manager', 'tool-pwsh',
+  'agent', 'agent-default-model', 'agent-instructions', 'agent-loop', 'agent-preset-registry',
+  'agent-team', 'approval', 'attachment-local', 'authorization', 'bash-sandbox',
+  'cli-account', 'command-compact', 'command-feedback', 'command-goal', 'commands',
+  'compaction-basic', 'config-editor', 'credentials', 'deepseek-account', 'deepseek-auth',
+  'deepseek-llm-api-extensions', 'fs-observation-policy', 'fs-sandbox', 'goal', 'goal-round-driver',
+  'headless-runner', 'headless-startup', 'hmr', 'image-offload', 'jobs',
+  'llm', 'llm-deepseek', 'llm-deepseek-account', 'llm-pi-ai', 'llm-retry',
+  'mcp-resources', 'otel', 'permission', 'plan-mode', 'plugin-manager',
+  'plugin-package-inventory-deepseek', 'ptc-runtime', 'pwsh-sandbox', 'remote-access', 'repeat-tool-reminder',
+  'sandbox', 'sandbox-policy', 'session', 'session-checkpoint-policy', 'session-data-persisted',
+  'session-log-deepseek', 'session-persistence-jsonl', 'session-projection', 'session-projection-cache', 'session-query-sqlite',
+  'session-telemetry-otel', 'session-title', 'session-title-llm', 'settings', 'shell-env',
+  'skill', 'skill-filesystem', 'spill-local', 'spill-policy', 'storage',
+  'storage-domain', 'storage-json', 'subagent', 'subagent-fork-in-process', 'subagent-spawn-in-process',
+  'subprocess', 'system-prompt', 'timeout-policy', 'timer', 'token-meter',
+  'tool-agent-team', 'tool-bash', 'tool-fs', 'tool-fs-search', 'tool-goal',
+  'tool-jobs', 'tool-plugin-manager', 'tool-pwsh', 'tool-registry-native', 'tool-registry-ptc',
   'tool-result-pruner', 'tool-skill', 'tool-subagent', 'tool-subagent-control', 'tool-subagent-fork',
-  'tool-subagent-list-agents', 'tool-todo', 'tool-web', 'tool-workflow', 'tool-working-directory', 'tools', 'typert',
-  'typert-gateway', 'typert-loader', 'user-questions', 'web', 'web-fetch-http', 'web-search-deepseek', 'workflow-ptc',
-  'working-directory',
+  'tool-todo', 'tool-web', 'tool-workflow', 'tools', 'typert',
+  'typert-gateway', 'typert-loader', 'upstream-skills', 'user-questions', 'web',
+  'web-deepseek-api', 'web-fetch-http', 'web-search-deepseek', 'workflow-ptc', 'working-directory',
+  'working-directory-context',
 ]);
-const isReservedRowId = (id: string) => DSH_BASE_ROW_IDS.has(id) || id.startsWith('mcp-');
+// App updates can precede the operator's global CLI upgrade. Keep old tools reserved and sealed.
+export const DSH_LEGACY_TOOLS = ['tool-working-directory', 'tool-subagent-list-agents'];
+const isReservedRowId = (id: string) => DSH_BASE_ROW_IDS.has(id) || DSH_LEGACY_TOOLS.includes(id) || id.startsWith('mcp-');
 const HELP_MAX = 4000;
 
 export interface PluginRow {

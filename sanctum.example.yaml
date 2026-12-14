@@ -89,9 +89,10 @@ agent:
                                   # conversations, found by meaning on this computer (nothing to install; every harness).
                                   # Unset: used only while a chosen Revien cannot be reached. false: never.
   provider: "codex"               # "claude" | "codex" | "dsh"  (env: AGENT_PROVIDER). This template sets "codex"; with no value the built-in default is "claude".
-  # DeepSeek Harness, the third harness (alpha; see docs/DSH.md). Used only when provider is "dsh".
-  # Install it yourself and pin the version: npm i -g @deepseek-ai/dsh@0.2.1-alpha.2
+  # DeepSeek Harness, the third harness (Node 24.22.3+ on 24.x; see docs/DSH.md). Used only when provider is "dsh".
+  # Install it yourself and pin the version: npm i -g @deepseek-ai/dsh@0.3.0-rc.2
   dsh:
+    # wake_recall: true           # opt in to memory lookup for private wakes. No wake prompt ingestion.
     command: "dsh"                # the dsh executable ("dsh" = on PATH)
     model: ""                     # "" = dsh's default model
     model_autonomous: ""          # autonomous runs: wakes and read-only subagents (digest/handoff/outlook). "" = same as model

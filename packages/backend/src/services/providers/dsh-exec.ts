@@ -1,7 +1,7 @@
 // DeepSeek Harness (dsh) runner. Spawns `dsh headless --json` and yields its
 // NDJSON run events (session, status, thinking, text, tool_call, tool_result,
 // final). The CLI surface and the patch-overlay syntax below were checked
-// against @deepseek-ai/dsh 0.2.1-alpha.2 (`--dump-config`); the model call
+// against @deepseek-ai/dsh 0.3.0-rc.2 (`--dump-config`); the model call
 // itself needs a provider key and has not been exercised. See docs/DSH.md.
 //
 // Per-run configuration is a YAML patch overlay (`--patch <file>`) plus env.
@@ -14,7 +14,7 @@ import { mkdtemp } from 'node:fs/promises';
 import { ownAssertReal, ownMkdirAsync, ownRmAsync, ownWriteFileAsync } from '../../tenancy/own-files.js';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DSH_BASE_ROW_IDS, pluginRows, type PluginRunKind } from '../plugins.js';
+import { DSH_LEGACY_TOOLS, DSH_BASE_ROW_IDS, pluginRows, type PluginRunKind } from '../plugins.js';
 import { routeKeyVar } from './dsh-key.js';
 import { ENV_ALLOW, childRunBase } from '../../tenancy/child.js';
 import { tenancyEnabled, tenantTmpRoot } from '../../tenancy/context.js';
@@ -84,16 +84,18 @@ export function defangTemplate(text: string): string {
 /** The rows of dsh's base composition (DSH_BASE_ROW_IDS, services/plugins.ts) a sealed run turns off: everything that
  *  provides a tool or reaches outside the run. Matched against the committed list, so a row a dsh upgrade adds to the
  *  list under one of these names is off from the first run, and the test that walks the list fails if one is missed.
- *  Against dsh 0.2.1-alpha.2 (`--dump-config`, a fake model logging the tool list) this leaves the model ZERO tools. */
+ *  Against dsh 0.3.0-rc.2 (`--dump-config`, a fake model logging the tool list) this leaves the model ZERO tools. */
 const SEALED_OFF: RegExp[] = [
-  /^tool-/, // tool-bash, -pwsh, -jobs, -fs, -fs-search, -skill, -subagent*, -workflow, -web, -todo, -goal, -working-directory, ...
+  // The native registry must load even with zero registered tools.
+  /^tool-(?!registry-native$)/,
   /^web$/, /^web-search-deepseek$/, /^web-fetch-http$/, /^mcp-resources$/,
   /^subagent/, /^workflow-ptc$/, /^ptc-runtime$/, /^plan-mode$/,
+  /^upstream-skills$/, /^agent-team$/, /^web-deepseek-api$/, /^remote-access$/,
   /^skill$/, /^skill-filesystem$/,
   /^agent-instructions$/, // no AGENTS.md in public
   /^commands$/, /^command-/,
 ];
-export const sealedOffRows = (): string[] => [...DSH_BASE_ROW_IDS].filter((id) => SEALED_OFF.some((re) => re.test(id))).sort();
+export const sealedOffRows = (): string[] => [...DSH_BASE_ROW_IDS, ...DSH_LEGACY_TOOLS].filter((id) => SEALED_OFF.some((re) => re.test(id))).sort();
 
 /** The overlay as a patch list. JSON is valid YAML, so it is written as JSON. */
 export function buildOverlay(p: DshExecParams, ephemeralRoot?: string): any[] {

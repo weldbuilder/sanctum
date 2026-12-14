@@ -95,7 +95,7 @@ Neither root loads anything by itself: see Enabling.
   run, and if several enabled plugins ask for it the first one's row is the only one
   emitted. Any other id that equals a row in dsh's real composition is rejected, not
   prefixed: `DSH_BASE_ROW_IDS` in `plugins.ts` lists the ids from dsh-base's and
-  dsh-headless's `cordis.patch.yml` (dsh 0.2.1-alpha.2; re-extract on a dsh upgrade),
+  dsh-headless's `cordis.patch.yml` (dsh 0.3.0-rc.2; re-extract on a dsh upgrade),
   plus `mcp-*`. That includes `approval`: a plugin cannot touch the base `approval`
   row (patching an existing row has to be a top-level patch entry, never a row inside
   `insert`, and the loader only writes `insert` rows).
