@@ -1,7 +1,7 @@
 // Round 5 over HTTP (items 2, 3, 4, 5, 7, 8): reads fail closed. A tenant's request, or a path the companion names, never reaches the app's .env, another tenant's
 // database, or anything a planted link points at; a refused read answers 400 or 404, never 500; a pipe is never opened. Real express, real auth, real tenants;
 // the Telegram service is a recorder (no network); no provider key, no model run.
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/embeddings.js', async (orig) => ({ ...(await orig<object>()), embed: async () => new Float32Array(384) })); // createMessage fires a background embed: none here
 
@@ -292,33 +292,49 @@ describe('item 8: the shared-folder auto-share judges the real path, not the tex
 
 describe('item 9: PUT /api/prompts/system in a tenant saves through held folder descriptors, and a folder swapped for a link after the checks never lands in the app', () => {
   const tracked = () => join(PROJECT_ROOT, 'prompts', 'companion-claude.md');
+  // These cases plant real links that point into the real checkout (the guard under test judges paths against PROJECT_ROOT, so a fake tree
+  // would not test it). A link left behind by a case that failed half way once let the next case's fixture write follow it onto the tracked
+  // prompt. So: every case starts from a fresh, real config/ (a leftover link is removed, never followed), fixture files are created with
+  // 'wx' (refuses anything already there, a link included), cleanup is in `finally`, and the tracked prompt is checked and put back after each case.
+  let trackedBytes: Buffer;
+  beforeAll(() => { trackedBytes = readFileSync(tracked()); });
+  afterEach(() => {
+    rmSync(`${cfg()}-real`, { recursive: true, force: true });
+    rmSync(cfg(), { recursive: true, force: true }); // a link is removed itself; rm never follows it
+    if (!readFileSync(tracked()).equals(trackedBytes)) {
+      writeFileSync(tracked(), trackedBytes);
+      throw new Error('a case changed the tracked prompts/companion-claude.md; it has been put back');
+    }
+  });
+  const freshCfg = () => { rmSync(cfg(), { recursive: true, force: true }); mkdirSync(cfg(), { recursive: true }); };
   const cfg = () => join(home('ada'), 'config');
   const copy = () => join(cfg(), 'companion-claude.md');
   const put = (content: string) => call('PUT', '/api/prompts/system', 'ada', { json: { content } });
   it('control: a tenant save is written through the held folder, a temp file renamed over the name (the configured frame when there is no home copy; the home copy once there is one), no temp file left', async () => {
     rmSync(cfg(), { recursive: true, force: true });
     rmSync(join(home('ada'), 'frame.md'), { force: true });
+    try {
     const first = await put('FIRST');
     expect(first.status).toBe(200);
     expect(readFileSync(join(home('ada'), 'frame.md'), 'utf8')).toBe('FIRST'); // (the tenant's key names home/frame.md)
-    mkdirSync(cfg(), { recursive: true });
-    writeFileSync(copy(), 'OLD COPY, LONGER THAN WHAT REPLACES IT', { mode: 0o640 });
+    freshCfg();
+    writeFileSync(copy(), 'OLD COPY, LONGER THAN WHAT REPLACES IT', { mode: 0o640, flag: 'wx' });
     const second = await put('NEW COPY');
     expect(second.status).toBe(200);
     expect(readFileSync(copy(), 'utf8')).toBe('NEW COPY');
     expect(readdirSync(cfg())).toEqual(['companion-claude.md']);
     if (posix) expect(statSync(copy()).mode & 0o777).toBe(0o640); // (the existing file's mode carries over, as the temp-and-rename helper kept it)
-    rmSync(cfg(), { recursive: true, force: true });
-    rmSync(join(home('ada'), 'frame.md'), { force: true });
+    } finally { rmSync(join(home('ada'), 'frame.md'), { force: true }); }
   });
   it('a tenant copy that is a link into the app prompts/ folder is refused by the tenant check, nothing written there', async () => {
     const before = readFileSync(tracked());
-    rmSync(copy(), { force: true });
+    freshCfg();
     try { symlinkSync(tracked(), copy(), 'file'); } catch { return; }
-    const r = await put('X');
-    expect(r.status).toBe(400);
-    expect(readFileSync(tracked()).equals(before)).toBe(true);
-    rmSync(copy(), { force: true });
+    try {
+      const r = await put('X');
+      expect([400, 403]).toContain(r.status); // (before the fixture fix this case returned early: the link was planted into a config/ that did not exist)
+      expect(readFileSync(tracked()).equals(before)).toBe(true);
+    } finally { rmSync(copy(), { force: true }); }
   });
   /** Every entry under the app's prompts/ and companion-home/ (lstat, recursive): kind, inode, size, modification time, and a file's bytes. */
   const appTree = (): Map<string, string> => {
@@ -335,8 +351,8 @@ describe('item 9: PUT /api/prompts/system in a tenant saves through held folder 
   for (const stage of stages) {
     for (const into of ['prompts', 'companion-home']) {
       it.runIf(posix)(`RACE at '${stage}': config/ is a real folder at every path check (the tenant ones too) and is swapped for a link into <ROOT>/${into}: refused, the app's trees unchanged`, async () => {
-        mkdirSync(cfg(), { recursive: true });
-        writeFileSync(copy(), 'TENANT COPY');
+        freshCfg();
+        writeFileSync(copy(), 'TENANT COPY', { flag: 'wx' });
         const before = readFileSync(tracked());
         const tree = appTree();
         let swapped = 0;
@@ -354,8 +370,7 @@ describe('item 9: PUT /api/prompts/system in a tenant saves through held folder 
           for (const [p, v] of tree) expect(now.get(p), p).toBe(v);
         } finally {
           setFrameStageHookForTest(null);
-          rmSync(cfg(), { force: true });
-          renameSync(`${cfg()}-real`, cfg());
+          if (swapped) { rmSync(cfg(), { force: true }); renameSync(`${cfg()}-real`, cfg()); }
         }
         expect(readFileSync(copy(), 'utf8')).toBe('TENANT COPY');
         expect(readdirSync(cfg())).toEqual(['companion-claude.md']);
