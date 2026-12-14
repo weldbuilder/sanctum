@@ -250,9 +250,10 @@ function checkOptionalFeatures(r, file, env) {
   const clean = (v) => (typeof v === 'string' ? v.trim() : '');
   const provider = clean(dig(file, 'imagegen.provider')).toLowerCase();
   if (dig(file, 'isolated') === true) {
-    r.info('isolated', dig(file, 'revien.ingest') === true
-      ? 'isolated install, but revien.ingest is true: finished turns ARE written to the Revien daemon at revien.url. Point it at a test daemon only.'
-      : 'isolated install: no finished turn is written to Revien and nothing is ingested in the background (docs/CONFIGURATION.md "Isolated mode").');
+    const test = ['revien', 'integrations.mind_cloud'].filter((k) => dig(file, `${k}.isolated`) === true);
+    r.info('isolated', `isolated install: production memory services are neither read nor written, and nothing is ingested in the background${test.length ? `; used as isolated test services: ${test.join(', ')}` : ''} (docs/CONFIGURATION.md "Isolated mode").`);
+  } else if (dig(file, 'revien.enabled') !== false && dig(file, 'revien.url') === undefined) {
+    r.info('revien', 'Revien memory is on at the default address http://127.0.0.1:7437 without revien.url being set. If another install\'s daemon already listens there, this companion would read and write that store. Set revien.url to this install\'s own daemon, or revien.enabled: false.');
   }
   if (!provider || provider === 'none') r.info('imagegen', `image generation off; see ${UPGRADE_PICTURES}.`);
   else if (!Object.hasOwn(IMAGEGEN_KEY_ENV, provider)) r.warn('imagegen', `imagegen.provider is ${JSON.stringify(provider)}; use "none", "runware" or "replicate". Pictures are off.`);

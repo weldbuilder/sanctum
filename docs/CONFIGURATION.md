@@ -798,8 +798,14 @@ Saving a `mind.*` setting while a check is running queues exactly one more check
 | `revien.enabled` | `true` | Recall from a local Revien daemon before each message and hand it each finished turn. Unreachable: nothing breaks. |
 | `revien.url` | `http://127.0.0.1:7437` | The daemon's address. |
 | `revien.recall_limit` / `revien.timeout_ms` | `6` / `2500` | Memories added per message; how long recall may take. |
-| `revien.ingest` | unset | Hand finished turns to the daemon. Unset: yes, except on an isolated install. `false`: never. `true`: also on an isolated install. |
+| `revien.ingest` | unset | `false`: never hand finished turns to the daemon (recall still works). |
+| `revien.isolated` | `false` | This daemon is an isolated test daemon: the only kind an isolated install uses. |
+| `integrations.mind_cloud.isolated` | `false` | The same, for the Mind. |
 | `isolated` | `false` | **Isolated mode**, for a testing or migration install. |
+
+**The default address.** With Revien on and no `revien.url` written down, the app uses `http://127.0.0.1:7437`. If
+another install's daemon already listens there, this companion reads and writes that store. `npm run doctor`
+notes it; give each install its own daemon address, or set `revien.enabled: false`.
 
 **One memory per turn.** Each finished turn is sent under a source id made of the thread, the companion and the
 persisted id of the message it answers, never the time. The companion's database records every turn it hands
@@ -808,11 +814,13 @@ did not take stays pending and is sent again, with its original time, after a la
 tries). A send whose answer was lost after the daemon stored it may be repeated under the same source id.
 
 **Isolated mode** (`isolated: true`) is for an install that runs beside a live one, to test or to rehearse a
-migration. It writes nothing to Revien: no finished turn is sent and none is recorded to send later, so turning it
-off later does not replay the test's conversations. Recall still reads whatever `revien.url` names; point it at a
-test daemon, or turn `revien.enabled` off. To test ingest itself, set `revien.ingest: true` with a test daemon's
-`revien.url`. `npm run doctor` names the mode. In a household, `isolated: true` in the operator's file holds for
-every companion.
+migration. It neither reads nor writes a production memory service: no recall from Revien or the Mind (a read can
+change a service's own ranking, counters or audit trail), no finished turn sent, nothing recorded to send later, so
+turning the mode off does not replay the test's conversations. Sanctum's own memory of earlier conversations in
+this install's database still works. A service you set up for the test is used once it is marked as one:
+`revien.isolated: true` with that daemon's `revien.url`, or `integrations.mind_cloud.isolated: true`. The
+companion's own MCP servers (its `.mcp.json`) are not changed by the mode: point them at test services too.
+`npm run doctor` names the mode. In a household, `isolated: true` in the operator's file holds for every companion.
 
 ### `google` — Google Workspace
 

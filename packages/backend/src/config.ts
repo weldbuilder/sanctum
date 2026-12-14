@@ -184,6 +184,8 @@ export interface SanctumConfig {
       // The mind's id on the service (sanctum-mind requires it on every verb).
       // Settings → Mind (`mind.mind_id` in the DB) takes precedence.
       mind_id: string;
+      /** This Mind is an isolated test service: the only kind an isolated install calls. */
+      isolated?: boolean;
     };
   };
   google: {
@@ -213,11 +215,13 @@ export interface SanctumConfig {
     url: string;
     recall_limit: number;
     timeout_ms: number;
-    /** Hand finished turns to Revien. Unset: yes, except on an isolated install. */
+    /** false: never hand finished turns to Revien (recall still works). */
     ingest?: boolean;
+    /** This daemon is an isolated test daemon: the only kind an isolated install reads or writes. */
+    isolated?: boolean;
   };
-  /** A testing or migration install (docs/CONFIGURATION.md "Isolated mode"): no memory written to Revien and no background ingestion, unless
-   *  revien.ingest is set true on purpose (for a test daemon). */
+  /** A testing or migration install (docs/CONFIGURATION.md "Isolated mode"): production memory services are neither read nor written, and nothing
+   *  is ingested in the background, unless a service is marked as an isolated one of its own. */
   isolated?: boolean;
   // The skill library (docs/SKILLS.md): core and shared skills kept beside the companion's own. Off until it is finished.
   skills?: {

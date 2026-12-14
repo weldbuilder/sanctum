@@ -8,7 +8,7 @@ let cfg: any;
 vi.mock('../config.js', () => ({ getSanctumConfig: () => cfg }));
 vi.mock('./local-recall.js', () => ({ localRecall: async () => '' }));
 
-import { ingestTurn, turnSourceId, _resetRevienWarning } from './revien.js';
+import { ingestTurn, recallForPrompt, turnSourceId, _resetRevienWarning } from './revien.js';
 import { getDb, initDb } from './db.js';
 
 const on = { enabled: true, url: 'http://127.0.0.1:7437', recall_limit: 6, timeout_ms: 2500 };
@@ -78,12 +78,13 @@ describe('a failed send is retried, never marked done early', () => {
 });
 
 describe('isolated mode and existing installs', () => {
-  it('an isolated install writes nothing to memory and records nothing to send later, unless revien.ingest is true on purpose', async () => {
+  it('an isolated install neither writes to nor reads a production daemon, and records nothing to send later; a daemon marked isolated is used', async () => {
     cfg = { isolated: true, revien: { ...on } };
     await ingestTurn(turn('m1'));
+    expect(await recallForPrompt('anything')).toBe('');
     expect(fetchMock).not.toHaveBeenCalled();
     expect(rows()).toEqual([]);
-    cfg = { isolated: true, revien: { ...on, ingest: true } };
+    cfg = { isolated: true, revien: { ...on, isolated: true } };
     await ingestTurn(turn('m2'));
     expect(sent()).toEqual(['sanctum-mobile:t1:companion:m2']);
   });

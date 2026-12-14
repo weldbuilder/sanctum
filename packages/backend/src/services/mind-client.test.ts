@@ -526,3 +526,16 @@ describe('the effective URL and the key that goes with it', () => {
     });
   });
 });
+
+describe('isolated mode', () => {
+  beforeEach(() => { vi.unstubAllEnvs(); dbConfig.clear(); });
+  it('an isolated install never calls a production Mind; one marked isolated is used', () => {
+    dbConfig.set('mind.enabled', 'true'); dbConfig.set('mind.url', 'http://h:8002'); dbConfig.set('mind.mind_id', 'alpha'); vi.stubEnv('MIND_API_KEY', 'env-key-1234');
+    const cfg = (mind: object) => ({ isolated: true, integrations: { mind_cloud: { enabled: false, mcp_url: '', mind_id: '', ...mind } }, agent: { mcp_json_path: '/nonexistent/.mcp.json' } });
+    vi.mocked(getSanctumConfig).mockReturnValue(cfg({}) as never);
+    expect(describeMindSettings()).toMatchObject({ enabled: false, settings: null });
+    expect(resolveMindSettings()).toBeNull();
+    vi.mocked(getSanctumConfig).mockReturnValue(cfg({ isolated: true }) as never);
+    expect(resolveMindSettings()?.root).toBe('http://h:8002');
+  });
+});

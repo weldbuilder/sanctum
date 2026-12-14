@@ -118,12 +118,18 @@ describe('doctor: the home\'s .claude', () => {
   });
 });
 
-describe('doctor: isolated mode', () => {
-  it('says an isolated install writes no memory, and says loudly when revien.ingest turns writes back on', () => {
-    const isolated = (yaml) => { const root = app(yaml); try { return go(root).sections.flatMap((s) => s.checks).find((c) => c.check === 'isolated'); } finally { cleanup(root); } };
-    expect(isolated('')).toBeUndefined();
-    expect(isolated('isolated: true\n')).toMatchObject({ status: 'INFO', message: expect.stringMatching(/no finished turn is written to Revien/) });
-    expect(isolated('isolated: true\nrevien:\n  ingest: true\n').message).toMatch(/ARE written/);
+describe('doctor: isolated mode and the memory address', () => {
+  const check = (yaml, name) => { const root = app(yaml); try { return go(root).sections.flatMap((s) => s.checks).find((c) => c.check === name); } finally { cleanup(root); } };
+  it('says an isolated install reads and writes no production memory, and names any service marked as an isolated test service', () => {
+    expect(check('', 'isolated')).toBeUndefined();
+    expect(check('isolated: true\n', 'isolated')).toMatchObject({ status: 'INFO', message: expect.stringMatching(/neither read nor written/) });
+    expect(check('isolated: true\nrevien:\n  isolated: true\n', 'isolated').message).toMatch(/isolated test services: revien/);
+  });
+  it('warns when Revien is on at the default address without one being named, and not once one is', () => {
+    expect(check('', 'revien')).toMatchObject({ status: 'INFO', message: expect.stringMatching(/another install's daemon/) });
+    expect(check('revien:\n  url: "http://127.0.0.1:7500"\n', 'revien')).toBeUndefined();
+    expect(check('revien:\n  enabled: false\n', 'revien')).toBeUndefined();
+    expect(check('isolated: true\n', 'revien')).toBeUndefined();
   });
 });
 
@@ -436,7 +442,7 @@ describe('doctor: pictures and summaries', () => {
         expect(c.message).toBe('image generation off; see UPGRADE.md, "Pictures and companion-voiced summaries".');
         expect(lines(report, 'WARN')).toEqual([]);
         expect(report.exitCode).toBe(0);
-        expect(report.counts.INFO).toBe(2); // imagegen, and the always-present permissions line
+        expect(report.counts.INFO).toBe(3); // imagegen, the always-present permissions line, and the Revien default-address note (this yaml names no revien.url)
         expect(formatReport(report)).toMatch(/\n {2}INFO {2}imagegen: image generation off; see UPGRADE\.md/);
       } finally { cleanup(root); }
     }

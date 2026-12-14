@@ -8,7 +8,8 @@
 // Both functions never throw. When the daemon is down, one line is logged the first time; later calls retry quietly.
 import { getSanctumConfig } from '../config.js';
 import { createHash } from 'node:crypto';
-import { companionId, getProcessConfig, tenancyEnabled } from '../tenancy/context.js';
+import { companionId, tenancyEnabled } from '../tenancy/context.js';
+import { isolatedInstall } from './isolated.js';
 import { getDb } from './db.js';
 import { localRecall } from './local-recall.js';
 
@@ -19,6 +20,8 @@ let warned = false;
 
 function settings() {
   const r = getSanctumConfig().revien;
+  // An isolated install never reads or writes a production daemon: only one marked `revien.isolated: true` (a test daemon) is used.
+  if (isolatedInstall() && r?.isolated !== true) return null;
   // Tenant mode reads the effective boolean only: anything but `true` is off (a string "false" or `yes` is never a truthy switch).
   if (tenancyEnabled()) return r && r.enabled === true ? r : null;
   return r && r.enabled ? r : null;
@@ -68,17 +71,10 @@ export async function recallForPrompt(query: string, threadId?: string): Promise
   }
 }
 
-/** The operator's `isolated: true` holds for every companion in a household, whatever a tenant.yaml says. */
-function processIsolated(): boolean {
-  try { return getProcessConfig().isolated === true; } catch { return false; } // no process config (a test harness): only the tenant's own counts
-}
-
-/** Whether finished turns go to Revien: Revien on, `revien.ingest` not false, and an isolated install only when `revien.ingest` is true. */
+/** Whether finished turns go to Revien: Revien in use (settings()) and `revien.ingest` not false. */
 function ingestSettings() {
   const r = settings();
-  if (!r || r.ingest === false) return null;
-  const isolated = getSanctumConfig().isolated === true || (tenancyEnabled() && processIsolated());
-  return isolated && r.ingest !== true ? null : r;
+  return r && r.ingest !== false ? r : null;
 }
 
 /** A turn's source id: the companion, the thread and a persisted message id, so the same turn always gets the same one. A caller with no

@@ -18,6 +18,7 @@ import { envFor } from '../tenancy/context.js';
 import { existsSync } from 'node:fs';
 import { readOwnText } from '../tenancy/own-files.js';
 import { getConfig } from './db.js';
+import { isolatedInstall } from './isolated.js';
 import { getSanctumConfig } from '../config.js';
 import { resolveSetting, resolveSecret, resolveSettingFrom, resolveSecretFrom, type Layers } from './settings/index.js';
 
@@ -115,6 +116,8 @@ export function describeMindSettingsFrom(src: MindSettingsSources): MindSettings
 export function describeMindSettings(): MindSettingsReport {
   let cfg: ReturnType<typeof getSanctumConfig> | null = null;
   try { cfg = getSanctumConfig(); } catch { cfg = null; }
+  // An isolated install never calls a production Mind (a read can change its state): only one marked `mind_cloud.isolated: true`.
+  if (cfg && isolatedInstall() && cfg.integrations?.mind_cloud?.isolated !== true) return { enabled: false, settings: null, missing: [] };
   return describeMindSettingsFrom({
     read: (key) => { try { return (getConfig(key) ?? '').trim(); } catch { return ''; } },
     yaml: cfg?.integrations?.mind_cloud,

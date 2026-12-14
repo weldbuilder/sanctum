@@ -62,8 +62,8 @@ Not in a bundle: identity and persona files (the identity loader owns those), cr
 Two requirements bind the importer and the live memory path:
 
 1. **Revien ingestion is off on a shadow or migration installation until it is configured on purpose.** An import
-   never writes to Revien. A shadow install sets `isolated: true`, which stops every Revien write until
-   `revien.ingest: true` is set on purpose; the doctor names the mode.
+   never writes to Revien. A shadow install sets `isolated: true`, which stops every read and write of a
+   production memory service until one is marked as an isolated test service; the doctor names the mode.
 2. **Stable source identifiers, idempotent ingestion.** An imported row's identity is its source's
    `(system, id)`, never a time the import was run; importing or retrying the same bundle adds nothing.
 
