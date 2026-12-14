@@ -69,6 +69,9 @@ describe('a git checkout', () => {
     write(app, '.mcp.json', '{"mcpServers":{"garden":{"command":"garden-mcp"}}}');
     write(app, 'data/sanctum.db', 'the database: threads, schedules, consent, the skill ledger');
     write(app, 'data/identity/ledger.json', '{"ratified":"abc"}');
+    write(app, 'data/skill-library/ledger.jsonl', '{"event":"publish","tier":"core","name":"garden-log","version":1}\n');
+    write(app, 'data/skill-library/core/garden-log/v1/SKILL.md', '---\nname: garden-log\n---\nLog the garden.\n');
+    write(app, 'data/skill-library/proposals/p1/SKILL.md', '---\nname: sky-notes\n---\nA proposal.\n');
     write(app, 'data/files/upload-1.png', 'png bytes');
     write(app, 'prompts/wakes/morning.md', 'my own wake prompt\n');
     const inApp = ['sanctum.yaml', '.env', '.mcp.json', 'data', 'prompts/wakes'];
