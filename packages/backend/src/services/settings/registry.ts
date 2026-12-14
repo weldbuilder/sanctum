@@ -88,7 +88,7 @@ export const REGISTRY: readonly KeyDef[] = [
     typed: 'auth.preferred_model_autonomous', follow: 'agent.model',
     note: '"" follows agent.model as set in yaml/env (not the db preferred_model). Above the service: modelOverride (a scheduled wake\'s own model).',
   }),
-  d({ key: 'agent.provider', type: 'enum', values: ['claude', 'codex', 'dsh'], default: 'claude', yaml: 'agent.provider', env: 'AGENT_PROVIDER' }),
+  d({ key: 'agent.provider', type: 'enum', values: ['claude', 'codex', 'dsh', 'external'], default: 'claude', yaml: 'agent.provider', env: 'AGENT_PROVIDER' }),
   d({ key: 'agent.app_write', type: 'bool', default: true, yaml: 'agent.app_write' }),
   d({ key: 'agent.dsh.model', type: 'string', default: '', yaml: 'agent.dsh.model' }),
   d({ key: 'agent.dsh.model_autonomous', type: 'string', default: '', yaml: 'agent.dsh.model_autonomous' }),

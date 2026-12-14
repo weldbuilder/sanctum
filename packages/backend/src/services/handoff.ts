@@ -43,7 +43,7 @@ import {
   createMessage,
   updateThreadActivity,
 } from './db.js';
-import { getSanctumConfig } from '../config.js';
+import { getSanctumConfig, activeProviderName } from '../config.js';
 import { backgroundRunsOff, bindCurrentTenant, tenantLocal } from '../tenancy/context.js';
 import { isInteractiveAgentBusy } from './agent.js';
 import { registry } from './ws.js';
@@ -511,6 +511,7 @@ const taskLocal = tenantLocal<{ task: Cron | null; retries: Set<NodeJS.Timeout>;
 export function startHandoffSchedule(): void {
   const st = taskLocal.get();
   if (st.task) return;
+  if (activeProviderName() === 'external') return; // the runtime keeps its own continuity
   st.stopped = false;
   const timezone = handoffTimezone();
   // Tenant mode: the tick runs as the tenant that started the schedule (bindCurrentTenant is the function itself with tenancy off).

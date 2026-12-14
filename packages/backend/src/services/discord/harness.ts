@@ -5,5 +5,6 @@
 import { activeProvider } from '../providers/index.js';
 
 export function publicHarnessSupported(): boolean {
-  return activeProvider() !== 'codex';
+  const p = activeProvider();
+  return p === 'claude' || p === 'dsh'; // the external runtime has no sealed public run in contract v1
 }

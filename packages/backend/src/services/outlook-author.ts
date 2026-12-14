@@ -32,7 +32,7 @@ import type {
   OutlookNeedsYouItem,
 } from '@sanctum/shared';
 import { getDb, getConfig, setConfig } from './db.js';
-import { getSanctumConfig } from '../config.js';
+import { getSanctumConfig, activeProviderName } from '../config.js';
 import { backgroundRunsOff, bindCurrentTenant, tenantLocal } from '../tenancy/context.js';
 import { isInteractiveAgentBusy } from './agent.js';
 
@@ -520,6 +520,7 @@ export async function authorOutlookNow(): Promise<boolean> {
 export function startOutlookAuthor(): void {
   const st = authorLocal.get();
   if (st.timer) return;
+  if (activeProviderName() === 'external') return; // the runtime writes the companion's own accounts
   st.stopped = false;
 
   const runOnce = async () => {

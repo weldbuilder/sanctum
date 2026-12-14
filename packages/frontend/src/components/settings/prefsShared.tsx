@@ -23,7 +23,7 @@ export interface Preferences {
   agent: {
     model: string;
     model_autonomous: string;
-    provider?: 'claude' | 'codex' | 'dsh';
+    provider?: 'claude' | 'codex' | 'dsh' | 'external';
     app_write?: boolean;
     dsh?: DshPrefs;
     codex?: {

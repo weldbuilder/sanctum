@@ -36,6 +36,7 @@ import { setOwnServers } from './consent/tools.js';
 import { describeMindSettings } from './mind-client.js';
 import { homeFramePath, resolveFrameFile } from './frame-file.js';
 import { homeRunOptions } from './home-plugin.js';
+import { runExternalTurn } from './external/turn.js';
 
 /** A finished reply the caller has not let go of yet. Discord asks for this so a reply its gate
  *  withholds is never saved as a companion message, shown on the web, pushed, or handed to memory. */
@@ -455,6 +456,30 @@ export class AgentService {
     state.queue.close(() => new AgentTurnError('tenant_parked'));
   }
 
+  private async runExternal(threadId: string, content: string, isAutonomous: boolean, o?: { platform?: 'web' | 'discord' | 'telegram' | 'api'; images?: AgentImageInput[]; hold?: HoldOptions; messageId?: string }): Promise<string> {
+    if (!getThread(threadId)) throw new Error(`Thread ${threadId} not found`);
+    const abort = new AbortController();
+    st().abort = abort;
+    st().presence = 'active';
+    registry.broadcast({ type: 'presence', status: 'active' });
+    try {
+      return await runExternalTurn({
+        threadId, content, kind: isAutonomous ? 'wake' : 'chat', platform: o?.platform ?? 'web',
+        messageId: o?.messageId, images: o?.images, hold: o?.hold, signal: abort.signal,
+        onReply: (text) => {
+          this.pushService?.sendIfOffline({
+            title: getSanctumConfig().identity.companion_name, body: text.substring(0, 120).replace(/\n/g, ' '),
+            threadId, tag: `msg-${threadId}-${Date.now()}`, url: companionPath('/chat'),
+          }).catch(err => console.error('Push error:', err));
+        },
+      });
+    } finally {
+      if (st().abort === abort) st().abort = null;
+      st().presence = 'dormant';
+      registry.broadcast({ type: 'presence', status: 'dormant' });
+    }
+  }
+
   /** True once this companion is being parked (quiesce) or its runtime is leaving/parked. */
   /** The brain changed under a turn: one system line in the thread, and the apps hear it (the status line and any open panel). */
   private announceBrain(threadId: string, e: BrainEvent): void {
@@ -596,6 +621,8 @@ export class AgentService {
      *  nothing handed to memory afterwards. Nothing sets it today but the guarantee lives here, so a caller
      *  cannot forget a piece of it. */
     memory?: 'none';
+    /** The person's message already in the thread. The external provider uses its id as the turn's id. */
+    messageId?: string;
   }): Promise<string> {
     if (updateBlocking()) throw new UpdateBlockedError(); // an in-app update is installing: no new turn until it ends
     // Determine priority based on platform
@@ -640,8 +667,11 @@ export class AgentService {
     });
   }
 
-  private async _processQuery(threadId: string, content: string, isAutonomous = false, threadMeta?: { name: string; type: 'daily' | 'named' }, platformOpts?: { platform?: 'web' | 'discord' | 'telegram' | 'api'; platformContext?: string; senderIsOwner?: boolean; images?: AgentImageInput[]; hold?: HoldOptions; memory?: 'none' }, modelOverride?: string, autonomousOpts?: { needsTools?: boolean }): Promise<string> {
+  private async _processQuery(threadId: string, content: string, isAutonomous = false, threadMeta?: { name: string; type: 'daily' | 'named' }, platformOpts?: { platform?: 'web' | 'discord' | 'telegram' | 'api'; platformContext?: string; senderIsOwner?: boolean; images?: AgentImageInput[]; hold?: HoldOptions; memory?: 'none'; messageId?: string }, modelOverride?: string, autonomousOpts?: { needsTools?: boolean }): Promise<string> {
     if (this.fenced()) throw new AgentTurnError('tenant_parked'); // parked: no new turn, whatever queued it
+    // The external runtime owns the whole turn: it branches here, before identity, context, recall, rolling history,
+    // memory, hooks or plugins (docs/EXTERNAL-RUNTIME.md).
+    if (activeProvider() === 'external') return this.runExternal(threadId, content, isAutonomous, platformOpts);
     ensureInit();
     const noMemory = platformOpts?.memory === 'none';
     const thread = getThread(threadId);
@@ -1569,6 +1599,9 @@ export class AgentService {
 const liveLocal = tenantLocal<AgentService | null>(() => null);
 
 /** Registered right after construction: server.ts for the process (tenancy off), boot for each tenant, inside that tenant. */
+/** The running agent service (null before boot registers it). */
+export const liveAgent = (): AgentService | null => liveLocal.get();
+
 export function registerAgentService(agent: AgentService): void {
   liveLocal.set(agent);
   setTurnProbe(() => agent.isProcessing()); // the identity journal says whether a turn was running when a change on disk was first noticed

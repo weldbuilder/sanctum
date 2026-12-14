@@ -83,7 +83,13 @@ export interface SanctumConfig {
     // every such write path answers 403 and says where the switch is.
     app_write?: boolean;
     // Which harness runs turns. 'claude' = Agent SDK (original). 'codex' = @openai/codex-sdk.
-    provider: 'claude' | 'codex' | 'dsh';
+    // 'external' = an independently running runtime (docs/EXTERNAL-RUNTIME.md), only with external.preview on.
+    provider: 'claude' | 'codex' | 'dsh' | 'external';
+    external?: {
+      preview: boolean;         // the provider is in preview: without this, provider "external" runs Claude
+      url: string;              // the runtime's base address
+      token_env: string;        // the env var holding its bearer token
+    };
     // DeepSeek Harness (dsh), the third harness. See docs/DSH.md.
     dsh: {
       command: string;          // the dsh executable; 'dsh' = on PATH
@@ -421,11 +427,24 @@ export function normalizeDiscordConfig(
 }
 
 /** Which harness runs turns: env wins, then yaml, then Claude. */
-export function activeProviderName(): 'claude' | 'codex' | 'dsh' {
+export function activeProviderName(): 'claude' | 'codex' | 'dsh' | 'external' {
   const tenant = tenantOrNull('activeProviderName');
   // A tenant's provider is in its own config (its .env's AGENT_PROVIDER was applied when it loaded); the process env is not consulted.
+  const cfg = tenant ? tenant.config : _config;
   const p = (tenant ? (tenant.config.agent.provider || 'claude') : (process.env.AGENT_PROVIDER || _config?.agent.provider || 'claude')).toLowerCase();
+  if (p === 'external') {
+    if (cfg?.agent.external?.preview === true && cfg.agent.external.url) return 'external';
+    warnOnceExternal();
+    return 'claude';
+  }
   return p === 'codex' ? 'codex' : p === 'dsh' ? 'dsh' : 'claude';
+}
+
+let externalWarned = false;
+function warnOnceExternal(): void {
+  if (externalWarned) return;
+  externalWarned = true;
+  console.warn('[config] agent.provider is "external" but it is in preview: set agent.external.preview: true and agent.external.url to use it. Running on Claude.');
 }
 
 /** Where the config file may live, in order. `sanctum.yaml` is the name; the
@@ -475,6 +494,7 @@ const DEFAULTS: SanctumConfig = {
     // (local_recall is left unset: a stand-in for an unreachable Revien only, until setup chooses it)
     app_write: true,
     provider: 'claude',
+    external: { preview: false, url: '', token_env: 'SANCTUM_RUNTIME_TOKEN' },
     dsh: {
       command: 'dsh',
       model: '',
@@ -872,7 +892,7 @@ export function applyEnvOverrides(merged: SanctumConfig, env: Record<string, str
   if (env.DB_PATH) merged.server.db_path = env.DB_PATH;
   if (env.AGENT_CWD) merged.agent.cwd = env.AGENT_CWD;
   if (env.AGENT_MODEL) merged.agent.model = env.AGENT_MODEL;
-  if (env.AGENT_PROVIDER === 'codex' || env.AGENT_PROVIDER === 'claude' || env.AGENT_PROVIDER === 'dsh') merged.agent.provider = env.AGENT_PROVIDER;
+  if (env.AGENT_PROVIDER === 'codex' || env.AGENT_PROVIDER === 'claude' || env.AGENT_PROVIDER === 'dsh' || env.AGENT_PROVIDER === 'external') merged.agent.provider = env.AGENT_PROVIDER;
   if (env.COMPANION_NAME) merged.identity.companion_name = env.COMPANION_NAME;
   if (env.USER_NAME) merged.identity.user_name = env.USER_NAME;
   if (env.TZ) merged.identity.timezone = env.TZ;

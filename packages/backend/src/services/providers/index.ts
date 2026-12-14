@@ -7,6 +7,7 @@
 //              SDK messages so agent.ts / digest / handoff / outlook-author
 //              keep working with zero changes to their stream loops.
 // dsh path:    ./dsh.ts does the same for DeepSeek Harness (`dsh headless --json`).
+// external:    no harness here; AgentService hands the turn to services/external/turn.ts.
 import {
   query as claudeQuery,
   AbortError,
@@ -23,7 +24,7 @@ import { childRunBase } from '../../tenancy/child.js';
 export { AbortError, listSessions };
 export type { Options, Query, McpServerConfig, ListSessionsOptions } from '@anthropic-ai/claude-agent-sdk';
 
-export type ProviderName = 'claude' | 'codex' | 'dsh';
+export type ProviderName = 'claude' | 'codex' | 'dsh' | 'external';
 
 export function activeProvider(): ProviderName {
   getSanctumConfig(); // throws before load, as before
@@ -32,6 +33,8 @@ export function activeProvider(): ProviderName {
 
 export function query(params: { prompt: string | AsyncIterable<any>; options?: Options }): Query {
   const p = activeProvider();
+  // The external runtime is no harness: its turns go through services/external/turn.ts, and nothing else may run a model as the companion.
+  if (p === 'external') throw new Error('no harness runs on the external provider: the runtime owns every model call');
   return p === 'codex' ? codexQuery(params)
     : p === 'dsh' ? dshQuery(params)
     // The Claude Code child inherits our environment unless told otherwise; hand it one without the Mind's key.

@@ -58,6 +58,7 @@ import googleRoutes from './routes/google-routes.js';
 import { startOutlookPoller, stopOutlookPoller } from './services/outlook.js';
 import { startOutlookAuthor, stopOutlookAuthor } from './services/outlook-author.js';
 import { startHandoffSchedule, stopHandoffSchedule } from './services/handoff.js';
+import { startExternalProvider } from './services/external/turn.js';
 import { MindWatchdog, setMindWatchdog } from './services/mind-watchdog.js';
 import { globalErrorHandler } from './middleware/error-handler.js';
 import { parseTenantsBlock } from './tenancy/config.js';
@@ -448,6 +449,9 @@ if (!TENANT_MODE && config.orchestrator.enabled) startOutlookAuthor();
 // on handoff.enabled); the cron fires but no-ops when disabled. Faults are caught
 // + logged and never crash the process.
 if (!TENANT_MODE) startHandoffSchedule();
+
+// The external runtime (agent.provider "external", in preview): connect, bring its threads in, send what waited. Never blocks boot.
+if (!TENANT_MODE) void startExternalProvider();
 
 // The in-app updater, before the listener opens: a stage a crash left behind is deleted (and its build stopped), a cut-short swap is put back,
 // and the job file is settled (`restarting` is `done` now, with its finish time).

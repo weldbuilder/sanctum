@@ -11,6 +11,7 @@ import multer from 'multer';
 import { readdirSync, readFileSync, existsSync, statSync, lstatSync, realpathSync } from 'fs';
 import { join, basename, dirname, extname, resolve, sep, isAbsolute } from 'path';
 import { activeProvider } from '../services/providers/index.js';
+import { externalStatus, renameExternalThread } from '../services/external/turn.js';
 import { checkForUpdate } from '../services/update-check.js';
 import { updateBlocking, UPDATE_BLOCK_NOTICE } from '../services/update-block.js';
 import { logMeal, undoMeal } from '../services/meal.js';
@@ -3924,6 +3925,7 @@ router.patch('/threads/:id', (req, res) => {
       type: 'thread_updated',
       thread: summary,
     });
+    if (hasName) renameExternalThread(id, updated.name);
 
     res.json({ success: true, thread: summary });
   } catch (error) {
@@ -4354,6 +4356,11 @@ function frameWritePath(): string {
   if (!configured) return '';
   return insideWriteRoots(configured) && !underAppPrompts(configured) ? configured : home;
 }
+
+// The external runtime: connected or not, which runtime, what it can do, and how many messages wait unsent.
+router.get('/external/status', async (_req, res) => {
+  res.json(await externalStatus());
+});
 
 router.get('/prompts/system', (req, res) => {
   try {

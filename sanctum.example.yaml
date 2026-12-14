@@ -88,7 +88,12 @@ agent:
   # local_recall: true            # Sanctum's own memory: before each message, the most relevant lines from earlier
                                   # conversations, found by meaning on this computer (nothing to install; every harness).
                                   # Unset: used only while a chosen Revien cannot be reached. false: never.
-  provider: "codex"               # "claude" | "codex" | "dsh"  (env: AGENT_PROVIDER). This template sets "codex"; with no value the built-in default is "claude".
+  provider: "codex"               # "claude" | "codex" | "dsh" | "external"  (env: AGENT_PROVIDER). This template sets "codex"; with no value the built-in default is "claude".
+  # An independently running companion runtime (preview; see docs/EXTERNAL-RUNTIME.md). Used only when provider is "external".
+  # external:
+  #   preview: true               # required while in preview; without it "external" runs Claude
+  #   url: "http://127.0.0.1:7600"
+  #   token_env: "SANCTUM_RUNTIME_TOKEN"  # the env var in .env that holds the runtime's token (never the token itself)
   # DeepSeek Harness, the third harness (alpha; see docs/DSH.md). Used only when provider is "dsh".
   # Install it yourself and pin the version: npm i -g @deepseek-ai/dsh@0.2.1-alpha.2
   dsh:

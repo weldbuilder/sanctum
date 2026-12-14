@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'fs';
 import { ownAppendFile, ownMkdir } from '../tenancy/own-files.js';
 import { join, dirname } from 'path';
 import { getDb, getConfig, setConfig, getTodayThread } from './db.js';
-import { getSanctumConfig } from '../config.js';
+import { getSanctumConfig, activeProviderName } from '../config.js';
 import type { AgentService } from './agent.js';
 
 function today(): string {
@@ -155,6 +155,7 @@ Write the digest block for it, in your own voice. Output ONLY the markdown, star
 
 export async function runDigest(agent: AgentService): Promise<void> {
   if (updateBlocking()) { dlog('Skipped — an update is installing'); return; }
+  if (activeProviderName() === 'external') return; // the runtime keeps its own accounts
   return trackBackgroundRun(() => runDigestNow(agent));
 }
 

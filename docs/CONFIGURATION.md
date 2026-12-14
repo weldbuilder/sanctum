@@ -465,6 +465,7 @@ The server never makes a password up for the setup screen (it could not hand one
 | `model_autonomous` | `""` | Model for background/scheduled activity and the built-in helper subagents (the Scribe included: it runs on this model too, not on Haiku). Empty = the same as `model`. |
 | `codex.base_instructions_file` | `./prompts/codex-base-prompt.md` | The harness prompt on Codex. Used only when the home has no `config/codex-base-prompt.md`. `""` gives stock Codex back. See `FORK_NOTES.md`. |
 | `dsh.base_instructions_file` | `./prompts/dsh-base-prompt.md` | The harness prompt on DeepSeek Harness. Used only when the home has no `config/dsh-base-prompt.md`; if neither exists dsh's stock persona is used. See `docs/DSH.md`. |
+| `external.preview`, `external.url`, `external.token_env` | `false`, `""`, `SANCTUM_RUNTIME_TOKEN` | `provider: external` hands every turn to an independently running runtime over the contract in `docs/EXTERNAL-RUNTIME.md`. In preview: without `preview: true` and a `url`, it runs Claude and the log says why. The token goes in `.env` under the name in `token_env`. On external the runtime owns history, persona, memory and scheduling: Sanctum sends the person's words and files and keeps a display copy; its own identity, recall, rolling context, summarizer, digest, handoff, outlook author, plugins and hooks do not run, the public Discord lane is off, and there is no fallback brain. `GET /api/external/status` says whether the runtime answers. |
 
 #### Signing in to Claude: the auth mode and `ANTHROPIC_API_KEY`
 

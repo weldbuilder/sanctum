@@ -33,6 +33,11 @@
       "harness_memory": false,
       "app_write": true,
       "provider": "claude",
+      "external": {
+        "preview": false,
+        "url": "",
+        "token_env": "SANCTUM_RUNTIME_TOKEN"
+      },
       "dsh": {
         "command": "dsh",
         "model": "",
@@ -231,6 +236,11 @@
       "harness_memory": false,
       "app_write": true,
       "provider": "claude",
+      "external": {
+        "preview": false,
+        "url": "",
+        "token_env": "SANCTUM_RUNTIME_TOKEN"
+      },
       "dsh": {
         "command": "dsh",
         "model": "",

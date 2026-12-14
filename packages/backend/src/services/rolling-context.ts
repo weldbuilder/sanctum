@@ -578,6 +578,7 @@ const prodLocal = tenantLocal<Rolling | null>(() => null);
 export function rollingEnabledForActiveProvider(): boolean {
   const rc = getSanctumConfig().agent.rolling;
   const p = activeProviderName();
+  if (p === 'external') return false; // the runtime owns history and compaction
   return p === 'codex' ? !!rc.codex : p === 'dsh' ? rc.dsh !== false : !!rc.claude;
 }
 

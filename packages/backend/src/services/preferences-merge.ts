@@ -2,7 +2,7 @@
 // the route so it can be tested without a server. Mutates `agent` (the parsed
 // yaml's agent block) in place; returns an error string for a 400, else null.
 
-export const PROVIDERS = ['claude', 'codex', 'dsh'] as const;
+export const PROVIDERS = ['claude', 'codex', 'dsh', 'external'] as const; // external: kept on save; in effect only with agent.external.preview
 export const DSH_STRING_FIELDS = ['model', 'model_autonomous', 'model_provider', 'base_url', 'api_key_env'] as const;
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : undefined);

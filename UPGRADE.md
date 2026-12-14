@@ -1,3 +1,12 @@
+# An external runtime provider (preview)
+
+- A fourth provider, `external`, hands turns to a companion runtime that runs on its own, over the contract in `docs/EXTERNAL-RUNTIME.md`. It is off unless `sanctum.yaml` sets `agent.provider: external` with `agent.external.preview: true` and `agent.external.url`; the token goes in `.env` (`SANCTUM_RUNTIME_TOKEN` unless `agent.external.token_env` names another). Without the flag, `external` runs Claude and the log says so.
+- On it, the runtime owns the conversation: threads and messages here are a display copy, and the runtime's threads come in at start. A message sent while the runtime is away stays in the thread, marked not sent, and goes under the same id when it answers. Stop keeps the partial reply.
+
+Nothing to edit. Claude, Codex and dsh installs see no change.
+
+---
+
 # Skills and commands reach Claude as text only
 
 - Before each Claude run the app now copies the home's `.claude/skills/` and `.claude/commands/` into its own data folder (`data/home-plugin/.claude`) and hands Claude that copy instead of the home's `.claude`. Skills and slash commands work as before and keep their names.

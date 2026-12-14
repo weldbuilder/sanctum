@@ -22,6 +22,7 @@ import { MindWatchdog, getMindWatchdog, setMindWatchdog } from '../services/mind
 import { startOutlookPoller, stopOutlookPoller } from '../services/outlook.js';
 import { startOutlookAuthor, stopOutlookAuthor } from '../services/outlook-author.js';
 import { startHandoffSchedule, stopHandoffSchedule } from '../services/handoff.js';
+import { startExternalProvider } from '../services/external/turn.js';
 import { announceSetupCode, setTenantAnnounceTap } from '../services/setup-code.js';
 import { registerChannelTenants, startTenantChannels, stopTenantChannels } from './channels.js';
 import { parkDuplicateRevien } from './revien.js';
@@ -298,6 +299,7 @@ function startTenantServices(processCfg: SanctumConfig, rt: TenantRuntime): void
     watchdog.start();
     startOutlookPoller({ agent, orchestrator });
     if (background) { startOutlookAuthor(); startHandoffSchedule(); }
+    void startExternalProvider();
     // Discord and Telegram per tenant, last: inside this same catch, so a client that throws or a bad setup skips this tenant and never the process
     // (a failed login is the client's own log line and leaves everything else running). A token two tenants share parks both (D9).
     startTenantChannels(rt, agent, voice);

@@ -59,11 +59,13 @@ export function MindTab({ base }: { base: string }) {
               block
               ariaLabel="provider"
               value={provider}
-              onChange={v => patchDraft({ agent: { ...draft.agent, provider: v as 'claude' | 'codex' | 'dsh' } })}
+              onChange={v => patchDraft({ agent: { ...draft.agent, provider: v as 'claude' | 'codex' | 'dsh' | 'external' } })}
               options={[
                 { value: 'claude', label: 'Claude', sublabel: 'Claude Agent SDK' },
                 { value: 'codex', label: 'Codex', sublabel: 'Codex CLI, any provider it can reach' },
                 { value: 'dsh', label: 'dsh', sublabel: 'DeepSeek Harness, OpenAI-compatible routes' },
+                // In preview: offered only once sanctum.yaml chose it (agent.external), so it shows rather than reading as Claude.
+                ...(provider === 'external' ? [{ value: 'external', label: 'External runtime', sublabel: 'Preview: set in sanctum.yaml' }] : []),
               ]}
             />
           </div>

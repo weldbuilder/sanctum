@@ -76,6 +76,8 @@ export function summarySystem(identity: string, instruction: string): string {
 }
 
 export async function runSummary(args: RunSummaryArgs, deps: Partial<SummaryDeps> = {}): Promise<string> {
+  // On the external provider the runtime writes the companion's own accounts; nothing here runs a model as the companion.
+  if (activeProviderName() === 'external') throw new Error('summaries belong to the external runtime');
   const d = { ...defaults, ...deps };
   const r = d.resolve();
   const signal = args.signal ?? new AbortController().signal;
