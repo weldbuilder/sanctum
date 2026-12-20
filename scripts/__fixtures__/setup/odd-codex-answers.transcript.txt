@@ -16,7 +16,7 @@ Home folder [<SBX>/home/Documents/companion-home]
 1) Codex: any model Codex can reach. DeepSeek on an API key, a ChatGPT plan, or any
    provider you add to ~/.codex/config.toml (OpenAI-compatible APIs, local servers).
 2) Claude: the Claude Agent SDK, with a Claude login or an Anthropic API key.
-3) DeepSeek Harness: DeepSeek's own agent (alpha), on a DeepSeek API key or another
+3) DeepSeek Harness: DeepSeek's own agent (preview), on a DeepSeek API key or another
    route it knows (docs/DSH.md).
 Which one? [1] 9
 Codex is installed.
