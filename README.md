@@ -17,7 +17,7 @@ model.
 |---|---|---|
 | **Claude** | a Claude plan, or an Anthropic API key | Claude Code for a plan; nothing for a key |
 | **Codex** | a ChatGPT plan, or a DeepSeek or other OpenAI-compatible key | the Codex CLI |
-| **DeepSeek Harness** (alpha) | a DeepSeek key | dsh |
+| **DeepSeek Harness** (Node 24.22.3+ on 24.x) | a DeepSeek key | dsh |
 
 ## 1. Install a mind
 
@@ -30,8 +30,8 @@ curl -fsSL https://chatgpt.com/codex/install.sh | sh
 # Claude on a Claude plan (then run `claude`, type /login, approve in the browser, /exit)
 npm install -g @anthropic-ai/claude-code
 
-# DeepSeek Harness
-npm install -g @deepseek-ai/dsh@0.2.1-alpha.2
+# DeepSeek Harness (Node 24.22.3 or newer within 24.x)
+npm install -g @deepseek-ai/dsh@0.3.0-rc.2
 ```
 
 Using an API key? Nothing to sign in to here: the app asks for the key in step 3.

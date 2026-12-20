@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const h = vi.hoisted(() => ({
+  wakeRecall: false,
   rollingCfg: {} as any,
   models: { model: '', model_autonomous: '' },
   exec: { params: null as any, events: [] as any[], calls: 0, throwAfter: null as null | Error },
@@ -20,7 +21,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('../../config.js', () => ({
-  getSanctumConfig: () => ({ identity: h.identityCfg, agent: { cwd: h.agentHome, dsh: { command: 'dsh', model: h.models.model, model_autonomous: h.models.model_autonomous, model_provider: h.provider, api_key_env: h.keyEnv, base_url: '', home: h.home, sandbox_mode: 'workspace-write', base_instructions_file: '/repo/prompts/dsh-base-prompt.md' }, rolling: { history_max_chars: 24000, history_max_turns: 30, claude: false, codex: false, dsh: true, ...h.rollingCfg } } }),
+  getSanctumConfig: () => ({ identity: h.identityCfg, agent: { cwd: h.agentHome, dsh: { wake_recall: h.wakeRecall, command: 'dsh', model: h.models.model, model_autonomous: h.models.model_autonomous, model_provider: h.provider, api_key_env: h.keyEnv, base_url: '', home: h.home, sandbox_mode: 'workspace-write', base_instructions_file: '/repo/prompts/dsh-base-prompt.md' }, rolling: { history_max_chars: 24000, history_max_turns: 30, claude: false, codex: false, dsh: true, ...h.rollingCfg } } }),
 }));
 vi.mock('./dsh-exec.js', () => ({
   runDshExec: (p: any) => {
@@ -105,6 +106,7 @@ describe('dsh adapter', () => {
     h.identityCfg = { companion_name: 'Hazel', user_name: 'Pat' };
     h.agentHome = makeHome({ 'profile.md': 'Companion: Hazel', 'companion.md': 'I am Hazel.' });
     h.rollingCfg = { dsh: false };
+    h.wakeRecall = false;
     h.models = { model: '', model_autonomous: '' };
     h.exec.params = null; h.exec.calls = 0; h.exec.throwAfter = null; h.exec.events = goodTurn();
     h.rolling = { turns: [], serve: null, compact: 0 };
@@ -457,7 +459,23 @@ describe('dsh adapter', () => {
       expect(p.indexOf('ROLLING-BLOCK')).toBeGreaterThan(p.indexOf('[Associative memory'));
     });
 
-    it('autonomous wakes skip memory', async () => {
+    it('opted-in private wakes recall context without saving the trigger as user speech', async () => {
+      h.wakeRecall = true;
+      h.mind = '[Associative memory] project note';
+      await drain(dshQuery({ prompt: 'wake', options: so({ sanctum: { threadId: 'T1', userContent: 'wake', autonomous: true } }) }));
+      expect(h.recallCalls).toEqual(['wake']);
+      expect(h.mindCalls).toEqual(['wake']);
+      expect(h.exec.params.prompt).toContain('project note');
+      expect(h.ingestCalls).toEqual([]);
+    });
+
+    it.each([{ memory: 'none' }, { senderIsOwner: false }, { threadId: '' }])('keeps wake recall out of restricted turns %o', async overrides => {
+      h.wakeRecall = true;
+      await drain(dshQuery({ prompt: 'wake', options: so({ sanctum: { threadId: 'T1', userContent: 'wake', autonomous: true, ...overrides } }) }));
+      expect([...h.recallCalls, ...h.mindCalls, ...h.ingestCalls]).toEqual([]);
+    });
+
+    it('autonomous wakes skip memory by default', async () => {
       h.mind = '[Associative memory] x';
       await drain(dshQuery({ prompt: 'wake', options: so({ sanctum: { threadId: 'T1', userContent: 'wake', autonomous: true } }) }));
       expect(h.recallCalls).toEqual([]);

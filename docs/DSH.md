@@ -1,10 +1,17 @@
 # DeepSeek Harness (dsh) provider
 
-dsh is a third harness beside Claude Code and Codex: `agent.provider: "dsh"` (or `AGENT_PROVIDER=dsh`). It is **alpha**. The adapter is written for `@deepseek-ai/dsh@0.2.1-alpha.2`; pin that exact version, because dsh's session format and patch schema are still moving.
+dsh is a third harness beside Claude Code and Codex: `agent.provider: "dsh"` (or `AGENT_PROVIDER=dsh`). Use **Node 24.22.3 or newer within 24.x** for this provider. The adapter is written for `@deepseek-ai/dsh@0.3.0-rc.2`; pin that exact version, because dsh's session format and patch schema are still moving.
 
 ```
-npm i -g @deepseek-ai/dsh@0.2.1-alpha.2
+npm i -g @deepseek-ai/dsh@0.3.0-rc.2
 ```
+
+## Upgrading
+Back up the DSH home before switching versions. Start with a separate test home and a fresh session. The pinned headless profile starts a process per turn. Sanctum remains responsible for scheduling. This release does not start a second scheduler or migrate native sessions. Headless authentication uses environment keys.
+
+Set `agent.dsh.wake_recall: true` to include configured memory and Mind recall on private companion wakes. Default off. The adapter never submits synthetic wake text as a conversation to memory. Helpers, sealed runs and memory-disabled turns remain excluded. Only enable this for trusted destinations. Retrieval services may record reads.
+
+For a local protocol test, set `SANCTUM_TEST_DSH_BIN` to the absolute path of the pinned CLI and run `npx vitest run packages/backend/src/services/providers/dsh-live.test.ts`. It serves synthetic responses over loopback.
 
 ## Configure
 
@@ -23,7 +30,7 @@ agent:
     api_key_env: "OPENAI_API_KEY"
 ```
 
-With the default route, export `DEEPSEEK_API_KEY` (or store it through dsh's credentials). A **sealed public Discord run** reads only the environment: it gets an empty dsh home of its own, so credentials stored in your home, your `cordis.patch.yml` layers and your `.env` never reach it, and its `HOME`/`USERPROFILE` point at the run's own scratch folder. Put the route's key in the backend's environment (`DEEPSEEK_API_KEY`, or the variable named by `api_key_env`) or the public lane stays silent and says so once. Rolling context (`agent.rolling.dsh`, default on) works as on Codex: the app owns the history and every turn is a fresh run.
+With the default route, export `DEEPSEEK_API_KEY` in the backend environment. A **sealed public Discord run** reads only the environment: it gets an empty dsh home of its own, so credentials stored in your home, your `cordis.patch.yml` layers and your `.env` never reach it, and its `HOME`/`USERPROFILE` point at the run's own scratch folder. Put the route's key in the backend's environment (`DEEPSEEK_API_KEY`, or the variable named by `api_key_env`) or the public lane stays silent and says so once. Rolling context (`agent.rolling.dsh`, default on) works as on Codex: the app owns the history and every turn is a fresh run.
 
 ## How a turn runs
 
